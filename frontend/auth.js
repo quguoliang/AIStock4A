@@ -23,8 +23,36 @@
       else localStorage.removeItem(KEY);
     } catch (e) { /* 隐私模式禁用 localStorage：退化为内存态 */ }
   }
+  var _enabled = null;   // null=尚未探测, false=后端关闭登录模块, true=已开启
+  var _probe = null;
+  function apiBase() {
+    try {
+      var q = new URLSearchParams(location.search).get('api');
+      var raw = q || localStorage.getItem('astock_api_base') || '';
+      if (!raw) return '';
+      var u = new URL(raw, location.href);
+      return (u.protocol === 'http:' || u.protocol === 'https:') ? u.origin : '';
+    } catch (e) { return ''; }
+  }
+  function checkEnabled() {
+    if (_enabled !== null) return Promise.resolve(_enabled);
+    if (!_probe) {
+      _probe = fetch(apiBase() + '/api/health', { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (p) {
+          var flag = p && p.data ? p.data.auth_enabled : undefined;
+          _enabled = (flag === false) ? false : true;
+          return _enabled;
+        })
+        .catch(function () { _enabled = true; return true; });
+    }
+    return _probe;
+  }
+  checkEnabled();
+
   function token() { return _data && _data.access_token ? _data.access_token : ''; }
-  function isLogin() { return !!token(); }
+  function isEnabled() { return _enabled !== false; }
+  function isLogin() { return _enabled === false || !!token(); }
   function setTokens(d) {
     _data = {
       access_token: d.access_token,
@@ -35,7 +63,7 @@
     save();
   }
   function clear() { _data = null; save(); }
-  function authHeaders() { return token() ? { 'Authorization': 'Bearer ' + token() } : {}; }
+  function authHeaders() { return (_enabled === false || !token()) ? {} : { 'Authorization': 'Bearer ' + token() }; }
   function user() { return _data && _data.user ? _data.user : null; }
 
   // ---------- API（直连当前源，带 token）----------
@@ -134,6 +162,11 @@
   }
 
   function show(mode) {
+    if (_enabled === false) return;
+    if (_enabled === null) {
+      checkEnabled().then(function (on) { if (on) show(mode); });
+      return;
+    }
     var w = ensureModal();
     switchMode(mode || 'login');
     w.classList.add('show');
@@ -170,7 +203,15 @@
   }
 
   function requireLogin(fn) {
-    if (isLogin()) { fn(); return; }
+    if (_enabled === false || token()) { fn(); return; }
+    if (_enabled === null) {
+      checkEnabled().then(function (on) {
+        if (!on || token()) { fn(); return; }
+        _pending = fn;
+        show('login');
+      });
+      return;
+    }
     _pending = fn;
     show('login');
   }
@@ -213,6 +254,7 @@
 
   window.AStockAuth = {
     token: token, setTokens: setTokens, clear: clear, isLogin: isLogin,
+    isEnabled: isEnabled, checkEnabled: checkEnabled,
     user: user, authHeaders: authHeaders, api: api,
     requireLogin: requireLogin, show: show, close: close
   };

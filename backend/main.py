@@ -145,7 +145,13 @@ def _meta() -> dict:
 
 @app.get("/api/health")
 def health():
-    return {"code": 0, "data": {"ok": True, "snapshot": os.path.exists(SNAP), **_code_state()}}
+    acfg = getattr(app.state, "auth_config", None)
+    return {"code": 0, "data": {
+        "ok": True,
+        "snapshot": os.path.exists(SNAP),
+        "auth_enabled": bool(acfg and getattr(acfg, "enabled", False)),
+        **_code_state(),
+    }}
 
 
 @app.get("/api/search")
