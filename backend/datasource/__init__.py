@@ -12,6 +12,7 @@ from .base import DataSource
 _REGISTRY: dict[str, str] = {
     "tencent": "datasource.tencent:TencentSource",
     "tushare": "datasource.tushare:TushareSource",
+    "hithink": "datasource.hithink:HithinkSource",
 }
 
 

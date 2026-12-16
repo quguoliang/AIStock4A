@@ -164,6 +164,28 @@ def main(argv=None) -> int:
         log(f"② 待抓取：新标的 {len(todo_full)} · 增量 {len(todo_inc)} · 已最新跳过 {len(skip)}", fh)
 
         new_count = 0
+        # 可选加速：若已同步同花顺全市场 Parquet 且装有 duckdb/pyarrow，优先本地读取
+        try:
+            from datasource import market_dump as _md
+            req_limit = args.limit or FULL_LIMIT
+            if _md.has_data():
+                dump_got: dict = {}
+                if todo_full and _md.has_full():
+                    dump_got.update(_md.read_bars(todo_full, limit=req_limit, fq="qfq", require_full=True))
+                if todo_inc:
+                    inc_got = _md.read_bars(todo_inc, limit=req_limit, fq="qfq", require_full=False)
+                    if not _md.has_full():
+                        inc_got = {c: rs for c, rs in inc_got.items()
+                                   if rs and store.get(c) and rs[0]["date"] <= store[c][-1]["date"]}
+                    dump_got.update(inc_got)
+                if dump_got:
+                    new_count += merge(store, dump_got)
+                    todo_full = [c for c in todo_full if c not in dump_got or not store.get(c) or (market_date and store[c][-1]["date"] < market_date)]
+                    todo_inc = [c for c in todo_inc if c not in dump_got or not store.get(c) or (market_date and store[c][-1]["date"] < market_date)]
+                    log(f"   本地 market_dump 命中 {len(dump_got)} 只，剩余待抓 全量 {len(todo_full)} / 增量 {len(todo_inc)}", fh)
+        except Exception as e:
+            log(f"   [warn] 本地 market_dump 读取跳过：{type(e).__name__}: {e}", fh)
+
         if todo_full:
             log(f"   全量抓取 {len(todo_full)} 个（{FULL_LIMIT} 根）…", fh)
             got = src.fetch_kline(todo_full, limit=args.limit or FULL_LIMIT)
@@ -206,6 +228,19 @@ def main(argv=None) -> int:
             try:
                 s = src.fetch_sentiment()
                 s["fetched_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                # 叠加同花顺封板率与炸板家数（无 Key 自动跳过）
+                if s.get("source") != "hithink":
+                    try:
+                        from datasource import hithink as _ht
+                        if _ht.available():
+                            st_ht = _ht.limit_up_statistics(market_date or s.get("date")) or {}
+                            if st_ht.get("seal_rate") is not None:
+                                s["seal_rate"] = round(float(st_ht["seal_rate"]) * 100, 1)
+                                s["limit_break"] = int(st_ht.get("open_stock_count") or 0)
+                                s["touched_limit_up"] = int(st_ht.get("touched_limit_up_stock_count") or 0)
+                                s["board_stats"] = st_ht.get("page_boards") or []
+                    except Exception:
+                        pass
                 if market_date and s.get("date") != market_date:
                     log(f"   [warn] 情绪日期 {s.get('date')} 与最新交易日 {market_date} 不一致", fh)
                 json.dump(s, open(SENTIMENT_FILE, "w", encoding="utf-8"),

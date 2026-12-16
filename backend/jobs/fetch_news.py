@@ -77,6 +77,7 @@ DEFAULT_QUERIES = ["A股 政策", "央行 证监会", "半导体 光模块", "�
 FIXED_SOURCES = [
     {"name": "eastmoney_search", "label": "东方财富资讯", "kind": "eastmoney", "enabled": True},
     {"name": "sina_roll", "label": "新浪财经滚动", "kind": "sina_roll", "enabled": True},
+    {"name": "hithink_flash", "label": "同花顺快讯", "kind": "hithink_flash", "enabled": True},
     {"name": "official_rss", "label": "官方 RSS（占位）", "kind": "rss", "enabled": False, "url": ""},
 ]
 
@@ -296,7 +297,36 @@ def _rss(query: str, limit: int, label: str, url: str) -> list[dict]:
     return out
 
 
-_FIXED_ADAPTERS = {"eastmoney": _eastmoney, "sina_roll": _sina_roll, "rss": _rss}
+def _hithink_flash(query: str, limit: int, label: str) -> list[dict]:
+    """同花顺公开快讯（A股/公告/异动/美股）；未配 Key 时静默返回空列表。"""
+    from datasource import hithink
+    if not hithink.available():
+        return []
+    out: list[dict] = []
+    seen: set[str] = set()
+    for tag_name in ("a_share", "notice", "anomaly", "us"):
+        tid = hithink.FLASH_TAGS[tag_name]
+        try:
+            rows = hithink.news_flash(tid, "0") or []
+        except Exception:
+            continue
+        for r in rows:
+            u = r.get("url") or ""
+            if not u or u in seen:
+                continue
+            seen.add(u)
+            it = make_item(title=r.get("title"), url=u, source=label,
+                           time=r.get("time"), raw_summary=r.get("summary") or "",
+                           provider="hithink", query=tag_name)
+            if it:
+                out.append(it)
+            if len(out) >= max(limit, 24):
+                return out
+    return out
+
+
+_FIXED_ADAPTERS = {"eastmoney": _eastmoney, "sina_roll": _sina_roll,
+                   "hithink_flash": _hithink_flash, "rss": _rss}
 
 
 class NoneProvider(SearchProvider):
@@ -316,7 +346,8 @@ class NoneProvider(SearchProvider):
             if not fn:
                 errors.append(f"{src['name']}: 未知适配器 {src.get('kind')}")
                 continue
-            for q in queries:
+            q_list = queries[:1] if src.get("kind") == "hithink_flash" else queries
+            for q in q_list:
                 try:
                     got = fn(q, limit, src.get("label") or src["name"],
                              **({"url": src.get("url", "")} if src.get("kind") == "rss" else {}))

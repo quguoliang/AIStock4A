@@ -372,6 +372,13 @@ def build(no_warm: bool = False, buy_limit: int = BUY_LIMIT,
     os.replace(tmp, OUT)
     log(f"[关注池] → {OUT.name}（{os.path.getsize(OUT) / 1024:.1f} KB，"
         f"耗时 {time.time() - t0:.1f}s）")
+    # 同步产出「盘中实时突破雷达」临界候选池（供次日盘中 1~2 秒轻量扫描）
+    try:
+        from engines import intraday_pivot
+        wp = intraday_pivot.build_watch_pool(by_code=by_code, as_of=sig_as_of or as_of)
+        log(f"[关注池] 盘中临界池 → breakout_watch.json（{wp.get('count', 0)} 只）")
+    except Exception as e:
+        log(f"[warn] 盘中临界池生成跳过：{type(e).__name__}: {e}")
     return out
 
 

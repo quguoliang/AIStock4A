@@ -158,7 +158,7 @@ def search(q: str = "", limit: int = 24):
     """
     import search_index
     limit = max(1, min(limit, 60))
-    return {"code": 0, "data": search_index.search(q, limit), "meta": _meta()}
+    return {"code": 0, "data": search_index.search(q, limit, remote=True), "meta": _meta()}
 
 
 @app.get("/api/market")
@@ -1306,13 +1306,27 @@ def members_index():
 # ---------------------------------------------------------------- 异动扫描
 @app.get("/api/live/{code}")
 def live_bar(code: str):
-    """当日实时行情（含今开/最高/最低/量），供前端拼进 K 线最后一根"""
+    """当日实时行情（含今开/最高/最低/量），供前端拼进 K 线最后一根（腾讯优先，同花顺兜底）"""
     from datasource.tencent import TencentSource
+    sym = code.lower()
+    q = None
+    last_err = None
     try:
-        q = TencentSource().snapshots([code.lower()]).get(code.lower())
+        q = TencentSource().snapshots([sym]).get(sym)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"实时行情取数失败：{e}")
+        last_err = e
     if not q or not q.get("price"):
+        try:
+            from datasource import hithink
+            if hithink.available() and not sym.startswith("pt"):
+                q = hithink.snapshots([sym]).get(sym)
+                if q and not q.get("name"):
+                    q["name"] = _name_of(sym) or sym
+        except Exception as e2:
+            last_err = last_err or e2
+    if not q or not q.get("price"):
+        if last_err is not None:
+            raise HTTPException(status_code=502, detail=f"实时行情取数失败：{last_err}")
         raise HTTPException(status_code=404, detail="该代码暂无实时行情")
     today = datetime.now().strftime("%Y-%m-%d")
     return {"code": 0, "data": {
@@ -2151,6 +2165,12 @@ if (os.getenv("AUTH_ENABLED") or "1").strip().lower() not in ("0", "false", "no"
     except Exception as _ae:                       # noqa: BLE001
         print(f"[auth] 挂载失败，服务照常运行：{type(_ae).__name__}: {_ae}")
 
+
+try:
+    import hithink_api
+    hithink_api.mount(app)
+except Exception as _he:                         # noqa: BLE001
+    print(f"[hithink] 路由挂载失败，服务照常运行：{type(_he).__name__}: {_he}")
 
 # ---------------------------------------------------------------- 可选调度层
 # 默认关闭：影子期不注册任何新路由，保证原有 32 个 GET 路由集合与响应逐字段一致。

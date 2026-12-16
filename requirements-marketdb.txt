@@ -1,0 +1,4 @@
+# 可选依赖：用于本地高速读取同花顺 Market Dumps 全市场 Parquet 文件（加速 EOD）。
+# 不装也能正常运行：系统自动退回 REST API 批量/逐批抓取。
+#     pip install -r requirements-marketdb.txt
+duckdb>=1.0.0

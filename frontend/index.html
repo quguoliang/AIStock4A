@@ -235,14 +235,16 @@
   body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
     display:flex;flex-direction:column;min-height:100vh}
   #app{flex:1;display:flex;flex-direction:column;min-width:0}
-  .topbar{display:flex;align-items:center;gap:24px;padding:12px 24px;border-bottom:1px solid var(--line);background:var(--topbar);position:sticky;top:0;z-index:50}
-  .brand{font-size:16px;font-weight:700;letter-spacing:.5px}
+  .topbar{display:flex;align-items:center;gap:12px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--topbar);position:sticky;top:0;z-index:50;flex-wrap:wrap;row-gap:8px}
+  .brand{font-size:16px;font-weight:700;letter-spacing:.5px;white-space:nowrap;flex:0 0 auto}
   .brand .tag{margin-left:8px;font-size:10px;font-weight:400;color:var(--muted);border:1px solid var(--line);border-radius:10px;padding:1px 8px}
-  .tabs{display:flex;gap:6px}
-  .tabs button{background:transparent;border:1px solid transparent;color:var(--muted);padding:6px 18px;border-radius:8px;cursor:pointer;font-size:14px}
+  .tabs{display:flex;gap:3px;min-width:0;overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabs button{background:transparent;border:1px solid transparent;color:var(--muted);padding:6px 10px;border-radius:8px;cursor:pointer;font-size:13.5px;white-space:nowrap;flex:0 0 auto}
   .tabs button:hover{color:var(--text);background:var(--panel2)}
   .tabs button.active{color:#fff;background:linear-gradient(135deg,#2b5cff,#4d8dff);border-color:transparent;box-shadow:0 2px 10px rgba(77,141,255,.35)}
-  .clock{margin-left:auto;color:var(--muted);font-size:12px;text-align:right;line-height:1.4}
+  .clock{margin-left:auto;color:var(--muted);font-size:12px;text-align:right;line-height:1.4;white-space:nowrap;flex:0 0 auto}
+  @media (max-width:1180px){.tabs{order:3;flex:1 0 100%}.gsearch{margin-left:auto}.clock{margin-left:0}}
   .clock b{color:var(--clockb)}
   /* ---- 顶栏右上角配置入口：密钥 / 调度 / 监控统一从这里进 ---- */
   .cfg-wrap{position:relative;display:flex;align-items:center;margin-left:10px;flex:0 0 auto}
@@ -765,6 +767,23 @@
   html[data-theme="light"] .dg-newpool.dg-back{border-color:rgba(95,106,125,.4);background:rgba(95,106,125,.08);color:#5f6a7d}
   /* 擒龙 · 左栏 tab 容器要继承 focus-layout 的伸展能力，否则包一层后表格不再撑满 */
   #dgViewList,#dgViewMatrix{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
+  #dgViewAuction,#dgViewLadder{overflow-y:auto;min-height:0;flex:1 1 auto}
+  #focusLiveWrap{display:flex;flex-direction:column;min-height:0;flex:1 1 auto !important}
+  #tab-focus .two-col.focus-layout > .panel:first-child{min-width:0}
+  @media (min-width:1101px){
+    #tab-focus .two-col.focus-layout{grid-template-columns:minmax(0,1.34fr) minmax(440px,.86fr)}
+    #signalTableWrap table{font-size:11px}
+    #signalTableWrap th,#signalTableWrap td{padding:5px 4px;white-space:nowrap}
+  }
+  .two-col.ht-layout{grid-template-columns:minmax(0,1.45fr) minmax(340px,.85fr);align-items:start}
+  .two-col.ht-layout > .panel{display:flex;flex-direction:column;min-width:0;max-height:calc(100vh - 200px);overflow:hidden}
+  .two-col.ht-layout > .panel > :not(.table-wrap):not(.ht-scroll){flex:0 0 auto}
+  .two-col.ht-layout .table-wrap,.two-col.ht-layout .ht-scroll{flex:1 1 auto;min-height:0;max-height:none !important;overflow:auto}
+  .two-col.ht-layout .table-wrap::-webkit-scrollbar,.two-col.ht-layout .ht-scroll::-webkit-scrollbar{width:8px;height:8px}
+  .two-col.ht-layout .table-wrap::-webkit-scrollbar-thumb,.two-col.ht-layout .ht-scroll::-webkit-scrollbar-thumb{background:rgba(148,163,184,.45);border-radius:4px}
+  .two-col.ht-layout .table-wrap::-webkit-scrollbar-track,.two-col.ht-layout .ht-scroll::-webkit-scrollbar-track{background:transparent}
+  .two-col.ht-layout thead th{position:sticky;top:0;z-index:2;background:var(--panel);box-shadow:inset 0 -1px 0 var(--line)}
+  @media (max-width:1100px){.two-col.ht-layout{grid-template-columns:1fr}.two-col.ht-layout > .panel{max-height:none;overflow:visible}}
   #dgViewList .table-wrap{flex:1 1 auto;min-height:200px;max-height:none}
   #dgViewMatrix .dg-mx-scroll{flex:1 1 auto;min-height:200px;max-height:none}
   /* 擒龙 · 左栏视图切换：龙头列表 / 接力矩阵（同一组"选标的"视角） */
@@ -1257,7 +1276,7 @@
   .chartwrap.is-fs .chart-sub-body{height:150px}
   .table-wrap{max-height:560px;overflow:auto;margin:-4px -4px 0;padding:0 4px}
   /* ---- 列表内即时搜索条（自动注入到每个表格容器，重渲染后自动保持过滤）---- */
-  .list-search{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:6px;
+  .list-search{position:sticky;top:0;left:0;z-index:5;display:flex;align-items:center;gap:6px;
     background:var(--panel);padding:6px 8px;margin:-2px -4px 6px;
     border-bottom:1px solid var(--line);border-radius:6px 6px 0 0}
   .list-search .ls-ico{color:var(--muted);font-size:14px;line-height:1;flex:0 0 auto}
@@ -1971,6 +1990,7 @@
     <button data-tab="holdings">持仓</button>
     <button data-tab="news">消息</button>
     <button data-tab="rumors">小作文</button>
+    <button data-tab="hithink">同花顺</button>
   </nav>
   <div class="gsearch" id="gsearch">
     <span class="gs-ico">⌕</span>
@@ -2141,6 +2161,38 @@
       <div class="two-col focus-layout">
         <div class="panel">
           <h3 id="focusListTitle">全市场关注池 <span class="hint">每日盘后从全市场成分股按阶段 / 档位 / 质量分筛选</span></h3>
+          <div class="dg-views" id="focusModeSwitch" style="margin:6px 0 8px">
+            <button data-fmode="pool" class="active">盘后关注池</button>
+            <button data-fmode="live" title="基于前晚预筛临界池 + 盘中实时快照，折算预估全天量，14:35 起进入尾盘确认">盘中实时雷达</button>
+          </div>
+          <div id="focusLiveWrap" style="display:none">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+              <div id="focusLiveMeta" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"></div>
+              <div style="margin-left:auto;display:flex;gap:6px">
+                <button class="mini-btn" id="focusLiveRefreshBtn" type="button">立即扫描</button>
+                <button class="mini-btn" id="focusLivePollBtn" type="button">自动轮询：关</button>
+                <button class="mini-btn" id="focusLiveRebuildBtn" type="button" title="从现有 members / charts 重建临界池">重建候选池</button>
+              </div>
+            </div>
+            <div id="focusLiveStops"></div>
+            <div class="chips" id="focusLiveFilters" style="margin-bottom:6px">
+              <button data-lf="all" class="active">全部 <span class="pill">0</span></button>
+              <button data-lf="triggered">放量突破 <span class="pill">0</span></button>
+              <button data-lf="A">A档放量 <span class="pill">0</span></button>
+              <button data-lf="breakout_low_vol">缩量突破 <span class="pill">0</span></button>
+              <button data-lf="near">临近突破 <span class="pill">0</span></button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr>
+                  <th>代码</th><th>名称 / 行业 / 异动</th><th>状态</th>
+                  <th class="num">现价</th><th class="num">涨幅</th><th class="num">关键点</th>
+                  <th class="num">偏离</th><th class="num">预估量比</th><th class="num">预估分</th><th class="num">止损</th>
+                </tr></thead>
+                <tbody id="focusLiveTable"></tbody>
+              </table>
+            </div>
+          </div>
           <div id="signalFilter"></div>
           <div id="memberFilter" style="display:none"></div>
           <div class="table-wrap" id="signalTableWrap">
@@ -2255,7 +2307,11 @@
             <button data-dgview="list" class="active" data-tip="按档位查看当日潜龙 / 确认龙 / 退位龙，点行在右侧看四支柱与 K 线">龙头列表</button>
             <button data-dgview="tomorrow" data-tip="首板低吸候选池：盘后从涨停池筛首板、剔一字/秒板/ST/北交所，只排除不优选。点行在右侧看当日 5min 承接判定">明日关注</button>
             <button data-dgview="matrix" data-tip="跨日接力矩阵：行是个股、列是池子日，看龙头如何续任 / 反包 / 退位，点格子在右侧看当日详情">接力矩阵</button>
+            <button data-dgview="auction" data-tip="09:25 集合竞价监控（同花顺）：潜龙/持仓/自选竞价快照、短线风向标与竞价机会">09:25竞价</button>
+            <button data-dgview="ladder" data-tip="同花顺连板天梯、封板率统计与官方严重异动/重点监控名单">天梯/监控</button>
           </div>
+          <div id="dgViewAuction" style="display:none"></div>
+          <div id="dgViewLadder" style="display:none"></div>
           <div id="dgViewTomorrow" style="display:none">
             <div class="chips" id="dgTwMeta"></div>
             <div class="dg-views" id="dgTwFilters">
@@ -2571,6 +2627,25 @@
             <div id="radarM5"></div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- ================= 同花顺扩展（热榜 / 龙虎榜游资 / 概念 / 专题状态） ================= -->
+    <section id="tab-hithink" class="tab">
+      <div class="panel" style="margin-bottom:10px;padding:10px 14px">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <h3 style="margin:0">同花顺扩展 <span class="hint">扶摇官方 API · 热榜 / 机构游资龙虎榜 / 独立概念板块 / 深度专题</span></h3>
+          <div class="dg-views" id="htSubTabs" style="margin:0">
+            <button data-htsub="hot" class="active">热股 / 飙升榜</button>
+            <button data-htsub="dt">龙虎榜 / 游资</button>
+            <button data-htsub="concept">同花顺概念</button>
+            <button data-htsub="topic">专题 / 状态</button>
+          </div>
+        </div>
+      </div>
+      <div class="two-col ht-layout">
+        <div class="panel" id="htLeftBody"><div class="empty">切换页签后加载…</div></div>
+        <div class="panel" id="htRightBody"><div class="empty">点击左侧条目查看详情。</div></div>
       </div>
     </section>
   </main>
@@ -5291,6 +5366,12 @@
     $('#memberFilter').style.display = inSector ? 'block' : 'none';
     $('#signalTableWrap').style.display = inSector ? 'none' : 'block';
     $('#memberTableWrap').style.display = inSector ? 'block' : 'none';
+    if ($('#focusModeSwitch')) $('#focusModeSwitch').style.display = inSector ? 'none' : '';
+    if (!inSector && window.HithinkUI && window.HithinkUI.isFocusLive()) {
+      window.HithinkUI.applyFocusModeVisibility();
+    } else if (inSector && $('#focusLiveWrap')) {
+      $('#focusLiveWrap').style.display = 'none';
+    }
 
     if (inSector) {
       if (!S.sectorMembers) { await loadMembers(S.focusSector); return; }
@@ -5310,10 +5391,14 @@
     renderSignalTable();
     const code = S.focusCode;
     if (!code) return;
-    const d = withLiveBar(await chartOf(code), await liveOf(code));
+    const live = await liveOf(code);
+    const d = withLiveBar(await chartOf(code), live);
     const sig = S.signals.find(s => s.code === code);
     const meta = [...S.watch, ...S.holdings].find(x => x.code === code) || {};
-    const name = (d && d.name) || meta.name || sig && sig.name || code;
+    const _dName = (d && d.name && String(d.name).toLowerCase() !== String(code).toLowerCase()) ? d.name : '';
+    const _lName = (live && live.name && String(live.name).toLowerCase() !== String(code).toLowerCase()) ? live.name : '';
+    const _hName = (S.focusNameHint && S.focusNameHint.code === code) ? S.focusNameHint.name : '';
+    const name = _dName || _lName || meta.name || (sig && sig.name) || _hName || code;
     renderFocusInfo(code, { name, stage: meta.stage, sub: meta.sub, sector: meta.sector });
     // 关注页（异动信号视图）同步 AI 上下文，点右下角图标直接用右侧这只票
     setAiContext({ code, name, sector: meta.sector, stage: meta.stage, sub: meta.sub }, 'stock');
@@ -9136,9 +9221,17 @@
     const bar = lsBar(id);
     const cnt = bar && bar.querySelector('.ls-count');
     const clr = bar && bar.querySelector('.ls-clear');
-    const rows = Array.from(tb.querySelectorAll('tr'));
+    const allRows = Array.from(tb.querySelectorAll('tr'));
+    const isEmptyRow = tr => tr.cells.length === 1 && (tr.cells[0].classList.contains('empty') || tr.cells[0].colSpan > 1);
+    const rows = [];
     let shown = 0, first = null;
-    rows.forEach(tr => {
+    allRows.forEach(tr => {
+      if (isEmptyRow(tr)) {
+        tr.style.display = '';
+        tr.classList.remove('search-hit');
+        return;
+      }
+      rows.push(tr);
       // 只用前 3 列 + 行业列构造匹配文本，避免价格 / 百分比里的数字造成误命中
       const parts = [tr.dataset.code || ''];
       for (let i = 0; i < Math.min(3, tr.cells.length); i++) parts.push(tr.cells[i].textContent);
@@ -9387,11 +9480,16 @@
     DG.view = view;
     $$('#dgLeftViews button').forEach(x => x.classList.toggle('active', x.dataset.dgview === view));
     const lv = $('#dgViewList'), tv = $('#dgViewTomorrow'), mv = $('#dgViewMatrix');
+    const av = $('#dgViewAuction'), ldv = $('#dgViewLadder');
     if (lv) lv.style.display = view === 'list' ? '' : 'none';
     if (tv) tv.style.display = view === 'tomorrow' ? '' : 'none';
     if (mv) mv.style.display = view === 'matrix' ? '' : 'none';
+    if (av) av.style.display = view === 'auction' ? '' : 'none';
+    if (ldv) ldv.style.display = view === 'ladder' ? '' : 'none';
     if (view === 'matrix') renderDragonMatrix();
     if (view === 'tomorrow') renderDragonTomorrow();
+    if (view === 'auction' && window.HithinkUI) window.HithinkUI.loadAuction();
+    if (view === 'ladder' && window.HithinkUI) window.HithinkUI.loadLadder();
     // 盯盘信号流常驻右栏，切视图不用重新拉，只重画一次（当前选中卡片的高亮跟着变）
     if (typeof paintLiveFeed === 'function') paintLiveFeed();
   }
@@ -11360,6 +11458,8 @@
   async function loadRadar(force) {
     if (RADAR.loading && !force) return;
     RADAR.loading = true;
+    const hintEl = $('#radarHint');
+    if (hintEl && !RADAR.data) hintEl.textContent = '加载中…';
     try {
       const q = force ? '?refresh=1' : (RADAR.date ? '?date=' + encodeURIComponent(RADAR.date) : '');
       const d = await api('/api/flow-radar' + q);
@@ -11372,6 +11472,7 @@
       const r = RADAR.rows.find(x => x.bk === RADAR.sel) || RADAR.rows[0];
       if (r) selectRadar(r);
     } catch (e) {
+      if (hintEl) hintEl.textContent = e.status === 404 ? '暂无快照（15:55 后自动产出）' : '加载失败';
       const tb = $('#radarTable');
       if (tb) tb.innerHTML = `<tr><td colspan="8" class="empty">资金雷达加载失败：${he(e.message)}</td></tr>`;
       toast('资金雷达加载失败：' + e.message, true);
@@ -11797,6 +11898,21 @@
     });
   }
   initDragonTab();
+  window.AStockBridge = {
+    api,
+    base: () => API_BASE || '',
+    renderFocus: () => renderFocusTab(false),
+    openStock: (code, nameHint) => {
+      if (!code) return;
+      const norm = String(code).trim().toLowerCase();
+      S.focusSector = null;
+      S.focusCode = norm;
+      S.focusNameHint = nameHint ? { code: norm, name: String(nameHint).trim() } : null;
+      S.focusPin = true;
+      if (current !== 'focus') switchTab('focus');
+      else renderFocusTab(false);
+    },
+  };
   initAiFloat();
 
   // ================= 交互 =================
@@ -11814,6 +11930,7 @@
     if (name === 'market') renderMarket();
     if (name === 'news') renderNewsTab(true);   // 离开页面时轮询暂停，回来必须强制重读索引
     if (name === 'rumors') renderRumorsTab(true);
+    if (name === 'hithink' && window.HithinkUI) window.HithinkUI.openTab();
     setTimeout(() => {
       resizeAllCharts();
       fitListHeights();
@@ -12155,11 +12272,15 @@
       const shown = base || '(未指定后端)';
       const isNet = !!e.network || /failed to fetch|networkerror|load failed/i.test(e.message);
       const title = isNet ? '连不上后端服务' : (e.status === 503 ? '快照未生成' : '接口异常');
+      const rawMsg = String(e.message || '').trim();
+      const msg = (rawMsg.startsWith(title + '：') || rawMsg.startsWith(title + ':'))
+        ? rawMsg.slice(title.length + 1).trim()
+        : rawMsg;
       const previewHint = (location.protocol === 'file:' || !API_CANDIDATES.length ||
         (API_CANDIDATES.length === 1 && API_CANDIDATES[0] !== ''))
         ? `当前是静态预览 / file:// 打开：请在地址后加 <code>?api=http://127.0.0.1:8100</code> 显式指定后端端口（会记住，下次免输）。<br/>` : '';
       $('#errBanner').innerHTML = `<div class="banner">
-        <b>${title}</b>：${e.message}<br/>
+        <b>${title}</b>${msg ? '：' + he(msg) : ''}<br/>
         尝试过的地址：<code>${shown}/api/market</code><br/>
         ${previewHint}请确认后端服务已在本机启动（<code>cd backend && uvicorn main:app --port 8100</code>），
         并从<b>该服务自己的地址</b>打开页面；页面不会自动兜底到其它端口。
@@ -12169,5 +12290,6 @@
   })();
 })();
 </script>
+<script src="/static/hithink_ui.js"></script>
 </body>
 </html>

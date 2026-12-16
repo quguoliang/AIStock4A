@@ -163,7 +163,18 @@ def ensure_bars(codes: list[str], upto: str | None = None,
         got = TencentSource().fetch_kline(need, limit=BARS_KEEP) or {}
     except Exception as e:
         if verbose:
-            print(f"  [监管] 日K抓取失败：{e}")
+            print(f"  [监管] 腾讯日K抓取失败：{e}")
+        got = {}
+    still = [c for c in need if not got.get(c)]
+    if still:
+        try:
+            from datasource import hithink
+            if hithink.available():
+                got.update(hithink.stock_bars_batch(still, limit=BARS_KEEP) or {})
+        except Exception as e:
+            if verbose:
+                print(f"  [监管] 同花顺日K补齐失败：{e}")
+    if not got:
         return cache
     for code, bars in got.items():
         rows = bars[-BARS_KEEP:] if bars else []
@@ -317,15 +328,63 @@ def evaluate(code: str, name: str = "", lbc: int | None = None,
     }
 
 
+OFFICIAL_CACHE = RAW / "regwatch_official.json"
+_LEVEL_RANK = {"none": 0, "near": 1, "alert": 2, "warn": 3, "severe": 4}
+
+
+def _official_map(trade_date: str | None, allow_fetch: bool) -> dict[str, dict]:
+    """加载同花顺官方严重异动/重点监控记录（allow_fetch=False 时仅读本地缓存）。"""
+    cached: dict = {}
+    try:
+        if OFFICIAL_CACHE.exists():
+            with open(OFFICIAL_CACHE, encoding="utf-8") as fh:
+                cached = json.load(fh)
+    except Exception:
+        cached = {}
+    today = datetime.now().strftime("%Y-%m-%d")
+    rows = cached.get("items") or []
+    need_fetch = allow_fetch and (cached.get("date") != today or not rows)
+    if need_fetch:
+        try:
+            from datasource import hithink
+            if hithink.available():
+                cur = list(hithink.abnormal_monitor("current") or [])
+                hist = list(hithink.abnormal_monitor("history", max_pages=3) or [])
+                rows = cur + hist
+                OFFICIAL_CACHE.parent.mkdir(parents=True, exist_ok=True)
+                tmp = OFFICIAL_CACHE.with_suffix(".json.tmp")
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    json.dump({"date": today, "items": rows}, fh, ensure_ascii=False)
+                os.replace(tmp, OFFICIAL_CACHE)
+        except Exception:
+            pass
+    target = (trade_date or today)[:10]
+    out: dict[str, dict] = {}
+    for r in rows:
+        c = r.get("code")
+        if not c:
+            continue
+        sd, ed = r.get("start_date"), r.get("end_date")
+        if sd and target < sd:
+            continue
+        if ed and target > ed:
+            continue
+        prev = out.get(c)
+        if not prev or (r.get("is_severe") and not prev.get("is_severe")):
+            out[c] = r
+    return out
+
+
 def annotate(items: list[dict], trade_date: str | None = None,
              allow_fetch: bool = True, verbose: bool = False) -> list[dict]:
-    """给池子 / 验证条目批量写 reg 字段（就地修改并返回）。"""
+    """给池子 / 验证条目批量写 reg 字段（就地修改并返回），叠加官方严重异动/重点监控记录。"""
     codes = [i.get("code") for i in items if i.get("code")]
     if not codes:
         return items
     idx_codes = sorted({index_of(c) for c in codes})
     cache = ensure_bars(list(dict.fromkeys(codes + idx_codes)), upto=trade_date,
                         allow_fetch=allow_fetch, verbose=verbose)
+    official = _official_map(trade_date, allow_fetch=allow_fetch)
     for it in items:
         code = it.get("code")
         if not code:
@@ -333,9 +392,23 @@ def annotate(items: list[dict], trade_date: str | None = None,
             continue
         lbc = it.get("now_lbc") if it.get("now_lbc") is not None else it.get("lbc")
         try:
-            it["reg"] = evaluate(code, it.get("name") or "", int(lbc or 0), cache, trade_date)
+            reg = evaluate(code, it.get("name") or "", int(lbc or 0), cache, trade_date)
         except Exception:
-            it["reg"] = None
+            reg = None
+        off = official.get(code)
+        if off:
+            off_lv = "severe" if off.get("is_severe") else "warn"
+            span = f"{off.get('start_date') or '?'}~{off.get('end_date') or '待定'}"
+            off_lbl = f"{off.get('monitor_label') or ('严重异动' if off.get('is_severe') else '重点监控')}（官方 {span}）"
+            if reg is None:
+                reg = {"level": off_lv, "label": off_lbl, "short": LEVEL_SHORT[off_lv],
+                       "board": spec_of(code, it.get("name") or "")["board"], "as_of": trade_date}
+            elif _LEVEL_RANK.get(off_lv, 0) >= _LEVEL_RANK.get(reg.get("level", "none"), 0):
+                reg["level"] = off_lv
+                reg["short"] = LEVEL_SHORT[off_lv]
+                reg["label"] = off_lbl
+            reg["official"] = off
+        it["reg"] = reg
     return items
 
 

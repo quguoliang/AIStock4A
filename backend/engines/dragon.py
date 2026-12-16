@@ -204,14 +204,17 @@ def build_pool(date: str, verbose: bool = False) -> dict:
             source = "screener_limit"
         items.append({
             "code": code,
-            "name": s.get("name") or info.get("name") or all_names.get(code) or code,
+            "name": s.get("name") or z.get("name") or info.get("name") or all_names.get(code) or code,
             "source": source,
             "gate": "wide",
             "lbc": lbc or (1 if tagged_limit else 0),
             "zbc": zbc,
             "fbt": z.get("fbt"), "lbt": z.get("lbt"),
             "fund": _num(z.get("fund")),
+            "max_fund": _num(z.get("max_fund")),
             "hybk": z.get("hybk") or s.get("industry") or info.get("industry"),
+            "limit_reason": z.get("reason"),
+            "continue_text": z.get("continue_text"),
             "days": z.get("days"), "ct": z.get("ct"),
             "quote": {k: s.get(k) for k in
                       ("price", "prev", "open", "chg", "high", "low",
@@ -223,6 +226,48 @@ def build_pool(date: str, verbose: bool = False) -> dict:
             "tag": s.get("tag"), "extra": s.get("extra") or [],
             "pre_score": None,           # 闸门一不打分，避免胜率优先漏龙
         })
+
+    # 同花顺补充：炸板池 / 跌停池 / 封板率与连板晋级统计（无 Key 自动跳过）
+    limit_break_rows: list[dict] = []
+    limit_down_rows: list[dict] = []
+    limit_stats: dict = {}
+    try:
+        from datasource import hithink as _ht
+        if _ht.available():
+            limit_break_rows = _ht.limit_break_pool(date) or []
+            existing = {x["code"] for x in items}
+            for b in limit_break_rows:
+                bc = b.get("code")
+                if not bc or bc in existing:
+                    continue
+                s = sc_rows.get(bc) or {}
+                info = im.get(bc) or {}
+                items.append({
+                    "code": bc,
+                    "name": b.get("name") or s.get("name") or all_names.get(bc) or bc,
+                    "source": "limit_break",
+                    "gate": "wide",
+                    "lbc": 0,
+                    "zbc": max(1, int(b.get("zbc") or 1)),
+                    "fbt": b.get("fbt"), "lbt": b.get("lbt"),
+                    "fund": 0.0,
+                    "hybk": s.get("industry") or info.get("industry"),
+                    "quote": {k: (s.get(k) if s.get(k) is not None else b.get(k)) for k in
+                              ("price", "prev", "open", "chg", "high", "low",
+                               "vol_ratio", "turnover", "amount", "amplitude")},
+                    "industry": info.get("industry") or s.get("industry"),
+                    "ind_pt": info.get("ind_pt"),
+                    "stage": info.get("stage"), "rs60": info.get("rs60"),
+                    "dist52": info.get("dist52"),
+                    "tag": "炸板", "extra": ["炸板"],
+                    "pre_score": None,
+                })
+                existing.add(bc)
+            limit_down_rows = _ht.limit_down_pool(date) or []
+            limit_stats = _ht.limit_up_statistics(date) or {}
+    except Exception as e:
+        if verbose:
+            print(f"[擒龙·闸门一] 同花顺炸板/统计补充跳过：{e}")
 
     # 监管异动额度：连板能走多高，一半看情绪一半看交易所的异动条款。
     # 这里在建池时算一次并落盘（约 3~6 秒，只补缺失的票），API 直接读，不联网。
@@ -241,6 +286,10 @@ def build_pool(date: str, verbose: bool = False) -> dict:
         "sentiment": sent,
         "source": "evidence.zt_pool(单次缓存) + screener 全市场异动",
         "count": len(items),
+        "limit_break_count": len(limit_break_rows),
+        "limit_down_count": len(limit_down_rows),
+        "limit_down": limit_down_rows[:60],
+        "limit_stats": limit_stats or None,
         "items": items,
     }
     _dump(_path("pool", date), out)
@@ -585,10 +634,13 @@ def verify_day(prev_date: str, trade_date: str, verbose: bool = False) -> dict:
             "theme_peers": theme_peers_map.get(
                 it.get("hybk") or it.get("industry") or "", []),
             "industry": it.get("industry") or it.get("hybk"),
+            "limit_reason": z.get("reason") or it.get("limit_reason") or dragon.get("limit_reason"),
             "stage": it.get("stage"),
             "quote": it.get("quote"),
             "dragon": {"on_board": dragon.get("on_board"),
-                       "net_buy": dragon.get("net_buy")},
+                       "net_buy": dragon.get("net_buy"),
+                       "org_net_buy": dragon.get("org_net_buy"),
+                       "hot_money_names": dragon.get("hot_money_names") or []},
             "flow": {"main_net": flow.get("main_net")},
         })
 

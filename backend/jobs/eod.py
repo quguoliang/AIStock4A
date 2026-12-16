@@ -146,6 +146,18 @@ def main(argv=None) -> int:
     log("=" * 66, fh)
     log("EOD 管道开始", fh)
 
+    # 交易日历自动同步（同花顺，每 30 天一次；无 Key 静默跳过）
+    if not skip_fetch:
+        try:
+            from scheduler import calendar as _cal
+            cr = _cal.ensure_synced(max_age_days=30)
+            if cr and cr.get("ok"):
+                log(f"○ 交易日历已同步（{cr['coverage'][0]}~{cr['coverage'][1]}，休市 {cr['holidays']} 天）", fh)
+        except Exception as e:
+            log(f"  [warn] 交易日历同步跳过：{type(e).__name__}: {e}", fh)
+        if (os.environ.get("HITHINK_USE_DUMP") or "").strip().lower() in ("1", "true", "yes"):
+            run([sys.executable, "-m", "jobs.sync_market_dump"], fh, "⓪a 同步同花顺全市场 Parquet")
+
     # ⓪ 板块骨架自愈：仓库自带静态种子，网络可用时每周从线上申万列表刷新一次
     #    代码/名称；种子缺失或从未在线刷新过则立即重建，保证 ① 抓取能把 124 个
     #    申万二级行业纳入。本步失败不阻断主流程（② 已有缺文件容错）。

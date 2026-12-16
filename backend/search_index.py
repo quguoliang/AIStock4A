@@ -225,7 +225,7 @@ def _score(rec: dict, q: str, qd: str, qprefix: str | None) -> int:
     return sc
 
 
-def search(q: str, limit: int = 24) -> dict:
+def search(q: str, limit: int = 24, remote: bool = False) -> dict:
     q = _norm(q)
     if not q:
         return {"items": [], "total": 0, "q": q, "index_size": 0}
@@ -249,7 +249,20 @@ def search(q: str, limit: int = 24) -> dict:
             if weak > 5:
                 continue
         items.append({k: v for k, v in rec.items() if k not in ("hay",)} | {"score": s})
-    return {"items": items, "total": len(hits), "q": q,
+    if not items and remote and len(q) >= 2:
+        try:
+            from datasource import hithink
+            if hithink.available():
+                for r in hithink.tickers_search(q, asset_type="a-share", limit=min(12, limit)) or []:
+                    if r.get("end_date"):
+                        continue
+                    code = hithink.ths_to_code(r.get("thscode") or "")
+                    if code:
+                        items.append({"kind": "stock", "code": code, "name": r.get("name") or code,
+                                      "sector_name": None, "tags": ["同花顺"], "score": 50})
+        except Exception:
+            pass
+    return {"items": items, "total": max(len(hits), len(items)), "q": q,
             "index_size": len(ix["sectors"]) + len(ix["stocks"])}
 
 

@@ -66,6 +66,7 @@ SECRETS: dict[str, tuple[str, str, str]] = {
     # key: (标题, 环境变量名, 可选的文件路径（相对 backend/）)
     "LLM": ("AI 解读（OpenAI 兼容接口）", "LLM_API_KEY", "data/.secrets/llm.json"),
     "SEARCH": ("资讯联网检索", "SEARCH_API_KEY", "data/.secrets/search.json"),
+    "HITHINK": ("同花顺金融数据（扶摇）", "HITHINK_FINANCE_API_KEY", "data/.secrets/hithink.json"),
 }
 
 _UNSAFE = re.compile(r"[^0-9A-Za-z_-]")

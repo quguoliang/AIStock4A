@@ -70,14 +70,28 @@ def clean_qfq_bars(code: str, limit: int, source_fn, verbose: bool = False) -> t
 
     try:
         from datasource import tushare
-        ts_rows = tushare.stock_bars(code, limit=limit, fq="qfq")
-        if clean(ts_rows):
-            if verbose:
-                print(f"[qfq] {code} 主源复权断层 → 切 Tushare")
-            return ts_rows, "tushare"
+        if tushare.available():
+            ts_rows = tushare.stock_bars(code, limit=limit, fq="qfq")
+            if clean(ts_rows):
+                if verbose:
+                    print(f"[qfq] {code} 主源复权断层 → 切 Tushare")
+                return ts_rows, "tushare"
     except Exception as e:
         if verbose:
             print(f"[qfq] {code} Tushare 回退失败：{type(e).__name__}: {e}")
+
+    if not str(code or "").lower().startswith("pt"):
+        try:
+            from datasource import hithink
+            if hithink.available():
+                ht_rows = hithink.stock_bars(code, limit=limit, fq="qfq")
+                if clean(ht_rows):
+                    if verbose:
+                        print(f"[qfq] {code} 主源复权断层 → 切同花顺前复权")
+                    return ht_rows, "hithink"
+        except Exception as e:
+            if verbose:
+                print(f"[qfq] {code} 同花顺回退失败：{type(e).__name__}: {e}")
     return primary, "unclean"
 
 

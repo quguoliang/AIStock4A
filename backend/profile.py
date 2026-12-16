@@ -68,14 +68,17 @@ def _get(url: str, gbk: bool = False, retry: int = 1):
 
 # ------------------------------------------------------------------ 基本信息
 def basic(code: str) -> dict:
-    """实时快照：价格 / PE / PB / 总市值 / 流通市值 / 52 周高低 / 换手"""
-    text = _get(QUOTE_URL + code, gbk=True)
+    """实时快照：价格 / PE / PB / 总市值 / 流通市值 / 52 周高低 / 换手（腾讯优先，同花顺兜底）"""
+    try:
+        text = _get(QUOTE_URL + code, gbk=True)
+    except Exception:
+        text = ""
     if "=" not in text:
-        return {}
+        return _basic_hithink(code)
     body = text.split("=", 1)[1].strip().strip(';').strip('"')
     f = body.split("~")
     if len(f) < 50:
-        return {}
+        return _basic_hithink(code)
 
     def g(i):
         return _f(f[i]) if i < len(f) else None
@@ -98,9 +101,73 @@ def basic(code: str) -> dict:
     )
 
 
+def _basic_hithink(code: str) -> dict:
+    """同花顺快照 + 估值兜底，字段对齐 basic()。"""
+    try:
+        from datasource import hithink as _ht
+        if not _ht.available() or str(code).lower().startswith("pt"):
+            return {}
+        q = _ht.snapshots([code]).get(code) or {}
+        if not q.get("price"):
+            return {}
+        val = _ht.valuations([code]).get(code) or {}
+        return dict(
+            code=code, name=val.get("name") or q.get("name") or code,
+            price=q.get("price"), prev_close=q.get("prev"),
+            chg=q.get("chg_val"), chg_pct=q.get("chg"),
+            open=q.get("open"), high=q.get("high"), low=q.get("low"),
+            volume=q.get("volume"), amount=q.get("amount"), turnover=q.get("turnover"),
+            pe_ttm=val.get("pe_ttm"), pe_static=val.get("pe_mrq"), pb=val.get("pb_mrq"),
+            ps_ttm=val.get("ps_ttm"), pcf_ttm=val.get("pcf_ttm"),
+            source="hithink",
+        )
+    except Exception:
+        return {}
+
+
+def _finance_hithink(code: str, limit: int = 8) -> dict:
+    """同花顺合并利润表兜底，字段对齐 finance()。"""
+    try:
+        from datasource import hithink as _ht
+        if not _ht.available():
+            return {}
+        items = _ht.financial_income(code, period="quarterly", limit=min(20, max(limit, 8) + 4)) or []
+        if not items:
+            return {}
+        by_key = {(r.get("fiscal_year"), r.get("fiscal_period")): r for r in items}
+        periods = []
+        for r in items[:limit]:
+            fy, fp = r.get("fiscal_year"), r.get("fiscal_period")
+            prev = by_key.get((fy - 1, fp)) if isinstance(fy, int) else None
+            rev = _f(r.get("operating_income"))
+            prof = _f(r.get("parent_holder_net_profit"))
+            prev_rev = _f(prev.get("operating_income")) if prev else None
+            prev_prof = _f(prev.get("parent_holder_net_profit")) if prev else None
+            cost = _f(r.get("operating_costs"))
+            rd = _ht._ms_to_day(r.get("period_end_ms") or r.get("report_date_ms")) or ""
+            periods.append(dict(
+                report_date=rd,
+                period=f"{fy}{fp or ''}",
+                revenue=round(rev / 1e8, 2) if rev is not None else None,
+                revenue_yoy=round((rev / prev_rev - 1) * 100, 2) if (rev is not None and prev_rev and prev_rev > 0) else None,
+                profit=round(prof / 1e8, 2) if prof is not None else None,
+                profit_yoy=round((prof / prev_prof - 1) * 100, 2) if (prof is not None and prev_prof and prev_prof > 0) else None,
+                deducted=None, roe=None,
+                eps=_f(r.get("basic_eps")), bps=None,
+                margin=round((rev - cost) / rev * 100, 2) if (rev and cost is not None and rev > 0) else None,
+                ocf_ps=None,
+            ))
+        out = dict(periods=periods, name=None, source="hithink")
+        if periods:
+            out["latest"] = periods[0]
+        return out
+    except Exception:
+        return {}
+
+
 # ------------------------------------------------------------------ 财务摘要
 def finance(code: str, limit: int = 8) -> dict:
-    """最近若干报告期的主要财务指标 + 趋势判断"""
+    """最近若干报告期的主要财务指标 + 趋势判断（东财优先，同花顺兜底）"""
     num = code[2:]
     suffix = "SH" if code.startswith("sh") else ("SZ" if code.startswith("sz") else "BJ")
     q = urllib.parse.urlencode({
@@ -113,8 +180,15 @@ def finance(code: str, limit: int = 8) -> dict:
         "sortColumns": "REPORT_DATE", "sortTypes": -1,
         "source": "HSF10", "client": "PC",
     })
-    d = json.loads(_get(FIN_URL + "?" + q))
-    rows = ((d.get("result") or {}).get("data")) or []
+    try:
+        d = json.loads(_get(FIN_URL + "?" + q))
+        rows = ((d.get("result") or {}).get("data")) or []
+    except Exception:
+        rows = []
+    if not rows:
+        ht_fin = _finance_hithink(code, limit=limit)
+        if ht_fin.get("periods"):
+            return ht_fin
     periods = []
     for r in rows:
         periods.append(dict(
@@ -371,6 +445,19 @@ def notices(code: str, limit: int = 12) -> dict:
             continue
         items.append(dict(date=dt, title=title[:160], art_code=r.get("art_code"),
                           major=bool(MAJOR_KW.search(title))))
+    if not items:
+        try:
+            from datasource import hithink as _ht
+            if _ht.available():
+                for r in _ht.news_notices(code, limit=limit) or []:
+                    t = (r.get("title") or "").strip()
+                    if not t:
+                        continue
+                    items.append(dict(date=r.get("date") or "", title=t[:160],
+                                      seq=r.get("seq"), url=r.get("url"),
+                                      major=bool(MAJOR_KW.search(t)), source="hithink"))
+        except Exception:
+            pass
     major = [f"{x['date']}|{x['title']}" for x in items if x["major"]]
     sig = "|".join(major[:8])
     return dict(items=items,
@@ -528,6 +615,23 @@ def profile(code: str, refresh: bool = False) -> dict:
         out["name"] = out["finance"]["name"]
     elif out.get("company", {}).get("org_name"):
         out["name"] = out["company"]["org_name"]
+    # 同花顺补充：概念板块标签 + 扩展估值（PS/PCF/PE_MRQ），供研报与跟踪方案复用
+    try:
+        from datasource import hithink as _ht
+        if _ht.available() and not str(code).lower().startswith("pt"):
+            secs = _ht.stock_sectors([code], "cn_concept").get(code) or []
+            if secs:
+                out["concepts"] = [{"code": x.get("thscode"), "name": x.get("name")} for x in secs if x.get("name")]
+            val = _ht.valuations([code]).get(code) or {}
+            if val:
+                out["valuation_ht"] = {k: val.get(k) for k in ("pe_ttm", "pe_mrq", "pb_mrq", "ps_ttm", "pcf_ttm")}
+                if isinstance(out.get("basic"), dict):
+                    if out["basic"].get("pe_ttm") is None and val.get("pe_ttm") is not None:
+                        out["basic"]["pe_ttm"] = val["pe_ttm"]
+                    if out["basic"].get("pb") is None and val.get("pb_mrq") is not None:
+                        out["basic"]["pb"] = val["pb_mrq"]
+    except Exception:
+        pass
     out["_ts"] = time.time()
     try:
         os.makedirs(DIR, exist_ok=True)

@@ -367,7 +367,7 @@ def backfill_kline(days: int = 25, pause: float = 1.2) -> dict:
     st = _load()
     ok, fail = 0, []
     for p in POOL:
-        krows, tx_err = [], ""
+        krows, tx_err, em_err, ht_err = [], "", "", ""
         # ---- 主源：腾讯日 K（不碰东财 kline 熔断桶）----
         try:
             krows = _tx_kline_rows(p, days)
@@ -394,9 +394,34 @@ def backfill_kline(days: int = 25, pause: float = 1.2) -> dict:
                 if not krows:
                     raise RuntimeError("东财日K为空")
             except Exception as e:  # noqa: BLE001
-                fail.append(f"{p['code']}: {tx_err}; 东财 {type(e).__name__}")
-                time.sleep(pause * 2)
-                continue
+                em_err = f"东财 {type(e).__name__}"
+                krows = []
+
+        # ---- 兜底 2：同花顺 ETF 前复权日 K（腾讯与东财都失败时）----
+        if not krows:
+            try:
+                from datasource import hithink
+                if hithink.available():
+                    sym = ("sh" if str(p.get("secid") or "").startswith("1.") else "sz") + str(p["code"])
+                    bars = hithink.etf_bars(sym, limit=max(2, int(days)))
+                    prev_c = None
+                    for b in bars:
+                        c = _n(b.get("close"))
+                        v = _n(b.get("volume"))
+                        if not (b.get("date") and c and v):
+                            continue
+                        chg = round((c / prev_c - 1) * 100, 2) if prev_c else None
+                        krows.append({"day": b["date"], "close": c,
+                                      "amount": _n(b.get("amount")) or (c * v * 100),
+                                      "chg": chg, "vol": v, "turn": None, "api": "hithink"})
+                        prev_c = c
+            except Exception as e:  # noqa: BLE001
+                ht_err = f"同花顺 {type(e).__name__}"
+        if not krows:
+            errs = "; ".join(x for x in (tx_err, em_err, ht_err) if x) or "无数据"
+            fail.append(f"{p['code']}: {errs}")
+            time.sleep(pause * 2)
+            continue
 
         for r in krows:
             day, close, amount, chg, vol = (r["day"], r["close"], r["amount"],

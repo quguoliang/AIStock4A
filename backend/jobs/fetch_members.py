@@ -39,8 +39,8 @@ from datetime import datetime
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from datasource.tencent import TencentSource
-from engines.stage import compute_series, confirmed_sub, STAGE_NAME
-from engines.pivot import scan
+from engines.stage import compute_series, confirmed_sub, STAGE_NAME, _atr
+from engines.pivot import scan, LOOKBACK as PV_LOOKBACK, VOL_WIN, ATR_WIN
 
 from data_paths import DATA_DIR
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -73,6 +73,30 @@ def analyze(rows, bench) -> dict | None:
     _, sigs = scan(rows, series)
     sig = sigs[-1] if sigs else None
     prev_close = series[-2]["close"] if len(series) > 1 else last["close"]
+    # 明日突破门槛（供 engines/intraday_pivot 盘中实时突破雷达零重算使用）
+    n_rows = len(rows)
+    next_pivot = round(max(r["close"] for r in rows[-PV_LOOKBACK:]), 2) if n_rows >= PV_LOOKBACK else None
+    vol_ma50 = round(sum(float(r.get("volume") or 0) for r in rows[-VOL_WIN:]) / VOL_WIN, 2) if n_rows >= VOL_WIN else None
+    atr20 = _atr(rows, ATR_WIN, n_rows - 1) if n_rows >= ATR_WIN + 1 else None
+    hi52 = round(max(r["close"] for r in rows[-250:]), 2) if n_rows >= 2 else None
+    base_score = None
+    if n_rows >= PV_LOOKBACK and last.get("ma60"):
+        seg = rows[-PV_LOOKBACK:]
+        avg_c = sum(x["close"] for x in seg) / len(seg)
+        if avg_c > 0:
+            amp = (max(x["high"] for x in seg) - min(x["low"] for x in seg)) / avg_c
+            amp_s = max(0.0, min(1.0, (0.30 - amp) / 0.30)) * 20
+            flat_s = sum(1 for x in seg if abs(x["close"] / last["ma60"] - 1) <= 0.08) / len(seg) * 20
+            base_score = round(amp_s * 0.6 + flat_s * 0.4, 2)
+    struct_score = 0.0
+    if last.get("ma30") and last.get("ma60") and last["ma30"] > last["ma60"]:
+        struct_score += 4
+    if last.get("ma60") and last.get("ma120") and last["ma60"] > last["ma120"]:
+        struct_score += 3
+    if last.get("ma120") and last["close"] > last["ma120"]:
+        struct_score += 2
+    if (last.get("slope_5w") or 0) > 0:
+        struct_score += 1
     return {
         "close": round(last["close"], 2),
         "chg": round((last["close"] / prev_close - 1) * 100, 2),
@@ -85,7 +109,17 @@ def analyze(rows, bench) -> dict | None:
         "slope_5w": last["slope_5w"],
         "dist52": last["dist52"],
         "chg20": last["chg20"],
+        "ma30": last["ma30"],
+        "ma60": last["ma60"],
+        "ma120": last["ma120"],
         "ma250": last["ma250"],
+        "next_pivot": next_pivot,
+        "vol_ma50": vol_ma50,
+        "atr20": round(atr20, 3) if atr20 is not None else None,
+        "hi52": hi52,
+        "base_score": base_score,
+        "struct_score": round(struct_score, 1),
+        "last_date": last["date"],
         # 最近一笔关键点动作（买点/卖点），超过 40 个交易日就不再提示
         "sig": (sig["type"] if sig and _recent(sig["date"], last["date"], 40) else None),
         "sig_date": (sig["date"] if sig and _recent(sig["date"], last["date"], 40) else None),
@@ -134,10 +168,28 @@ def build_sector(ptcode: str, meta: dict, src: TencentSource, bench, force=False
         print(f"  [skip] {meta.get('name', ptcode)}：接口无成分股")
         return None
 
-    # 北交所 K 线源暂不支持（实测只回 1 根），不浪费请求，直接计入未分析
-    unsupported = [m["code"] for m in members if m["code"].startswith("bj")]
-    codes = [m["code"] for m in members if not m["code"].startswith("bj")]
-    bars = src.fetch_kline(codes, limit=KLINE_LIMIT)
+    # 北交所 K 线源暂不支持（腾讯只回 1 根；有同花顺/market_dump 时也纳入）
+    from datasource import hithink as _ht, market_dump as _md
+    allow_bj = _md.has_full() or _ht.available()
+    unsupported = [] if allow_bj else [m["code"] for m in members if m["code"].startswith("bj")]
+    codes = [m["code"] for m in members if m["code"] not in set(unsupported)]
+    bars: dict[str, list[dict]] = {}
+    try:
+        if _md.has_full():
+            bars.update(_md.read_bars(codes, limit=KLINE_LIMIT, fq="qfq", require_full=True))
+    except Exception:
+        pass
+    need_tx = [c for c in codes if not bars.get(c) or (as_of and bars[c][-1]["date"] < as_of)]
+    if need_tx:
+        tx_codes = [c for c in need_tx if not c.startswith("bj")]
+        if tx_codes:
+            bars.update(src.fetch_kline(tx_codes, limit=KLINE_LIMIT) or {})
+        still = [c for c in need_tx if not bars.get(c) or (as_of and bars[c][-1]["date"] < as_of)]
+        if still and _ht.available():
+            try:
+                bars.update(_ht.stock_bars_batch(still, limit=KLINE_LIMIT, fq="qfq") or {})
+            except Exception:
+                pass
     if not bars:
         # 整批取不到：打印真实原因，不要写空快照覆盖掉旧数据。
         # 以前写死"多为接口限流"，DNS 失败/网络断连/上游空数据都报同一句，

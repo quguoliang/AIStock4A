@@ -497,6 +497,45 @@ def h_event_watch(params: dict, ctx: dict) -> dict:
     return _guard(ctx, "event_watch", {"note": "事件驱动，由 EOD 公告巡检触发"}) or {"ok": True}
 
 
+def h_intraday_pivot(params: dict, ctx: dict) -> dict:
+    g = _guard(ctx, "intraday_pivot")
+    if g:
+        return g
+    from engines import intraday_pivot
+    res = intraday_pivot.scan_live(include_near=True, enrich_hithink=True)
+    return {"phase": res.get("phase"), "watch_count": res.get("watch_count"),
+            "counts": res.get("counts"), "stop_alerts": len(res.get("stop_alerts") or [])}
+
+
+def h_auction_watch(params: dict, ctx: dict) -> dict:
+    stage = str(params.get("stage") or "auto")
+    g = _guard(ctx, "auction_watch", {"stage": stage})
+    if g:
+        return g
+    from engines import auction_watch
+    res = auction_watch.overview(stage=stage)
+    return {"available": res.get("available"), "pool_count": res.get("pool_count"),
+            "snapshots": len(res.get("snapshots") or []),
+            "opportunities": len(res.get("opportunities") or [])}
+
+
+def h_calendar_sync(params: dict, ctx: dict) -> dict:
+    g = _guard(ctx, "calendar_sync")
+    if g:
+        return g
+    from scheduler import calendar
+    return calendar.sync_from_hithink()
+
+
+def h_market_dump(params: dict, ctx: dict) -> dict:
+    args = ["--full"] if params.get("full") else []
+    g = _guard(ctx, "jobs.sync_market_dump", {"args": args})
+    if g:
+        return g
+    return _subprocess("jobs.sync_market_dump", args,
+                       {**ctx, "timeout": int(params.get("timeout") or 600)})
+
+
 JOB_HANDLERS: dict[str, Callable[[dict, dict], dict]] = {
     "noop": h_noop,
     "eod": h_eod,
@@ -514,6 +553,10 @@ JOB_HANDLERS: dict[str, Callable[[dict, dict], dict]] = {
     "weekly_review": h_weekly_review,
     "quarterly_review": h_quarterly_review,
     "event_watch": h_event_watch,
+    "intraday_pivot": h_intraday_pivot,
+    "auction_watch": h_auction_watch,
+    "calendar_sync": h_calendar_sync,
+    "market_dump": h_market_dump,
 }
 
 # 固定 job：数量恒定，新增标的只往表里插一行，不 add_job

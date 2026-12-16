@@ -191,14 +191,21 @@ def _r_flow(c: dict) -> dict | None:
                 "evidence": [f"主力净额 {_yi(main)}", f"中单 {_yi(f.get('mid_net'))}"],
             })
     if d.get("on_board"):
+        src_lbl = "同花顺" if d.get("source") == "hithink" else "席位"
+        ev_list = [f"买入 {_yi(d.get('buy_amt'))} / 卖出 {_yi(d.get('sell_amt'))}",
+                   f"榜单成交 {_yi(d.get('deal_amt'))}",
+                   f"{src_lbl}解读：{d.get('explain') or '—'}"]
+        if d.get("org_buy_num") or d.get("org_sell_num"):
+            ev_list.append(f"机构 {d.get('org_buy_num') or 0} 买 / {d.get('org_sell_num') or 0} 卖"
+                           + (f"（净 {_yi(d.get('org_net_buy'))}）" if d.get("org_net_buy") is not None else ""))
+        if d.get("hot_money_names"):
+            ev_list.append("知名游资：" + "、".join(d["hot_money_names"][:5]))
         out.append({
             "type": "龙虎榜席位", "weight": 0.5,
             "text": (f"登上龙虎榜（{d.get('reason') or '—'}），榜单买入 {_yi(d.get('buy_amt'))}、"
                      f"卖出 {_yi(d.get('sell_amt'))}，净额 {_yi(d.get('net_buy'))}；"
-                     f"东财席位解读：「{d.get('explain') or '无'}」。"),
-            "evidence": [f"买入 {_yi(d.get('buy_amt'))} / 卖出 {_yi(d.get('sell_amt'))}",
-                         f"榜单成交 {_yi(d.get('deal_amt'))}",
-                         f"席位解读：{d.get('explain') or '—'}"],
+                     f"{src_lbl}解读：「{d.get('explain') or '无'}」。"),
+            "evidence": ev_list,
         })
     if not out:
         return None
@@ -356,11 +363,37 @@ def _r_market(c: dict, mk: dict) -> dict | None:
     return None
 
 
+def _r_anomaly(c: dict) -> dict | None:
+    """同花顺官方异动解读与涨停原因（直接提供题材/事件催化，避免空泛推测）。"""
+    an = c.get("anomaly") or {}
+    zt_reason = (c.get("limit_up") or {}).get("reason") or (c.get("dragon") or {}).get("limit_reason")
+    if not an and not zt_reason:
+        return None
+    parts, ev = [], []
+    if zt_reason:
+        parts.append(f"涨停/上榜原因：{zt_reason}")
+        ev.append(f"涨停原因：{zt_reason}")
+    if an.get("content"):
+        tag = f"[{an['tag']}] " if an.get("tag") else ""
+        parts.append(f"{tag}{an['content'][:180]}")
+        ev.append(f"异动解读：{an['content'][:160]}")
+    kws = an.get("keywords") or []
+    if kws:
+        ev.append("关键词：" + "、".join(kws[:6]))
+    return {
+        "type": "异动解读",
+        "weight": 0.72 if an.get("content") else 0.66,
+        "text": "；".join(parts),
+        "evidence": ev,
+    }
+
+
 # ------------------------------------------------------------------ 汇总
 def attribute(case: dict) -> dict:
     mk = market_env(case.get("date") or "")
     cands = [x for x in (
         _r_distribution(case),
+        _r_anomaly(case),
         _r_sector(case),
         _r_notice(case),
         _r_game(case),
@@ -450,6 +483,10 @@ def attribute(case: dict) -> dict:
         facts.append(f"板块：{(case['sector'] or {}).get('name')} "
                      f"{_n((case['sector'] or {}).get('chg'), '%', 2, True)}，"
                      f"同行业异动 {case.get('peer_total')} 只 / 涨停 {case.get('peer_limit')} 只")
+    if (case.get("hot") or {}).get("rank"):
+        hr = case["hot"]
+        facts.append(f"同花顺热股榜：第 {hr['rank']} 名"
+                     + (f"（变化 {hr['rank_change']:+d}）" if isinstance(hr.get("rank_change"), int) else ""))
 
     return {
         "headline": head,

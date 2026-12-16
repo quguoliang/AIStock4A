@@ -240,8 +240,20 @@ def _reason(name: str, main, main_pct, main5, main20, chg, continuity, diverge,
         kind = "headwind"
         headline = f"资金流入但消息面偏空：{bad[0]['title']}"
     else:
-        kind = "flow"
-        headline = f"资金驱动 · 无明确催化（{continuity}）"
+        lead_an = next((x for x in (leaders or []) if (x.get("anomaly") or {}).get("content") or (x.get("anomaly") or {}).get("keywords")), None)
+        if lead_an:
+            an = lead_an["anomaly"]
+            kw = "、".join((an.get("keywords") or [])[:4])
+            snippet = kw or an["content"][:48]
+            kind = "soft"
+            headline = f"资金流入 · 领涨异动催化（{lead_an.get('name')}：{snippet}）"
+            causes.append({
+                "type": "异动",
+                "text": f"同花顺异动解读（{lead_an.get('name')}）：{an.get('content', '')[:120]}",
+            })
+        else:
+            kind = "flow"
+            headline = f"资金驱动 · 无明确催化（{continuity}）"
 
     if hits:
         top = (hard or soft or bad or hits)[0]
@@ -266,6 +278,31 @@ def build(day: str | None = None, live: bool = True, verbose: bool = False) -> d
     rows, flow_meta = _rank_rows(live)
     strength, strength_day = _strength_index(day, auto_scan=live)
     nidx, heat, news_day = _news_index(day)
+
+    # 线上模式叠加同花顺领涨股异动解读与热股排名（live=False 全程零网络）
+    if live:
+        try:
+            from datasource import hithink as _ht
+            if _ht.available():
+                lcodes = list(dict.fromkeys(
+                    x["code"] for st in strength.values()
+                    for x in (st.get("leaders") or []) if x.get("code")
+                ))
+                amap = _ht.anomaly_analysis(lcodes) if lcodes else {}
+                hmap = {h["code"]: h["rank"] for h in (_ht.hot_stock_list("day", 100) or []) if h.get("code")}
+                today_s = datetime.now().strftime("%Y-%m-%d")
+                for st in strength.values():
+                    for x in st.get("leaders") or []:
+                        c = x.get("code")
+                        if c in amap and (amap[c].get("date") == day or (not amap[c].get("date") and day == today_s)):
+                            x["anomaly"] = {"tag": amap[c].get("tag"),
+                                            "keywords": amap[c].get("keywords") or [],
+                                            "content": amap[c].get("content") or ""}
+                        if c in hmap and day == today_s:
+                            x["hot_rank"] = hmap[c]
+                flow_meta["anomaly_source"] = "hithink"
+        except Exception:
+            pass
 
     out_rows = []
     for r in rows:

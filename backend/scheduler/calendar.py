@@ -161,6 +161,79 @@ def describe(day=None, path: str | None = None) -> dict:
     }
 
 
+def sync_from_hithink(years: list[int] | None = None, path: str | None = None) -> dict:
+    """从同花顺交易日历接口同步法定休市日，原子写入 holidays.json。
+
+    只覆盖接口实际返回到的日期范围；范围之外的既有手工记录原样保留。
+    """
+    from datasource import hithink
+    if not hithink.available():
+        return {"ok": False, "reason": "HITHINK_FINANCE_API_KEY 未配置或冷却中"}
+    now = datetime.now(CN_TZ)
+    yrs = sorted({int(y) for y in (years or [now.year - 1, now.year, now.year + 1])})
+    start_d = f"{yrs[0]}-01-01"
+    end_d = f"{yrs[-1]}-12-31"
+    new_hols, new_extras, tdays = hithink.holidays_for_range(start_d, end_d)
+    if not tdays:
+        return {"ok": False, "reason": "接口未返回交易日"}
+    cov_end = tdays[-1]
+    target = path or os.environ.get("ASTOCK_CALENDAR") or DEFAULT_CALENDAR_PATH
+    old = _load_raw(target)
+    keep_hols = [d for d in (old.get("holidays") or []) if str(d)[:10] < start_d or str(d)[:10] > cov_end]
+    keep_extras = [d for d in (old.get("extra_sessions") or []) if str(d)[:10] < start_d or str(d)[:10] > cov_end]
+    hols = sorted(set(keep_hols) | set(new_hols))
+    extras = sorted(set(keep_extras) | set(new_extras))
+    payload = {
+        "_note": "由同花顺交易日历自动同步（保留覆盖区间外的手工条目）。",
+        "source": "hithink",
+        "synced_at": now.strftime("%Y-%m-%d %H:%M:%S"),
+        "coverage": [start_d, cov_end],
+        "holidays": hols,
+        "extra_sessions": extras,
+    }
+    os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    tmp = target + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, target)
+    return {"ok": True, "path": target, "coverage": [start_d, cov_end],
+            "holidays": len(hols), "extra_sessions": len(extras)}
+
+
+def ensure_synced(max_age_days: int = 30, path: str | None = None) -> dict | None:
+    """超过 max_age_days 未同步（或文件为空）时尝试从同花顺刷新；无 Key 时静默跳过。"""
+    target = path or os.environ.get("ASTOCK_CALENDAR") or DEFAULT_CALENDAR_PATH
+    stale = True
+    raw = _load_raw(target)
+    if raw.get("holidays") and os.path.exists(target):
+        try:
+            age = (datetime.now().timestamp() - os.path.getmtime(target)) / 86400.0
+            stale = age >= max_age_days
+        except OSError:
+            stale = True
+    if not stale:
+        return None
+    try:
+        from datasource import hithink
+        if not hithink.available():
+            return None
+        return sync_from_hithink(path=target)
+    except Exception as e:
+        return {"ok": False, "reason": f"{type(e).__name__}: {e}"}
+
+
 __all__ = ["CN_TZ", "is_trading_day", "prev_trading_day", "next_trading_day",
            "last_trading_day", "latest_known_trade_date", "holidays",
-           "extra_sessions", "session_state", "describe", "DEFAULT_CALENDAR_PATH"]
+           "extra_sessions", "session_state", "describe",
+           "sync_from_hithink", "ensure_synced", "DEFAULT_CALENDAR_PATH"]
+
+
+if __name__ == "__main__":
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    import env_loader
+    env_loader.load_env()
+    if "--sync" in sys.argv:
+        print(json.dumps(sync_from_hithink(), ensure_ascii=False, indent=2))
+    else:
+        print(json.dumps(describe(), ensure_ascii=False, indent=2))

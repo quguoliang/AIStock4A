@@ -167,13 +167,35 @@ def zt_pool(day: str, use_cache: bool = True) -> dict:
         return pool
 
     # 擒龙 / 明日关注 / EOD 都从这里取涨停池——兜底只写这一处，上层无感
+    from datasource import hithink as _ht
+    prefer_ht = (os.environ.get("HITHINK_ZT_PRIORITY") or "0").strip().lower() in ("1", "true", "yes")
+    em_p = fallback.Provider("eastmoney", em_pool,
+                             available=fallback.em_available("push2ex.eastmoney.com", ""))
+    ht_p = fallback.Provider("hithink", lambda: _ht.zt_pool(day), available=_ht.available)
+    ts_p = fallback.Provider("tushare", lambda: tushare.zt_pool(day), available=tushare.available)
+    chain = [ht_p, em_p, ts_p] if prefer_ht else [em_p, ht_p, ts_p]
     try:
-        pool, _src = fallback.first_ok("涨停池", [
-            fallback.Provider("eastmoney", em_pool,
-                              available=fallback.em_available("push2ex.eastmoney.com", "")),
-            fallback.Provider("tushare", lambda: tushare.zt_pool(day),
-                              available=tushare.available),
-        ])
+        pool, _src = fallback.first_ok("涨停池", chain)
+        # 若主源非同花顺但同花顺可用，补齐东财/Tushare 缺失的涨停原因与峰值封单
+        if _src != "hithink" and _ht.available():
+            try:
+                ht_extra = _ht.zt_pool(day) or {}
+                for c, hv in ht_extra.items():
+                    if c in pool:
+                        for k in ("reason", "continue_text", "max_fund"):
+                            if not pool[c].get(k) and hv.get(k) not in (None, ""):
+                                pool[c][k] = hv[k]
+            except Exception:
+                pass
+        # 同花顺涨停池不含行业 hybk：用本地成分股行业映射补齐，保障题材联动口径
+        if any(not v.get("hybk") for v in pool.values()):
+            try:
+                imap = scr.industry_map()
+                for c, v in pool.items():
+                    if not v.get("hybk") and (imap.get(c) or {}).get("industry"):
+                        v["hybk"] = imap[c]["industry"]
+            except Exception:
+                pass
         out.update(pool)
         fill_names(out)
         _dump(path, out)
@@ -239,14 +261,29 @@ def _announcements_raw(code: str, days: int = 10, limit: int = 12) -> list[dict]
 
 
 def announcements(code: str, days: int = 10, limit: int = 12) -> list[dict]:
-    """近 N 日公告：6 小时 TTL（落盘跨进程复用）。
+    """近 N 日公告：6 小时 TTL（落盘跨进程复用）。东财失败/为空时自动回退同花顺。"""
+    def _load():
+        from datasource import hithink as _ht
+        rows = []
+        ok = False
+        last_err = None
+        try:
+            rows = _announcements_raw(code, days, limit)
+            ok = True
+        except Exception as e:
+            last_err = e
+        if not rows and _ht.available():
+            try:
+                rows = _ht.news_notices(code, limit=limit)
+                ok = True
+            except Exception as e:
+                last_err = last_err or e
+        if not ok and last_err is not None:
+            raise last_err
+        return rows
 
-    公告一天只变几条，远低于行情频率。原来每次点开证据包都重打一次，
-    85 只巡检每天就是 85 次；现在同一窗口内只真打一次。
-    """
     return ttlcache.cached(f"ann:{code}:{days}:{limit}", 6 * 3600,
-                           lambda: _announcements_raw(code, days, limit),
-                           disk="ann", disk_ttl=6 * 3600)
+                           _load, disk="ann", disk_ttl=6 * 3600)
 
 
 # ------------------------------------------------------------------ 新闻
@@ -274,9 +311,28 @@ def _news_raw(code: str, name: str, limit: int = 8) -> list[dict]:
 
 
 def news(code: str, name: str, limit: int = 8) -> list[dict]:
-    """相关新闻：30 分钟 TTL（只放内存）。新闻是「归因旁证」，不需要秒级新鲜。"""
-    return ttlcache.cached(f"news:{code}:{limit}", 1800,
-                           lambda: _news_raw(code, name, limit))
+    """相关新闻：30 分钟 TTL（只放内存）。东财失败/为空时自动回退同花顺个股分时新闻。"""
+    def _load():
+        from datasource import hithink as _ht
+        rows = []
+        ok = False
+        last_err = None
+        try:
+            rows = _news_raw(code, name, limit)
+            ok = True
+        except Exception as e:
+            last_err = e
+        if not rows and _ht.available():
+            try:
+                rows = _ht.news_stock_timeline(code, size=limit)
+                ok = True
+            except Exception as e:
+                last_err = last_err or e
+        if not ok and last_err is not None:
+            raise last_err
+        return rows
+
+    return ttlcache.cached(f"news:{code}:{limit}", 1800, _load)
 
 
 # ------------------------------------------------------------------ 龙虎榜
@@ -301,11 +357,51 @@ def _dragon_tiger_raw(code: str, day: str) -> dict:
     }
 
 
+def _dragon_tiger_merged(code: str, day: str) -> dict:
+    """龙虎榜：东财优先、同花顺兜底；东财上榜时用同花顺补充机构/游资/人气/营业部明细。"""
+    from datasource import hithink as _ht
+    em = None
+    em_ok = False
+    last_err = None
+    try:
+        em = _dragon_tiger_raw(code, day)
+        em_ok = True
+    except Exception as e:
+        last_err = e
+    if not _ht.available():
+        if not em_ok and last_err is not None:
+            raise last_err
+        return em if isinstance(em, dict) else {"on_board": False}
+    ht_ok = False
+    try:
+        ht = _ht.dragon_tiger_stock(code, day, raise_on_error=True)
+        ht_ok = True
+    except Exception as e:
+        ht = {"on_board": False}
+        last_err = last_err or e
+    if not em_ok and not ht_ok and last_err is not None:
+        raise last_err
+    if not em or not em.get("on_board"):
+        return ht if ht.get("on_board") else {"on_board": False}
+    if ht.get("on_board"):
+        merged = dict(em)
+        for k in ("org_net_buy", "org_buy_num", "org_sell_num", "hot_money_net_buy",
+                  "hot_money_names", "hot_rank", "limit_reason", "concepts",
+                  "buy_departments", "sell_departments", "range_days"):
+            if ht.get(k) not in (None, "", []):
+                merged[k] = ht[k]
+        if ht.get("explain") and (not merged.get("explain") or ht["explain"] not in merged["explain"]):
+            merged["explain"] = (f"{merged['explain']}；{ht['explain']}"
+                                 if merged.get("explain") else ht["explain"])
+        return merged
+    return em
+
+
 def dragon_tiger(code: str, day: str) -> dict:
     """龙虎榜：盘中 30 分钟（盘后 ~18:00 才出数据），历史日永久。"""
     mem, disk = _ttl_for(day, 1800)
     return ttlcache.cached(f"lhb:{code}:{day}", mem,
-                           lambda: _dragon_tiger_raw(code, day),
+                           lambda: _dragon_tiger_merged(code, day),
                            disk="lhb", disk_ttl=disk)
 
 
@@ -768,8 +864,18 @@ def _live_quote_raw(code: str) -> dict:
         import profile
         b = profile.basic(code) or {}
     except Exception:
-        return {}
+        b = {}
     if not b.get("price"):
+        try:
+            from datasource import hithink as _ht
+            if _ht.available():
+                hq = _ht.snapshots([code]).get(code) or {}
+                if hq.get("price"):
+                    if not hq.get("name"):
+                        hq["name"] = _stock_names().get(code) or code
+                    return hq
+        except Exception:
+            pass
         return {}
     prev, hi, lo = b.get("prev_close"), b.get("high"), b.get("low")
     amp = round((hi - lo) / prev * 100, 2) if prev and hi and lo else None
@@ -893,6 +999,29 @@ def build_case(code: str, day: str | None = None, refresh: bool = False,
         status["dragon"] = bool(case["dragon"].get("on_board"))
     except Exception:
         case["dragon"], status["dragon"] = {}, False
+    if case.get("limit_up") and not case["limit_up"].get("reason"):
+        lr = (case.get("dragon") or {}).get("limit_reason")
+        if lr:
+            case["limit_up"]["reason"] = lr
+
+    # 同花顺个股异动解读与热股排名（仅当日/最新日，按需取数、有 TTL 缓存）
+    case["anomaly"] = {}
+    case["hot"] = {}
+    try:
+        from datasource import hithink as _ht
+        if _ht.available():
+            if day == _today():
+                am = _ht.anomaly_analysis([code]) or {}
+                if am.get(code):
+                    case["anomaly"] = am[code]
+                for hr in _ht.hot_stock_list("day", 100) or []:
+                    if hr.get("code") == code:
+                        case["hot"] = hr
+                        break
+    except Exception:
+        pass
+    status["anomaly"] = bool(case["anomaly"])
+    status["hot"] = bool(case["hot"])
 
     # 公告（只保留近 N 日）
     try:

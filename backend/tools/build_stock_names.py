@@ -108,6 +108,31 @@ def _save_payload(items: list[dict], total: int, source: str, **extra) -> dict:
     return payload
 
 
+def _fallback_hithink() -> dict:
+    """用同花顺全量 A 股代码表（单次最多 10000 条）生成名称表，含科创板/北交所。"""
+    import re
+    from datasource import hithink
+    if not hithink.available():
+        raise RuntimeError("HITHINK_FINANCE_API_KEY 未配置")
+    stock_code = re.compile(r"^(sh|sz|bj)\d{6}$")
+    rows = hithink.tickers_list("a-share", page_size=10000) or []
+    out, seen = [], set()
+    for r in rows:
+        if r.get("end_date"):
+            continue
+        code = hithink.ths_to_code(r.get("thscode") or "")
+        name = str(r.get("name") or "").strip()
+        if not stock_code.match(code) or not name or code in seen:
+            continue
+        if any(w in name for w in ("定转", "转债", "退")) or name.startswith("PT"):
+            continue
+        seen.add(code)
+        out.append({"code": code, "name": name, "list_date": r.get("list_date")})
+    if not out:
+        raise RuntimeError("同花顺代码表为空")
+    return _save_payload(out, len(out), "hithink_tickers")
+
+
 def _fallback_tencent() -> dict:
     """东财 502/限流时用腾讯 hy2 的 124 个申万二级成分股拼出名称表。"""
     import re
@@ -157,11 +182,16 @@ if __name__ == "__main__":
     try:
         build(max(1, a.pz))
     except Exception as e:  # 东财 502 很常见，不能让 EOD 第 ④ 步直接 FAIL
-        print(f"[stock_names] 东财抓取失败：{type(e).__name__}: {e}，切换腾讯兜底", flush=True)
-        try:
-            _fallback_tencent()
-        except Exception as e2:
-            print(f"[stock_names] 腾讯兜底失败：{type(e2).__name__}: {e2}", flush=True)
+        print(f"[stock_names] 东财抓取失败：{type(e).__name__}: {e}，依次尝试同花顺/腾讯兜底", flush=True)
+        done = False
+        for label, fn in (("同花顺", _fallback_hithink), ("腾讯", _fallback_tencent)):
+            try:
+                fn()
+                done = True
+                break
+            except Exception as e2:
+                print(f"[stock_names] {label}兜底失败：{type(e2).__name__}: {e2}", flush=True)
+        if not done:
             if os.path.exists(OUT):
                 print("[stock_names] 保留既有名称表，EOD 继续", flush=True)
             else:
