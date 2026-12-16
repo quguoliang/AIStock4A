@@ -2172,6 +2172,7 @@
                 <button class="mini-btn" id="focusLiveRefreshBtn" type="button">立即扫描</button>
                 <button class="mini-btn" id="focusLivePollBtn" type="button">自动轮询：关</button>
                 <button class="mini-btn" id="focusLiveRebuildBtn" type="button" title="从现有 members / charts 重建临界池">重建候选池</button>
+                <a class="mini-btn" id="focusNotifyLink" href="/static/config.html#notify" target="_blank" rel="noopener" style="text-decoration:none" title="配置飞书 / 钉钉 / 企业微信 Webhook 与盘中 60 秒自动提醒">Webhook 提醒</a>
               </div>
             </div>
             <div id="focusLiveStops"></div>
@@ -2814,6 +2815,8 @@
     menu.querySelectorAll('a.cfg-item').forEach(a => {
       a.href = '/static/' + a.dataset.page + suffix();
     });
+    const notifyLink = document.getElementById('focusNotifyLink');
+    if (notifyLink) notifyLink.href = '/static/config.html' + suffix() + '#notify';
     const close = () => {
       menu.hidden = true; btn.classList.remove('open'); btn.setAttribute('aria-expanded', 'false');
     };

@@ -217,6 +217,67 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   </section>
 </form>
 
+<section class="card" id="notify" style="margin-top:14px">
+  <h2>盘中买卖点提醒（Webhook）</h2>
+  <p class="desc">
+    随后端自动启动，交易日盘中（09:30–11:30 / 13:00–15:00）按间隔巡检，非交易时段自动休眠，未配置 Webhook 时自动待机。<br/>
+    <b>监控范围</b>：持仓动态止损/滚动止盈（含早盘跌破）+ 放量破位卖点（09:45 后）；自选股放量突破买点（09:45 预警 + 14:35 尾盘确认）。按日去重，重启不重发。
+  </p>
+  <div class="status">
+    <span>守护状态</span><span class="chip no" id="ntStateChip">检查中…</span>
+    <span id="ntStateNote"></span>
+    <span id="ntLastScan" style="margin-left:auto"></span>
+  </div>
+  <div class="row" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+    <div>
+      <label>自动巡检开关 <b>INTRADAY_ALERT_ENABLED</b></label>
+      <select id="nt_enabled" class="mono">
+        <option value="1">开启（随后端自动运行）</option>
+        <option value="0">暂停</option>
+      </select>
+    </div>
+    <div>
+      <label>巡检间隔 <b>秒（15 ~ 600）</b></label>
+      <input id="nt_interval" type="number" min="15" max="600" class="mono" placeholder="60">
+    </div>
+    <div>
+      <label>飞书 Webhook <b id="nt_feishu_st"></b></label>
+      <input id="nt_feishu_url" type="password" class="mono" autocomplete="new-password" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/…">
+    </div>
+    <div>
+      <label>飞书加签密钥（可选）<b id="nt_feishu_sec_st"></b></label>
+      <input id="nt_feishu_sec" type="password" class="mono" autocomplete="new-password" placeholder="未设置（留空不改）">
+    </div>
+    <div>
+      <label>钉钉 Webhook <b id="nt_dingtalk_st"></b></label>
+      <input id="nt_dingtalk_url" type="password" class="mono" autocomplete="new-password" placeholder="https://oapi.dingtalk.com/robot/send?access_token=…">
+    </div>
+    <div>
+      <label>钉钉加签密钥（可选）<b id="nt_dingtalk_sec_st"></b></label>
+      <input id="nt_dingtalk_sec" type="password" class="mono" autocomplete="new-password" placeholder="SEC…（留空不改）">
+    </div>
+    <div>
+      <label>企业微信 Webhook <b id="nt_wecom_st"></b></label>
+      <input id="nt_wecom_url" type="password" class="mono" autocomplete="new-password" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…">
+    </div>
+    <div style="display:flex;align-items:flex-end;gap:6px;flex-wrap:wrap">
+      <button type="button" class="clear nt-write-btn" onclick="clearNotify('feishu')">清飞书</button>
+      <button type="button" class="clear nt-write-btn" onclick="clearNotify('dingtalk')">清钉钉</button>
+      <button type="button" class="clear nt-write-btn" onclick="clearNotify('wecom')">清企微</button>
+    </div>
+  </div>
+  <div class="actions" style="flex-wrap:wrap;gap:8px">
+    <button type="button" class="primary nt-write-btn" onclick="saveNotify()">保存提醒配置</button>
+    <button type="button" onclick="testNotify('feishu', this)">测试飞书</button>
+    <button type="button" onclick="testNotify('dingtalk', this)">测试钉钉</button>
+    <button type="button" onclick="testNotify('wecom', this)">测试企微</button>
+    <button type="button" onclick="scanNotifyNow(this)">立即试扫（不推送）</button>
+    <span class="hint" id="ntTestHint"></span>
+  </div>
+  <div class="msg" id="ntMsg"></div>
+  <div id="ntHistory" style="margin-top:10px;font-size:12px"></div>
+</section>
+
 <div class="safe">
   <b>安全须知</b>：密钥只写入本机 <code>backend/data/.secrets/*.json</code>（已被 .gitignore 排除），
   本页面与所有接口<b>永不回显明文</b>，只显示掩码；配置接口只接受 <code>127.0.0.1</code> 本机请求，
@@ -428,7 +489,182 @@ async function runTest(target) {
   }
 }
 
+function showNtMsg(text, kind) {
+  const m = $('ntMsg');
+  if (!m) return;
+  m.className = 'msg' + (kind ? ' ' + kind : '');
+  m.innerHTML = text;
+  m.style.display = text ? 'block' : 'none';
+}
+
+function renderNotifyStatus(s) {
+  if (!s) return;
+  const stMap = {
+    running: ['巡检中', ''],
+    sleeping: ['休市等待', ''],
+    standby: ['待机 · 未配 Webhook', 'no'],
+    paused: ['已暂停', 'no'],
+    starting: ['启动中', ''],
+    disabled_test: ['自检跳过', 'no'],
+    stopped: ['未运行', 'no'],
+  };
+  let [lbl, cls] = stMap[s.state] || [s.state || '未知', 'no'];
+  if (s.last_error && s.state === 'running') cls = 'warn';
+  const el = $('ntStateChip');
+  if (el) { el.className = 'chip' + (cls ? ' ' + cls : ''); el.textContent = lbl; }
+  if ($('ntStateNote')) $('ntStateNote').textContent = (s.note || '') + (s.last_error ? (' · 上次异常：' + s.last_error) : '');
+  if ($('ntLastScan')) $('ntLastScan').textContent = (s.last_scan_at ? ('上次扫描 ' + s.last_scan_at + ' · ') : '') + '今日已推 ' + (s.today_count || 0) + ' 条';
+  if ($('nt_enabled')) $('nt_enabled').value = s.enabled ? '1' : '0';
+  if ($('nt_interval')) $('nt_interval').value = s.interval_sec || 60;
+  const chs = (s.notify && s.notify.channels) || {};
+  const urlPh = {
+    feishu: 'https://open.feishu.cn/open-apis/bot/v2/hook/…',
+    dingtalk: 'https://oapi.dingtalk.com/robot/send?access_token=…',
+    wecom: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…'
+  };
+  const secPh = {feishu: '未设置（留空不改）', dingtalk: 'SEC…（留空不改）'};
+  ['feishu', 'dingtalk', 'wecom'].forEach(ch => {
+    const c = chs[ch] || {};
+    const st = $('nt_' + ch + '_st');
+    if (st) st.textContent = c.configured ? ('已配 · ' + c.source + ' · ' + c.masked_webhook) : '未配';
+    const inp = $('nt_' + ch + '_url');
+    if (inp) { inp.value = ''; inp.placeholder = c.configured ? ('已保存：' + c.masked_webhook + '（留空不改）') : urlPh[ch]; }
+    if (c.supports_secret) {
+      const sst = $('nt_' + ch + '_sec_st');
+      if (sst) sst.textContent = c.has_secret ? ('已配 · ' + c.masked_secret) : '未配';
+      const sinp = $('nt_' + ch + '_sec');
+      if (sinp) { sinp.value = ''; sinp.placeholder = c.has_secret ? ('已保存：' + c.masked_secret + '（留空不改）') : (secPh[ch] || '未设置（留空不改）'); }
+    }
+  });
+}
+
+async function loadNotify() {
+  try {
+    const r = await fetch(API_BASE + '/api/alerts/intraday/status', {cache: 'no-store'});
+    let j = null;
+    try { j = await r.json(); } catch (_) {}
+    if (r.ok && j && j.code === 0) {
+      renderNotifyStatus(j.data);
+    } else if ($('ntStateChip')) {
+      $('ntStateChip').className = 'chip no';
+      $('ntStateChip').textContent = r.status === 403 ? '仅限本机访问' : r.status === 404 ? '接口未启用' : ('状态异常 ' + r.status);
+    }
+  } catch (e) {
+    if ($('ntStateChip')) $('ntStateChip').textContent = '接口不可用';
+  }
+  try {
+    const r = await fetch(API_BASE + '/api/alerts/intraday/history', {cache: 'no-store'});
+    const j = await r.json();
+    const box = $('ntHistory');
+    if (!box || !r.ok || !j || j.code !== 0) return;
+    const items = (j.data && j.data.items) || [];
+    box.innerHTML = items.length
+      ? '<div style="margin-bottom:4px;opacity:.75"><b>今日已推送记录（' + esc(j.data.date) + ' · ' + items.length + ' 条）</b></div>'
+        + items.slice(0, 20).map(it =>
+          '<div style="padding:4px 0;border-bottom:1px dashed var(--line,#ddd)">'
+          + '<code>' + esc(it.time) + '</code> · <b>' + esc(it.name) + '（' + esc(it.code) + '）</b> · '
+          + esc(it.group_label || '') + ' · ' + esc(it.label)
+          + ' · 现价 ' + esc(it.price) + ' / 关键位 ' + esc(it.ref_price)
+          + '</div>'
+        ).join('')
+      : '<div style="opacity:.65">今日暂无已推送提醒。</div>';
+  } catch (_) {}
+}
+
+function _setNtWriteDisabled(flag) {
+  document.querySelectorAll('#notify .nt-write-btn').forEach(b => { b.disabled = !!flag; });
+}
+
+async function saveNotify() {
+  _setNtWriteDisabled(true);
+  showNtMsg('正在保存提醒配置…', '');
+  const payload = {
+    settings: {
+      enabled: $('nt_enabled').value === '1',
+      interval_sec: parseInt($('nt_interval').value || '60', 10)
+    },
+    channels: {
+      feishu: {webhook: $('nt_feishu_url').value.trim(), secret: $('nt_feishu_sec').value.trim()},
+      dingtalk: {webhook: $('nt_dingtalk_url').value.trim(), secret: $('nt_dingtalk_sec').value.trim()},
+      wecom: {webhook: $('nt_wecom_url').value.trim()}
+    }
+  };
+  try {
+    const d = await post('/api/alerts/intraday/config', payload);
+    renderNotifyStatus(d.status);
+    showNtMsg('<b>已保存。</b>变更：' + esc((d.changed || []).join('、') || '无变更') + '（已即时生效）。', '');
+  } catch (e) {
+    showNtMsg('<b>保存失败：</b>' + esc(e.message), 'err');
+  } finally {
+    _setNtWriteDisabled(false);
+  }
+}
+
+async function clearNotify(ch) {
+  const names = {feishu: '飞书', dingtalk: '钉钉', wecom: '企业微信'};
+  if (!confirm('确认清除「' + (names[ch] || ch) + '」已保存的 Webhook 与加签密钥？')) return;
+  _setNtWriteDisabled(true);
+  try {
+    const d = await post('/api/alerts/intraday/config', {clear: [ch]});
+    renderNotifyStatus(d.status);
+    showNtMsg('已清除「' + esc(names[ch] || ch) + '」的本地配置。', 'warn');
+  } catch (e) {
+    showNtMsg('<b>清除失败：</b>' + esc(e.message), 'err');
+  } finally {
+    _setNtWriteDisabled(false);
+  }
+}
+
+async function testNotify(ch, btn) {
+  const hint = $('ntTestHint');
+  if (btn) btn.disabled = true;
+  if (hint) { hint.textContent = '正在发送测试消息…'; hint.style.color = ''; }
+  try {
+    const d = await post('/api/alerts/intraday/test', {channel: ch});
+    const res = (d.results && d.results[ch]) || {};
+    if (d.ok || res.ok) {
+      if (hint) { hint.textContent = '✓ 测试消息发送成功，请检查群机器人'; hint.style.color = 'var(--ok)'; }
+    } else {
+      if (hint) { hint.textContent = '✗ 失败：' + (res.reason || d.reason || '未知错误'); hint.style.color = 'var(--warn)'; }
+    }
+  } catch (e) {
+    if (hint) { hint.textContent = '✗ 请求失败：' + e.message; hint.style.color = 'var(--err)'; }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function scanNotifyNow(btn) {
+  const hint = $('ntTestHint');
+  if (btn) btn.disabled = true;
+  if (hint) { hint.textContent = '正在试扫持仓与自选…'; hint.style.color = ''; }
+  try {
+    const d = await post('/api/alerts/intraday/scan', {push: false, force_session: true});
+    const cands = d.candidates || [];
+    if (d.error) {
+      if (hint) { hint.textContent = '⚠ 试扫异常：' + d.error; hint.style.color = 'var(--warn)'; }
+      showNtMsg('<b>试扫未完成：</b>' + esc(d.error), 'warn');
+    } else {
+      if (hint) {
+        hint.textContent = '试扫完成：持仓 ' + (d.holdings_count || 0) + ' / 自选 ' + (d.watchlist_count || 0)
+          + '，当前命中 ' + cands.length + ' 条（未推送）';
+        hint.style.color = 'var(--ok)';
+      }
+      showNtMsg(cands.length
+        ? '<b>试扫命中（未推送，' + esc(d.phase_label || '') + '）：</b><br/>'
+          + cands.map(it => esc(it.group_label + ' ' + it.name + '（' + it.code + '）：' + it.label + ' · 现价 ' + it.price + ' / 关键位 ' + it.ref_price)).join('<br/>')
+        : '试扫完成（' + esc(d.phase_label || '') + '）：当前持仓与自选无触发买卖点。', '');
+    }
+    loadNotify();
+  } catch (e) {
+    if (hint) { hint.textContent = '✗ 试扫失败：' + e.message; hint.style.color = 'var(--err)'; }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 loadState();
+loadNotify();
 </script>
 </body>
 </html>

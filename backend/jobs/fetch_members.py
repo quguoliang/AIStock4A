@@ -76,6 +76,7 @@ def analyze(rows, bench) -> dict | None:
     # 明日突破门槛（供 engines/intraday_pivot 盘中实时突破雷达零重算使用）
     n_rows = len(rows)
     next_pivot = round(max(r["close"] for r in rows[-PV_LOOKBACK:]), 2) if n_rows >= PV_LOOKBACK else None
+    pivot_low60 = round(min(r["close"] for r in rows[-PV_LOOKBACK:]), 2) if n_rows >= PV_LOOKBACK else None
     vol_ma50 = round(sum(float(r.get("volume") or 0) for r in rows[-VOL_WIN:]) / VOL_WIN, 2) if n_rows >= VOL_WIN else None
     atr20 = _atr(rows, ATR_WIN, n_rows - 1) if n_rows >= ATR_WIN + 1 else None
     hi52 = round(max(r["close"] for r in rows[-250:]), 2) if n_rows >= 2 else None
@@ -114,6 +115,7 @@ def analyze(rows, bench) -> dict | None:
         "ma120": last["ma120"],
         "ma250": last["ma250"],
         "next_pivot": next_pivot,
+        "pivot_low60": pivot_low60,
         "vol_ma50": vol_ma50,
         "atr20": round(atr20, 3) if atr20 is not None else None,
         "hi52": hi52,

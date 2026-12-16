@@ -57,6 +57,8 @@ SWITCHES: dict[str, tuple[str, str]] = {
     "PREGEN_ON_EOD": ("1", "EOD 真实执行后自动生成 digest + pregen"),
     "EOD_CRON": ("30 15 * * 1-5", "盘后 EOD 覆盖 cron（标准 crontab：1-5=周一到周五）"),
     "ASTOCK_CALENDAR": ("", "自定义节假日文件（空=用周末规则）"),
+    "INTRADAY_ALERT_ENABLED": ("1", "1 = 启动盘中买卖点 60 秒巡检守护（未配 Webhook 时待机）"),
+    "INTRADAY_ALERT_INTERVAL": ("60", "盘中买卖点巡检间隔秒数（15~600）"),
     "HOST": ("127.0.0.1", "监听地址；不要改成 0.0.0.0 暴露公网"),
     "PORT": ("8100", "监听端口"),
 }
@@ -67,6 +69,9 @@ SECRETS: dict[str, tuple[str, str, str]] = {
     "LLM": ("AI 解读（OpenAI 兼容接口）", "LLM_API_KEY", "data/.secrets/llm.json"),
     "SEARCH": ("资讯联网检索", "SEARCH_API_KEY", "data/.secrets/search.json"),
     "HITHINK": ("同花顺金融数据（扶摇）", "HITHINK_FINANCE_API_KEY", "data/.secrets/hithink.json"),
+    "NOTIFY_FEISHU": ("盘中提醒 · 飞书 Webhook", "NOTIFY_FEISHU_WEBHOOK", "data/.secrets/notify.json#feishu"),
+    "NOTIFY_DINGTALK": ("盘中提醒 · 钉钉 Webhook", "NOTIFY_DINGTALK_WEBHOOK", "data/.secrets/notify.json#dingtalk"),
+    "NOTIFY_WECOM": ("盘中提醒 · 企业微信 Webhook", "NOTIFY_WECOM_WEBHOOK", "data/.secrets/notify.json#wecom"),
 }
 
 _UNSAFE = re.compile(r"[^0-9A-Za-z_-]")
@@ -118,12 +123,17 @@ def _boot_stamp() -> str:
 
 def _secret_state(env_name: str, file_rel: str, backend: str) -> dict[str, Any]:
     from_env = bool((os.environ.get(env_name) or "").strip())
-    file_abs = os.path.join(backend, *file_rel.split("/"))
+    file_only, sub_key = (file_rel.split("#", 1) + [""])[:2]
+    file_abs = os.path.join(backend, *file_only.split("/"))
     from_file = False
     try:
         with open(file_abs, encoding="utf-8") as f:
             d = json.load(f)
-        from_file = bool((d.get("api_key") or d.get("key") or "").strip())
+        if sub_key and isinstance(d, dict):
+            sub = d.get(sub_key)
+            from_file = bool(isinstance(sub, dict) and (sub.get("webhook") or sub.get("api_key") or "").strip())
+        elif isinstance(d, dict):
+            from_file = bool((d.get("api_key") or d.get("key") or d.get("webhook") or "").strip())
     except Exception:
         pass
     if from_env and from_file:

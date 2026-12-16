@@ -2183,3 +2183,10 @@ if (os.getenv("SCHEDULER_ENABLED") or "").strip().lower() in ("1", "true", "yes"
         mount_scheduler(app)
     except Exception as _e:                     # noqa: BLE001
         print(f"[scheduler] 挂载失败，服务照常运行：{type(_e).__name__}: {_e}")
+
+# 盘中买卖点自动巡检与 Webhook 提醒（挂在 scheduler 之后，兼容 lifespan 包装）
+try:
+    import intraday_alert_api
+    intraday_alert_api.mount(app)
+except Exception as _iae:                       # noqa: BLE001
+    print(f"[intraday-alert] 挂载失败，服务照常运行：{type(_iae).__name__}: {_iae}")

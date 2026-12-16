@@ -99,6 +99,7 @@ def _row_from_chart(code: str, chart: dict, name_hint: str = "") -> dict | None:
     highs = [float(b[3]) for b in bars]
     lows = [float(b[2]) for b in bars]
     next_pv = round(max(closes[-LOOKBACK:]), 2)
+    low60 = round(min(closes[-LOOKBACK:]), 2)
     close = closes[-1]
     if not next_pv or close <= 0:
         return None
@@ -136,6 +137,7 @@ def _row_from_chart(code: str, chart: dict, name_hint: str = "") -> dict | None:
         "stage": last.get("stage") or (2 if sub.startswith("S2") else 1),
         "close": round(close, 2),
         "next_pivot": next_pv,
+        "pivot_low60": low60,
         "dist_pct": round((close / next_pv - 1) * 100, 2),
         "vol_ma50": vol_ma50,
         "atr20": atr20,
@@ -190,6 +192,7 @@ def build_watch_pool(by_code: dict[str, dict] | None = None, as_of: str | None =
             "stage": m.get("stage") or (2 if sub.startswith("S2") else 1),
             "close": round(cl, 2),
             "next_pivot": round(npv, 2),
+            "pivot_low60": round(_pl, 2) if (_pl := _f(m.get("pivot_low60"))) is not None else None,
             "dist_pct": dist,
             "vol_ma50": round(vm, 2),
             "atr20": round(_f(m.get("atr20")) or 0.0, 3),
@@ -427,8 +430,8 @@ def scan_live(*, include_near: bool = True, enrich_hithink: bool = True,
         if not q or not q.get("price") or not sp or sp <= 0:
             continue
         p = float(q["price"])
-        dist = round((p / sp - 1) * 100, 2)
-        if dist <= 3.0:
+        dist = round((p - sp) / p * 100, 2) if p > 0 else 0.0
+        if dist < 3.0:
             stop_alerts.append({
                 "code": c, "name": hold_names.get(c) or c,
                 "price": round(p, 2), "stop": round(sp, 2),
