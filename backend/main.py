@@ -2196,3 +2196,10 @@ try:
     intraday_alert_api.mount(app)
 except Exception as _iae:                       # noqa: BLE001
     print(f"[intraday-alert] 挂载失败，服务照常运行：{type(_iae).__name__}: {_iae}")
+
+# 本地一键数据同步（仅本机，包装 lifespan 以便退出时回收子进程组）
+try:
+    import sync_api
+    sync_api.mount(app)
+except Exception as _sae:                       # noqa: BLE001
+    print(f"[sync] 挂载失败，服务照常运行：{type(_sae).__name__}: {_sae}")

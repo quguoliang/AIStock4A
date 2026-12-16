@@ -16,14 +16,30 @@
   --bg:#0a0f1c; --card:#111a2c; --card2:#0e1727; --line:rgba(120,160,220,.16);
   --txt:#e6edfb; --sub:#8fa2c4; --blue:#5aa9ff; --cyan:#45d6c8;
   --violet:#a78bfa; --amber:#ffc069; --ok:#45d6c8; --warn:#ffc069; --err:#ff7a8a;
+  --sb-thumb:rgba(148,163,184,.28); --sb-thumb-hover:rgba(148,163,184,.54);
+  --sb-thumb-active:rgba(148,163,184,.72); --sb-track:transparent;
+  color-scheme:dark;
 }
 /* 浅色：与主界面/配置页同一套暖橙日间色，跟随主页主题 */
 html[data-theme="light"]{
   --bg:#f2ede6; --card:#ffffff; --card2:#faf7f3; --line:#e6ddd2;
   --txt:#26221e; --sub:#7a726a; --blue:#d9550f; --cyan:#0b7a52;
   --violet:#b6551a; --amber:#b26a00; --ok:#0b7a52; --warn:#b26a00; --err:#e0392b;
+  --sb-thumb:rgba(120,96,74,.26); --sb-thumb-hover:rgba(120,96,74,.48);
+  --sb-thumb-active:rgba(120,96,74,.65); --sb-track:transparent;
   color-scheme:light;
 }
+html{background:var(--bg)}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:var(--sb-track)}
+html::-webkit-scrollbar-track{background:var(--bg)}
+::-webkit-scrollbar-thumb{background:var(--sb-thumb);border-radius:999px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:var(--sb-thumb-hover);border:1px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:active{background:var(--sb-thumb-active);border:1px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-corner{background:transparent}
+html::-webkit-scrollbar-corner{background:var(--bg)}
+::-webkit-scrollbar-button{display:none;width:0;height:0}
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--sb-thumb) var(--sb-track)}}
 html[data-theme="light"] input::placeholder{color:#a99e93}
 html[data-theme="light"] body{background-image:none}
 html[data-theme="light"] .def{color:#7a726a}

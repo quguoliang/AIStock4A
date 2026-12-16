@@ -134,7 +134,7 @@
       return x.kind === liveFilter;
     });
     if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="10" style="color:var(--muted);text-align:center;padding:24px">${
+      tbody.innerHTML = `<tr><td colspan="11" style="color:var(--muted);text-align:center;padding:24px">${
         (d.watch_count || 0) === 0
           ? '临界候选池为空：请先跑一次 EOD（或点上方「重建候选池」从已有图表提取）。'
           : '当前筛选下暂无命中标的。'
@@ -157,18 +157,19 @@
         <td class="num">${num(r.proj_vol_ratio, 2)}×</td>
         <td class="num"><b>${r.quality ?? '—'}</b> (${esc(r.grade || '-')})</td>
         <td class="num">${num(r.stop)}</td>
+        <td>${window._watchBtn ? window._watchBtn(r.code, r.name) : ''}</td>
       </tr>`;
     }).join('');
   }
 
   async function loadLiveRadar(rebuild) {
     const tbody = $('#focusLiveTable');
-    if (tbody && !liveData) tbody.innerHTML = `<tr><td colspan="10" style="color:var(--muted);text-align:center;padding:20px">正在拉取盘中实时快照…</td></tr>`;
+    if (tbody && !liveData) tbody.innerHTML = `<tr><td colspan="11" style="color:var(--muted);text-align:center;padding:20px">正在拉取盘中实时快照…</td></tr>`;
     try {
       liveData = await req('/api/signals/live?near=1&enrich=1' + (rebuild ? '&rebuild=1' : ''));
       renderLiveRadar();
     } catch (e) {
-      if (tbody) tbody.innerHTML = `<tr><td colspan="10" style="color:#f06464;padding:16px">扫描失败：${esc(e.message)}</td></tr>`;
+      if (tbody) tbody.innerHTML = `<tr><td colspan="11" style="color:#f06464;padding:16px">扫描失败：${esc(e.message)}</td></tr>`;
     }
   }
 
@@ -598,6 +599,7 @@
 
   // ============================================================ 事件委托 & 初始化
   document.addEventListener('click', e => {
+    if (e.target.closest('[data-watch]')) return;
     const dt = e.target.closest('[data-ht-dtstock]');
     if (dt) {
       showDtStockInst(dt.dataset.htDtstock, dt.dataset.htName || dt.dataset.htDtstock, dt.dataset.htDate || '');

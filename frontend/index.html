@@ -29,6 +29,9 @@
     --track:#1b2230; /* 进度条轨道：浅色主题改成淡灰，避免出现黑条 */
     --tdline:rgba(35,44,59,.6); /* 表格/列表行分隔线：深色保持原值，浅色走暖色淡边 */
     --dashline:rgba(35,44,59,.7); /* 卡片内虚线分隔 */
+    --sb-thumb:rgba(148,163,184,.28); --sb-thumb-hover:rgba(148,163,184,.54);
+    --sb-thumb-active:rgba(148,163,184,.72); --sb-track:transparent;
+    color-scheme:dark;
   }
   /* 浅色主题：暖橙风格（参考支付宝余额宝日间版）——
      饱和橙顶栏 + 纯白大卡片 + 暖灰页面底 + 深墨色正文（保证可读），
@@ -45,8 +48,22 @@
     --track:#efe9e1;
     --tdline:#ece3d7; /* 浅色表格行线：暖色淡边，取代原来的黑线 */
     --dashline:#e6ddd2;
+    --sb-thumb:rgba(120,96,74,.26); --sb-thumb-hover:rgba(120,96,74,.48);
+    --sb-thumb-active:rgba(120,96,74,.65); --sb-track:transparent;
     color-scheme:light;
   }
+  /* 全站统一细滚动条（随深浅主题切换，Firefox 走 @supports 回退） */
+  html{background:var(--bg)}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-track{background:var(--sb-track)}
+  html::-webkit-scrollbar-track{background:var(--bg)}
+  ::-webkit-scrollbar-thumb{background:var(--sb-thumb);border-radius:999px;border:2px solid transparent;background-clip:content-box}
+  ::-webkit-scrollbar-thumb:hover{background:var(--sb-thumb-hover);border:1px solid transparent;background-clip:content-box}
+  ::-webkit-scrollbar-thumb:active{background:var(--sb-thumb-active);border:1px solid transparent;background-clip:content-box}
+  ::-webkit-scrollbar-corner{background:transparent}
+  html::-webkit-scrollbar-corner{background:var(--bg)}
+  ::-webkit-scrollbar-button{display:none;width:0;height:0}
+  @supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--sb-thumb) var(--sb-track)}}
   /* 橙色顶栏：所有顶栏文字转白，激活标签反白底橙字 */
   html[data-theme="light"] .topbar{border-bottom:none;box-shadow:0 2px 12px rgba(180,80,20,.16)}
   /* 顶栏到页面之间的柔和过渡：用 body 顶部渐变模拟橙→暖灰渐隐 */
@@ -122,6 +139,7 @@
   html[data-theme="light"] .modal .acts button.primary,
   html[data-theme="light"] .btn-add:hover,
   html[data-theme="light"] .btn-del:hover,
+  html[data-theme="light"] .btn-watch:hover,
   html[data-theme="light"] .res-pane strong{color:#fff}
   /* 激活标签在橙顶栏里是白底，必须橙字（覆盖上面的白字组） */
   html[data-theme="light"] .tabs button.active{color:#f26200}
@@ -138,6 +156,10 @@
   html[data-theme="light"] .sfd-grade.weak,
   html[data-theme="light"] .tlx .cdelta.down,
   html[data-theme="light"] .tl2-chg .dlt.down{color:#0b7a52}
+  html[data-theme="light"] .btn-watch{background:rgba(217,85,15,.08);border-color:rgba(217,85,15,.3);color:#b6551a}
+  html[data-theme="light"] .btn-watch:hover{background:#d9550f;border-color:#d9550f}
+  html[data-theme="light"] .btn-watch.on{background:rgba(178,106,0,.14);border-color:rgba(178,106,0,.45);color:#8a5200}
+  html[data-theme="light"] .btn-watch.on:hover{background:#b26a00;border-color:#b26a00;color:#fff}
   html[data-theme="light"] .verdict.mid,
   html[data-theme="light"] .badge.pending,
   html[data-theme="light"] #signalTable td.kp,
@@ -330,22 +352,23 @@
   .market-two{align-items:start;grid-template-columns:1fr 1.35fr}
   .mk-left{display:flex;flex-direction:column;gap:12px;min-width:0}
   .mk-left > .panel + .panel{margin-top:0}
-  .mk-watch{display:flex;flex-direction:column;min-height:0;overflow:hidden}
-  .mk-watch > h3{flex:0 0 auto}
+  .mk-watch{display:flex;flex-direction:column;min-height:0;overflow:visible;position:relative;z-index:3}
+  .mk-watch > h3{flex:0 0 auto;flex-wrap:wrap;gap:6px}
   .mk-watch table{font-size:11px}
   .mk-watch th,.mk-watch td{padding:5px 6px}
   .mk-watch th:first-child,.mk-watch td:first-child{text-align:center}
-  .watch-wrap{flex:1 1 auto;min-height:0;overflow:auto;margin:-2px -4px 0;padding:0 4px;
-    scrollbar-width:thin;scrollbar-color:#3d4b63 transparent}
-  .watch-wrap::-webkit-scrollbar{width:8px;height:8px}
-  .watch-wrap::-webkit-scrollbar-thumb{background:#3d4b63;border-radius:4px}
-  .watch-wrap::-webkit-scrollbar-track{background:transparent}
+  .watch-wrap{flex:1 1 auto;min-height:0;overflow:auto;margin:-2px -4px 0;padding:0 4px}
   .watch-wrap thead th{position:sticky;top:0;z-index:2;background:var(--panel);
     box-shadow:inset 0 -1px 0 var(--line)}
-  .watch-add{margin-left:auto;display:flex;align-items:center;gap:6px}
-  .watch-add input{width:116px;background:var(--panel2);border:1px solid var(--line);
-    color:var(--text,#e8edf7);border-radius:7px;padding:3px 8px;font-size:11px;outline:none}
-  .watch-add input:focus{border-color:rgba(77,141,255,.6)}
+  .watch-add{margin-left:auto;display:flex;align-items:center;gap:6px;flex:0 0 auto}
+  .watch-add input{width:176px;background:var(--panel2);border:1px solid var(--line);
+    color:var(--text,#e8edf7);border-radius:7px;padding:3px 22px 3px 24px;font-size:11px;font-weight:400;outline:none;
+    transition:border-color .15s,box-shadow .15s}
+  .watch-add input:focus{border-color:rgba(77,141,255,.65);box-shadow:0 0 0 2px rgba(77,141,255,.1)}
+  .watch-ac .gs-ico{left:7px;font-size:12px}
+  .watch-ac .ac-clr{right:3px;width:16px;height:16px;font-size:12px}
+  .watch-ac .hd-sug{top:calc(100% + 5px);left:auto;right:0;width:min(340px,86vw);max-height:260px;
+    font-weight:400;text-align:left;letter-spacing:0;text-transform:none;z-index:80}
   .row-del{background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:6px;
     width:20px;height:20px;line-height:16px;font-size:13px;cursor:pointer;padding:0}
   .row-del:hover{color:#ff7a7a;border-color:rgba(255,90,90,.55);background:rgba(255,90,90,.12)}
@@ -353,6 +376,21 @@
   .focus-layout th,.focus-layout td{padding:7px 8px}
   /* 左右等高：左侧列表跟着右栏（图+信息卡）的高度伸展，尽量不出现列表内滚动条 */
   .focus-layout > .panel{display:flex;flex-direction:column;min-height:0}
+  /* 关注页左栏表格（盘后关注池 / 行业成分 / 盘中实时雷达）列较多，右侧粘性固定操作列避免 1440px 下按钮落在滚动区外 */
+  #tab-focus .focus-layout > .panel:first-child .table-wrap th:last-child,
+  #tab-focus .focus-layout > .panel:first-child .table-wrap td:last-child:not([colspan]){
+    position:sticky;right:0;background:var(--panel);
+    box-shadow:inset 1px 0 0 var(--tdline),-8px 0 10px -8px rgba(0,0,0,.35)}
+  #tab-focus .focus-layout > .panel:first-child .table-wrap th:last-child{z-index:3}
+  #tab-focus .focus-layout > .panel:first-child .table-wrap td:last-child:not([colspan]){z-index:1}
+  #tab-focus .focus-layout > .panel:first-child .table-wrap tbody tr:hover td:last-child:not([colspan]){background:var(--panel2)}
+  #tab-focus .focus-layout > .panel:first-child .table-wrap tbody tr.selected td:last-child:not([colspan]){
+    background:var(--panel2);background:color-mix(in srgb,var(--accent) 12%,var(--panel))}
+  html[data-theme="light"] #tab-focus .focus-layout > .panel:first-child .table-wrap th:last-child,
+  html[data-theme="light"] #tab-focus .focus-layout > .panel:first-child .table-wrap td:last-child:not([colspan]){
+    box-shadow:inset 1px 0 0 var(--tdline),-8px 0 10px -8px rgba(120,86,52,.18)}
+  .focus-layout .act-pair{gap:3px}
+  .focus-layout .act-pair .mini-btn{padding:1px 5px;font-size:10px}
   .focus-layout > .panel > h3,.focus-layout > .panel > .chips,
   .focus-layout > .panel > div:not(.table-wrap){flex:0 0 auto}
   .focus-layout .table-wrap{flex:1 1 auto;min-height:200px;max-height:none}
@@ -480,13 +518,7 @@
   .radar-layout{height:var(--dg-h,calc(100vh - 180px))}
   .radar-left,.radar-right{display:flex;flex-direction:column;min-height:0}
   .radar-right{overflow:auto}
-  .radar-right::-webkit-scrollbar{width:9px}
-  .radar-right::-webkit-scrollbar-thumb{background:rgba(148,163,184,.45);border-radius:5px}
-  .radar-right::-webkit-scrollbar-track{background:transparent}
   .radar-left .table-wrap{flex:1 1 auto;min-height:0;max-height:none;overflow:auto}
-  .radar-left .table-wrap::-webkit-scrollbar{width:9px}
-  .radar-left .table-wrap::-webkit-scrollbar-thumb{background:#3d4b63;border-radius:5px}
-  .radar-left .table-wrap::-webkit-scrollbar-track{background:transparent}
   .radar-left thead th{position:sticky;top:0;background:var(--panel);z-index:1}
   .radar-left tbody tr{cursor:pointer}
   .radar-bar{display:flex;align-items:center;gap:8px;margin:-6px 0 8px;font-size:11px;color:var(--muted);flex-wrap:wrap}
@@ -779,9 +811,6 @@
   .two-col.ht-layout > .panel{display:flex;flex-direction:column;min-width:0;max-height:calc(100vh - 200px);overflow:hidden}
   .two-col.ht-layout > .panel > :not(.table-wrap):not(.ht-scroll){flex:0 0 auto}
   .two-col.ht-layout .table-wrap,.two-col.ht-layout .ht-scroll{flex:1 1 auto;min-height:0;max-height:none !important;overflow:auto}
-  .two-col.ht-layout .table-wrap::-webkit-scrollbar,.two-col.ht-layout .ht-scroll::-webkit-scrollbar{width:8px;height:8px}
-  .two-col.ht-layout .table-wrap::-webkit-scrollbar-thumb,.two-col.ht-layout .ht-scroll::-webkit-scrollbar-thumb{background:rgba(148,163,184,.45);border-radius:4px}
-  .two-col.ht-layout .table-wrap::-webkit-scrollbar-track,.two-col.ht-layout .ht-scroll::-webkit-scrollbar-track{background:transparent}
   .two-col.ht-layout thead th{position:sticky;top:0;z-index:2;background:var(--panel);box-shadow:inset 0 -1px 0 var(--line)}
   @media (max-width:1100px){.two-col.ht-layout{grid-template-columns:1fr}.two-col.ht-layout > .panel{max-height:none;overflow:visible}}
   #dgViewList .table-wrap{flex:1 1 auto;min-height:200px;max-height:none}
@@ -855,30 +884,8 @@
   #tab-focus .table-wrap,#tab-moves .table-wrap{min-height:0;overflow:auto}
   #tab-focus thead th,#tab-moves thead th{position:sticky;top:0;z-index:3;
     background:var(--panel);box-shadow:inset 0 -1px 0 var(--line)}
-  /* 用 ::-webkit-scrollbar 而不是 scrollbar-width：后者在 Win11 Chrome 上仍是
-     自动隐藏的浮层条，看着像「没有滚动条」。这里要的是常显、能拖的那根。 */
-  .two-col.focus-layout > .panel.dg-right::-webkit-scrollbar,
-  .two-col.focus-layout > .panel.radar-right::-webkit-scrollbar,
-  .two-col.focus-layout > .panel.focus-right::-webkit-scrollbar,
-  .two-col.focus-layout > .panel.moves-right::-webkit-scrollbar,
-  #tab-focus .table-wrap::-webkit-scrollbar,#tab-moves .table-wrap::-webkit-scrollbar{width:9px;height:9px}
-  .two-col.focus-layout > .panel.dg-right::-webkit-scrollbar-thumb,
-  .two-col.focus-layout > .panel.radar-right::-webkit-scrollbar-thumb,
-  .two-col.focus-layout > .panel.focus-right::-webkit-scrollbar-thumb,
-  .two-col.focus-layout > .panel.moves-right::-webkit-scrollbar-thumb,
-  #tab-focus .table-wrap::-webkit-scrollbar-thumb,#tab-moves .table-wrap::-webkit-scrollbar-thumb{background:rgba(148,163,184,.45);border-radius:5px}
-  .two-col.focus-layout > .panel.dg-right::-webkit-scrollbar-track,
-  .two-col.focus-layout > .panel.radar-right::-webkit-scrollbar-track,
-  .two-col.focus-layout > .panel.focus-right::-webkit-scrollbar-track,
-  .two-col.focus-layout > .panel.moves-right::-webkit-scrollbar-track,
-  #tab-focus .table-wrap::-webkit-scrollbar-track,#tab-moves .table-wrap::-webkit-scrollbar-track{background:transparent}
   #dgViewTomorrow{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
   #dgViewTomorrow .table-wrap,#dgViewList .table-wrap{flex:1 1 auto;min-height:0;max-height:none;overflow:auto}
-  #dgViewTomorrow .table-wrap::-webkit-scrollbar,#dgViewList .table-wrap::-webkit-scrollbar{width:8px;height:8px}
-  #dgViewTomorrow .table-wrap::-webkit-scrollbar-thumb,
-  #dgViewList .table-wrap::-webkit-scrollbar-thumb{background:#3d4b63;border-radius:4px}
-  #dgViewTomorrow .table-wrap::-webkit-scrollbar-track,
-  #dgViewList .table-wrap::-webkit-scrollbar-track{background:transparent}
   /* 接力矩阵：renderDragonMatrix 把表格塞进 #dgMatrix 这一层 wrapper。
      这层若不是 flex 列容器，.dg-mx-scroll 的 flex:1 + min-height:0 就没有参照，
      max-height:none 让表格自然撑开，最终被 .panel{overflow:hidden} 裁掉——
@@ -888,9 +895,6 @@
   #dgMatrixSummary{flex:0 0 auto}
   /* 滚动时表头吸顶，翻到第 30 只也知道这一列是什么 */
   #dgViewMatrix .dg-mx-scroll{flex:1 1 auto;min-height:0;max-height:none;overflow:auto}
-  #dgViewMatrix .dg-mx-scroll::-webkit-scrollbar{width:8px;height:8px}
-  #dgViewMatrix .dg-mx-scroll::-webkit-scrollbar-thumb{background:#3d4b63;border-radius:4px}
-  #dgViewMatrix .dg-mx-scroll::-webkit-scrollbar-track{background:transparent}
   #dgViewTomorrow thead th,#dgViewList thead th{position:sticky;top:0;z-index:3;
     background:var(--panel);box-shadow:inset 0 -1px 0 var(--line)}
   /* 矮屏（1366×768 这类）把标题说明、chip 间距、面板内边距收紧一点，
@@ -1309,6 +1313,40 @@
   .alert .at{font-size:13px;font-weight:600;display:flex;justify-content:space-between;gap:8px}
   .alert .ad{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.6}
   .banner{background:rgba(245,166,35,.1);border:1px solid rgba(245,166,35,.4);color:#f5c876;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:12px}
+  .banner .sync-actions,.sync-box .sync-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .sync-box{border-radius:10px;padding:11px 14px;font-size:12.5px;margin-bottom:12px;border:1px solid rgba(77,141,255,.38);background:rgba(77,141,255,.09);color:var(--text)}
+  .sync-box.ok{border-color:rgba(46,204,113,.45);background:rgba(46,204,113,.1)}
+  .sync-box.warn{border-color:rgba(245,166,35,.45);background:rgba(245,166,35,.1)}
+  .sync-box.err{border-color:rgba(231,76,60,.45);background:rgba(231,76,60,.1)}
+  .sync-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .sync-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:0 0 auto}
+  .sync-dot.spin{animation:syncPulse 1.1s ease-in-out infinite}
+  .sync-box.ok .sync-dot{background:#2ecc71}
+  .sync-box.warn .sync-dot{background:#f5a623}
+  .sync-box.err .sync-dot{background:#e74c3c}
+  @keyframes syncPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.75)}}
+  .sync-meta{font-size:11px;color:var(--muted);margin-left:auto}
+  .sync-step{font-size:12px;color:var(--muted);margin-top:4px;line-height:1.5}
+  .sync-btn{padding:4px 12px;font-size:12px;border-radius:7px;cursor:pointer;border:1px solid rgba(77,141,255,.45);background:rgba(77,141,255,.16);color:var(--softblue);font-weight:600}
+  .sync-btn:hover:not(:disabled){background:rgba(77,141,255,.32);color:#fff}
+  .sync-btn.primary{background:linear-gradient(135deg,#3b82f6,#6366f1);border-color:transparent;color:#fff}
+  .sync-btn.primary:hover:not(:disabled){filter:brightness(1.1)}
+  .sync-btn.danger{border-color:rgba(231,76,60,.45);background:rgba(231,76,60,.12);color:#ff8b80}
+  .sync-btn.danger:hover:not(:disabled){background:rgba(231,76,60,.28);color:#fff}
+  .sync-btn.ghost{border-color:var(--line);background:transparent;color:var(--muted);font-weight:500}
+  .sync-btn.ghost:hover:not(:disabled){color:var(--text);border-color:var(--accent)}
+  .sync-btn:disabled{opacity:.5;cursor:not-allowed}
+  .sync-details{margin-top:8px}
+  .sync-details summary{cursor:pointer;font-size:11px;color:var(--muted);user-select:none}
+  .sync-log{margin:6px 0 0;padding:8px 10px;border-radius:7px;background:rgba(6,10,18,.68);border:1px solid var(--line);color:#cbd5e1;font:11px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;max-height:200px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+  button.cfg-item{width:100%;border:0;background:none;text-align:left;font:inherit}
+  button.cfg-item .cfg-ico{color:#2ecc71;border-color:rgba(46,204,113,.38)}
+  html[data-theme="light"] .sync-box{background:#fff;border-color:rgba(217,85,15,.35);box-shadow:0 2px 10px rgba(120,86,52,.06)}
+  html[data-theme="light"] .sync-box.ok{border-color:rgba(11,122,82,.4);background:rgba(11,122,82,.05)}
+  html[data-theme="light"] .sync-box.warn{border-color:rgba(178,106,0,.4);background:rgba(178,106,0,.05)}
+  html[data-theme="light"] .sync-box.err{border-color:rgba(224,57,43,.4);background:rgba(224,57,43,.05)}
+  html[data-theme="light"] .sync-btn.primary{background:linear-gradient(135deg,#ec7240,#e05d20);color:#fff}
+  html[data-theme="light"] .sync-log{background:#f7f3ed;color:#3b352f}
   .footer{max-width:1500px;margin:auto auto 0;padding:0 24px 14px;width:100%;color:var(--muted);font-size:11px;line-height:1.8}
   .empty{color:var(--muted);text-align:center;padding:30px 0}
   .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-top:8px}
@@ -1341,12 +1379,25 @@
   .btn-add:hover{background:rgba(46,204,113,.3);color:#fff}
   .btn-del{background:rgba(231,76,60,.12);border:1px solid rgba(231,76,60,.38);color:#ff8b80}
   .btn-del:hover{background:rgba(231,76,60,.3);color:#fff}
+  .act-pair{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+  .btn-watch{background:rgba(77,141,255,.1);border:1px solid rgba(77,141,255,.32);color:var(--softblue);padding:1px 6px}
+  .btn-watch:hover{background:rgba(77,141,255,.28);color:#fff}
+  .btn-watch.on{background:rgba(240,180,41,.14);border-color:rgba(240,180,41,.48);color:#f0b429}
+  .btn-watch.on:hover{background:rgba(240,180,41,.3);color:#fff}
+  .gs-item .btn-watch{margin-left:6px;flex:0 0 auto;font-size:10px;padding:1px 6px}
   .held{font-size:11px;color:var(--muted);white-space:nowrap}
   .held b{color:#5fd99a;font-weight:600}
   .addbar{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+  .addbar-ac{position:relative;flex:0 0 auto;display:flex;align-items:center}
+  .addbar-ac .gs-ico{position:absolute;left:9px;color:var(--muted);font-size:14px;pointer-events:none;line-height:1}
+  .addbar-ac .ac-clr{position:absolute;right:6px;width:18px;height:18px;border:0;border-radius:50%;
+    background:transparent;color:var(--muted);cursor:pointer;font-size:13px;line-height:1;padding:0;
+    display:none;align-items:center;justify-content:center}
+  .addbar-ac .ac-clr:hover{background:rgba(148,163,184,.2);color:var(--text)}
   .addbar input{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:8px;
-    padding:6px 10px;font-size:12px;width:220px;outline:none}
-  .addbar input:focus{border-color:rgba(77,141,255,.6)}
+    padding:6px 26px 6px 28px;font-size:12px;width:260px;outline:none;transition:border-color .15s,box-shadow .15s}
+  .addbar input:focus{border-color:rgba(77,141,255,.65);box-shadow:0 0 0 3px rgba(77,141,255,.1)}
+  .addbar .hd-sug{top:calc(100% + 5px);left:0;width:min(380px,88vw);max-height:280px}
   /* ---- 持仓隐私遮罩：一键把名称/代码换成「标的A…」，截图分享用 ---- */
   .panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 12px}
   .panel-head h3{margin:0;flex:1 1 260px;min-width:0}
@@ -1370,8 +1421,6 @@
   .modal h4{margin:0 0 4px;font-size:15px;padding-right:26px;flex:none}
   .modal .desc{font-size:12px;color:var(--muted);margin-bottom:14px;line-height:1.6;flex:none}
   .modal #modalBody{overflow:auto;min-height:0;flex:1 1 auto;word-break:break-word}
-  .modal #modalBody::-webkit-scrollbar{width:8px}
-  .modal #modalBody::-webkit-scrollbar-thumb{background:rgba(120,130,148,.35);border-radius:4px}
   .modal #modalBody .plan-table thead th{position:sticky;top:0;background:var(--panel);z-index:1}
   .modal-x{position:absolute;top:12px;right:12px;width:24px;height:24px;line-height:22px;padding:0;
     border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:var(--muted);
@@ -1905,10 +1954,7 @@
     border:1px solid var(--line);border-radius:8px;padding:12px 14px;max-height:56vh;overflow:auto}
   .tl2-sec{margin-bottom:16px}
   /* 本期变化列多且值长：窄栏里给横向滚动条，别把最后一列顶出可视区 */
-  .tl2-chg-wrap{overflow:auto;max-height:360px;margin-bottom:4px;
-    scrollbar-width:thin;scrollbar-color:rgba(120,130,148,.35) transparent}
-  .tl2-chg-wrap::-webkit-scrollbar{width:8px;height:8px}
-  .tl2-chg-wrap::-webkit-scrollbar-thumb{background:rgba(120,130,148,.35);border-radius:4px}
+  .tl2-chg-wrap{overflow:auto;max-height:360px;margin-bottom:4px}
   .tl2-chg{width:100%;min-width:820px;border-collapse:collapse;font-size:11px}
   .tl2-chg thead th{position:sticky;top:0;background:var(--panel);z-index:1}
   .tl2-chg th,.tl2-chg td{padding:6px 9px;border-bottom:1px solid var(--tdline);vertical-align:top;text-align:left}
@@ -2008,6 +2054,9 @@
     </button>
     <div class="cfg-menu" id="cfgMenu" hidden>
       <div class="cfg-head"><b>配置与运维</b><span id="cfgHost">当前实例</span></div>
+      <button class="cfg-item" id="cfgSyncBtn" type="button">
+        <span class="cfg-ico">↻</span><span class="cfg-tx"><b>同步数据（EOD）</b><small>页面一键拉取行情与重建快照</small></span><span class="cfg-arrow">›</span>
+      </button>
       <a class="cfg-item" data-page="config.html" href="/static/config.html">
         <span class="cfg-ico">⚿</span><span class="cfg-tx"><b>LLM 密钥配置</b><small>模型 / 检索 Key、档位与连通性测试</small></span><span class="cfg-arrow">›</span>
       </a>
@@ -2033,6 +2082,7 @@
 
 <div id="app">
   <main>
+    <div id="syncBanner"></div>
     <div id="errBanner"></div>
 
     <!-- ================= 大盘 ================= -->
@@ -2054,8 +2104,13 @@
         <div class="panel mk-watch">
           <h3>自选股 <span class="hint">自选与持仓合并 · 点击查看关键点图 · × 移出自选</span>
             <span class="watch-add">
-              <input id="watchInput" placeholder="代码，如 001308" autocomplete="off"/>
-              <button class="mini-btn" id="watchAddBtn">＋ 添加</button>
+              <div class="addbar-ac watch-ac">
+                <span class="gs-ico">⌕</span>
+                <input id="watchInput" placeholder="搜名称或代码，如 茅台" autocomplete="off" aria-label="搜索并添加自选股"/>
+                <button type="button" class="ac-clr" id="watchClearBtn" title="清空" aria-label="清空">×</button>
+                <div class="gs-panel hd-sug" id="watchSugPanel" hidden></div>
+              </div>
+              <button type="button" class="mini-btn" id="watchAddBtn">＋ 添加</button>
             </span>
           </h3>
           <div class="watch-wrap" id="watchWrap">
@@ -2188,7 +2243,7 @@
                 <thead><tr>
                   <th>代码</th><th>名称 / 行业 / 异动</th><th>状态</th>
                   <th class="num">现价</th><th class="num">涨幅</th><th class="num">关键点</th>
-                  <th class="num">偏离</th><th class="num">预估量比</th><th class="num">预估分</th><th class="num">止损</th>
+                  <th class="num">偏离</th><th class="num">预估量比</th><th class="num">预估分</th><th class="num">止损</th><th>操作</th>
                 </tr></thead>
                 <tbody id="focusLiveTable"></tbody>
               </table>
@@ -2443,9 +2498,14 @@
         </div>
         <div class="grp-hist-toggle"><button class="grp-hist-link" id="grpHistShow" type="button">▸ 查看分组历史盈亏（按月）</button></div>
         <div class="addbar">
-          <input id="holdInput" placeholder="输入代码，如 002897 或 sh600519" autocomplete="off"/>
+          <div class="addbar-ac">
+            <span class="gs-ico">⌕</span>
+            <input id="holdInput" placeholder="搜索股票名称或代码，如 茅台 / 002897" autocomplete="off" aria-label="搜索股票名称或代码"/>
+            <button type="button" class="ac-clr" id="holdClearBtn" title="清空" aria-label="清空">×</button>
+            <div class="gs-panel hd-sug" id="holdSugPanel" hidden></div>
+          </div>
           <button class="mini-btn btn-add" id="holdAddBtn">＋ 加入持仓</button>
-          <span class="tip" id="holdAddTip">支持 6 位数字或带 sh/sz/bj 前缀，回车即可提交；加入时可选填成本价与数量</span>
+          <span class="tip" id="holdAddTip">支持股票名称或 6 位代码（可模糊搜索下拉选择），回车即可提交；加入时可选填成本价与数量</span>
         </div>
         <div class="table-wrap">
           <table>
@@ -2817,6 +2877,11 @@
     });
     const notifyLink = document.getElementById('focusNotifyLink');
     if (notifyLink) notifyLink.href = '/static/config.html' + suffix() + '#notify';
+    const syncBtn = document.getElementById('cfgSyncBtn');
+    if (syncBtn) syncBtn.addEventListener('click', () => {
+      close();
+      if (window._openDataSync) window._openDataSync();
+    });
     const close = () => {
       menu.hidden = true; btn.classList.remove('open'); btn.setAttribute('aria-expanded', 'false');
     };
@@ -3888,6 +3953,7 @@
       removeWatch(b.dataset.del);
     }));
     bindWatchAdd();
+    syncWatchBtns();
     fitWatchHeight();
   }
 
@@ -3903,25 +3969,179 @@
     } catch (e) { toast('删除失败：' + e.message, true); }
   }
 
+  const WT_AC = { items: [], idx: -1, timer: null, seq: 0 };
+
+  function wtCloseSug() {
+    const p = $('#watchSugPanel');
+    if (p) p.hidden = true;
+    WT_AC.idx = -1;
+  }
+
+  function wtSetActive(n) {
+    const els = $$('#watchSugPanel .gs-item');
+    if (!els.length) { WT_AC.idx = -1; return; }
+    WT_AC.idx = (n + els.length) % els.length;
+    els.forEach((el, i) => el.classList.toggle('active', i === WT_AC.idx));
+    els[WT_AC.idx].scrollIntoView({ block: 'nearest' });
+  }
+
+  function wtRenderSug(items, q) {
+    const p = $('#watchSugPanel');
+    if (!p) return;
+    WT_AC.items = items || [];
+    WT_AC.idx = -1;
+    if (!String(q || '').trim()) { wtCloseSug(); return; }
+    if (!WT_AC.items.length) {
+      p.innerHTML = `<div class="gs-empty">未找到匹配「${he(q)}」的股票</div>`;
+      p.hidden = false;
+      return;
+    }
+    p.innerHTML = '<div class="gs-head">相关股票 · 点击加入自选或 ↑↓ 回车</div>' + WT_AC.items.map((it, i) => {
+      const watched = isWatched(it.code);
+      const held = isHeld(it.code);
+      const tag = watched ? '<span class="gtag">已自选</span>'
+        : (held ? '<span class="gtag hold">已持仓</span>'
+          : (it.sector_name ? `<span class="gtag">${he(it.sector_name)}</span>` : ''));
+      const sub = it.price != null ? he(Number(it.price).toFixed(2)) : (it.sub ? he(it.sub) : '');
+      return `<div class="gs-item" data-i="${i}">
+        <span class="gn">${he(it.name || it.code)}</span>
+        <span class="gc">${he(it.code)}</span>
+        ${tag}
+        <span class="gw">${sub}</span>
+        <span class="ggo">${watched ? '✓' : '＋'}</span>
+      </div>`;
+    }).join('');
+    p.querySelectorAll('.gs-item').forEach(el => {
+      el.addEventListener('mousedown', ev => {
+        ev.preventDefault();
+        const it = WT_AC.items[Number(el.dataset.i)];
+        if (it) addWatchByCode(it.code, it.name || '');
+      });
+    });
+    p.hidden = false;
+  }
+
+  async function wtQuerySug(q) {
+    const seq = ++WT_AC.seq;
+    const term = String(q || '').trim();
+    if (!term) { wtCloseSug(); return; }
+    try {
+      const stocks = await hdSearchStocks(term, 18);
+      if (seq !== WT_AC.seq) return;
+      wtRenderSug(stocks, term);
+    } catch (_) {
+      if (seq === WT_AC.seq) wtCloseSug();
+    }
+  }
+
+  async function addWatchByCode(code, nameHint = '') {
+    const c = String(code || '').trim().toLowerCase();
+    const input = $('#watchInput');
+    const clr = $('#watchClearBtn');
+    const btn = $('#watchAddBtn');
+    clearTimeout(WT_AC.timer);
+    WT_AC.seq++;
+    wtCloseSug();
+    if (!c || (btn && btn.disabled)) return;
+    if (isWatched(c)) {
+      if (input) input.value = '';
+      if (clr) clr.style.display = 'none';
+      WT_AC.items = [];
+      toast(`该股已在自选清单中：${nameHint || c}`);
+      return;
+    }
+    if (window.AStockAuth && !AStockAuth.isLogin()) {
+      AStockAuth.requireLogin(() => addWatchByCode(c, nameHint));
+      return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+      const d = await apiSend('/api/watchlist', 'POST', { code: c, name: nameHint || '' });
+      S.watch = d.list || S.watch;
+      if (input) input.value = '';
+      if (clr) clr.style.display = 'none';
+      WT_AC.items = [];
+      renderWatchTable();
+      const nm = (d.item && d.item.name) || nameHint || c;
+      toast(d.created ? `已加入自选：${nm}（行情将在下次快照后补齐）` : `该股已在自选清单中：${nm}`);
+    } catch (e) { toast('添加失败：' + e.message, true); }
+    finally { if (btn) btn.disabled = false; }
+  }
+
   async function addWatch() {
     const input = $('#watchInput');
-    const raw = (input.value || '').trim();
-    if (!raw) { toast('请输入 6 位股票代码', true); return; }
+    const panel = $('#watchSugPanel');
+    if (panel && !panel.hidden && WT_AC.idx >= 0 && WT_AC.items[WT_AC.idx]) {
+      const picked = WT_AC.items[WT_AC.idx];
+      await addWatchByCode(picked.code, picked.name || '');
+      return;
+    }
+    const raw = (input && input.value || '').trim();
+    if (!raw) { toast('请输入股票名称或代码', true); return; }
+    const code = hdParseCode(raw);
+    if (code) {
+      await addWatchByCode(code, '');
+      return;
+    }
     try {
-      const d = await apiSend('/api/watchlist', 'POST', { code: raw });
-      S.watch = d.list || S.watch;
-      input.value = '';
-      renderWatchTable();
-      toast(d.created ? '已加入自选（行情下次收盘快照后补齐）' : '该股已在自选清单中');
-    } catch (e) { toast('添加失败：' + e.message, true); }
+      const stocks = await hdSearchStocks(raw, 18);
+      if (!stocks.length) { toast('未找到匹配的股票：' + raw, true); return; }
+      const nq = hdNormName(raw);
+      const exact = stocks.find(it => hdNormName(it.name) === nq);
+      if (exact) { await addWatchByCode(exact.code, exact.name || ''); return; }
+      if (stocks.length === 1) { await addWatchByCode(stocks[0].code, stocks[0].name || ''); return; }
+      wtRenderSug(stocks, raw);
+      if (input) input.focus();
+    } catch (e) { toast('搜索失败：' + (e.message || e), true); }
   }
 
   function bindWatchAdd() {
-    const b = $('#watchAddBtn'), i = $('#watchInput');
-    if (!b || b.__bound) return;
+    const b = $('#watchAddBtn'), i = $('#watchInput'), clr = $('#watchClearBtn');
+    if (!b || !i || b.__bound) return;
     b.__bound = true;
     b.addEventListener('click', ev => { ev.stopPropagation(); addWatch(); });
-    i.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); addWatch(); } });
+    if (clr) {
+      clr.addEventListener('click', ev => {
+        ev.stopPropagation();
+        i.value = '';
+        clr.style.display = 'none';
+        WT_AC.seq++;
+        WT_AC.items = [];
+        wtCloseSug();
+        i.focus();
+      });
+    }
+    i.addEventListener('input', () => {
+      const v = (i.value || '').trim();
+      if (clr) clr.style.display = v ? 'flex' : 'none';
+      clearTimeout(WT_AC.timer);
+      if (!v) {
+        WT_AC.seq++;
+        WT_AC.items = [];
+        wtCloseSug();
+        return;
+      }
+      WT_AC.timer = setTimeout(() => wtQuerySug(v), 150);
+    });
+    i.addEventListener('focus', () => {
+      const v = (i.value || '').trim();
+      if (v && WT_AC.items.length) {
+        const p = $('#watchSugPanel');
+        if (p) p.hidden = false;
+      }
+    });
+    i.addEventListener('keydown', ev => {
+      if (ev.isComposing || ev.keyCode === 229) return;
+      const p = $('#watchSugPanel');
+      const open = p && !p.hidden && WT_AC.items.length > 0;
+      if (ev.key === 'ArrowDown' && open) { ev.preventDefault(); wtSetActive(WT_AC.idx + 1); return; }
+      if (ev.key === 'ArrowUp' && open) { ev.preventDefault(); wtSetActive(WT_AC.idx < 0 ? WT_AC.items.length - 1 : WT_AC.idx - 1); return; }
+      if (ev.key === 'Escape' && p && !p.hidden) { ev.preventDefault(); wtCloseSug(); return; }
+      if (ev.key === 'Enter') { ev.preventDefault(); addWatch(); }
+    });
+    document.addEventListener('click', ev => {
+      if (!ev.target || !ev.target.closest || !ev.target.closest('.watch-ac')) wtCloseSug();
+    });
   }
 
   // ================= 行业资金流（申万二级 · 东财口径） =================
@@ -5843,12 +6063,87 @@
   function refreshHeldSet() { CODES.clear(); S.holdings.forEach(h => CODES.add(h.code)); }
   const isHeld = code => CODES.has(code);
 
-  // 表格里的「操作」单元格：已持仓显示标记，未持仓显示 ＋持仓 按钮
+  const WATCH_CODES = new Set();
+  function refreshWatchSet() {
+    WATCH_CODES.clear();
+    (S.watch || []).forEach(w => { if (w && w.code) WATCH_CODES.add(String(w.code).toLowerCase()); });
+  }
+  const isWatched = code => WATCH_CODES.has(String(code || '').toLowerCase());
+
+  function watchBtn(code, name) {
+    const c = String(code || '').trim().toLowerCase();
+    if (!c) return '';
+    const on = isWatched(c);
+    return `<button type="button" class="mini-btn btn-watch${on ? ' on' : ''}" data-watch="${he(c)}" data-wname="${he(name || '')}" title="${on ? '点击移出自选' : '点击加入自选'}">${on ? '★已自选' : '＋自选'}</button>`;
+  }
+
+  function syncWatchBtns() {
+    refreshWatchSet();
+    $$('[data-watch]').forEach(b => {
+      const on = isWatched(b.dataset.watch);
+      b.classList.toggle('on', on);
+      b.textContent = on ? '★已自选' : '＋自选';
+      b.title = on ? '点击移出自选' : '点击加入自选';
+    });
+  }
+
+  async function toggleWatch(code, name, btn) {
+    const c = String(code || '').trim().toLowerCase();
+    if (!c) return;
+    if (window.AStockAuth && !AStockAuth.isLogin()) {
+      AStockAuth.requireLogin(() => toggleWatch(c, name, btn));
+      return;
+    }
+    const wasOn = isWatched(c);
+    const nm = name || ((S.watch || []).find(w => String(w.code || '').toLowerCase() === c) || {}).name || c;
+    if (btn) btn.disabled = true;
+    try {
+      if (wasOn) {
+        const d = await apiSend('/api/watchlist/' + encodeURIComponent(c), 'DELETE');
+        S.watch = d.list || (S.watch || []).filter(w => String(w.code || '').toLowerCase() !== c);
+        renderWatchTable();
+        toast('已移出自选：' + nm);
+      } else {
+        const d = await apiSend('/api/watchlist', 'POST', { code: c, name: name || '' });
+        S.watch = d.list || S.watch;
+        renderWatchTable();
+        toast(d.created ? ('已加入自选：' + nm) : ('已在自选清单中：' + nm));
+      }
+    } catch (e) {
+      toast((wasOn ? '移出自选失败：' : '加入自选失败：') + e.message, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  window._watchBtn = watchBtn;
+  window._isWatched = isWatched;
+  window._toggleWatch = toggleWatch;
+  window._syncWatchBtns = syncWatchBtns;
+  if (!window.__watchClickBound) {
+    window.__watchClickBound = true;
+    // 捕获阶段拦截，避免触发任意表格行或全局搜索项的跳转事件
+    document.addEventListener('click', ev => {
+      const b = ev.target && ev.target.closest && ev.target.closest('[data-watch]');
+      if (!b) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (b.disabled) return;
+      toggleWatch(b.dataset.watch, b.dataset.wname || '', b);
+    }, true);
+  }
+
+  // 表格里的「操作」单元格：已持仓显示标记，未持仓显示 ＋持仓 按钮，旁附一键自选按钮
   function holdCell(code, name, price) {
-    if (isHeld(code)) return '<span class="held">已持仓 <b>✓</b></span>';
-    const esc = String(name || '').replace(/"/g, '&quot;');
-    const p = (price === null || price === undefined || Number.isNaN(Number(price))) ? '' : Number(price);
-    return `<button class="mini-btn btn-add" data-add="${code}" data-name="${esc}" data-price="${p}">＋持仓</button>`;
+    let holdHtml;
+    if (isHeld(code)) {
+      holdHtml = '<span class="held">已持仓 <b>✓</b></span>';
+    } else {
+      const esc = String(name || '').replace(/"/g, '&quot;');
+      const p = (price === null || price === undefined || Number.isNaN(Number(price))) ? '' : Number(price);
+      holdHtml = `<button class="mini-btn btn-add" data-add="${code}" data-name="${esc}" data-price="${p}">＋持仓</button>`;
+    }
+    return `<span class="act-pair">${holdHtml}${watchBtn(code, name)}</span>`;
   }
 
   function bindHoldCells(root) {
@@ -5890,6 +6185,7 @@
       const d = await apiSend('/api/holdings', 'POST', { code, name: name || null, cost: val('cost'), quantity: val('quantity'), group: grp });
       S.holdings = d.list;
       refreshHeldSet();
+      refreshWatchSet();
       toast(`${d.item.name || code} ${d.created ? '已加入持仓' : '已在持仓，已更新成本/数量'}`);
       if (current === 'holdings') renderHoldingsTab();
       else if (current === 'moves') renderMvTable();      // 异动页只重画本表，别串到关注页
@@ -5934,6 +6230,7 @@
       S.holdings = d.list;
       if (d.realized_total !== undefined) S.pnlRealized = d.realized_total;
       refreshHeldSet();
+      refreshWatchSet();
       if (!S.holdings.some(x => x.code === S.holdingCode)) S.holdingCode = S.holdings[0] ? S.holdings[0].code : null;
       const rl = d.realized && d.realized.realized_pnl;
       toast(`${h.name} 已从持仓移除${rl !== null && rl !== undefined ? ` · 已实现盈亏 ${PNL_MONEY(rl)} 记入台账` : ''}`);
@@ -7921,6 +8218,7 @@
     try {
       S.holdings = await api('/api/holdings');
       refreshHeldSet();
+      refreshWatchSet();
       await renderHoldingsTab(true);
     } catch (e) { /* 静默 */ }
   }
@@ -7946,6 +8244,7 @@
         },
       });
       refreshHeldSet();
+      refreshWatchSet();
       // 重绘当前可见页：持仓页用最新数据，自选/大盘同步刷新，避免残留旧 owner 内容。
       if (current === 'holdings') await renderHoldingsTab(true);
       else if (current === 'market') renderMarket();
@@ -8314,25 +8613,153 @@
     }
   }
 
-  // 手动添加：输入代码 → 自动补名称 → 走同一套加入流程
-  async function manualAddHolding() {
+  // 手动添加：支持输入股票名称或代码（模糊下拉联想） → 自动补名称 → 走同一套加入流程
+  const HOLD_ADD_TIP_DEFAULT = '支持股票名称或 6 位代码（可模糊搜索下拉选择），回车即可提交；加入时可选填成本价与数量';
+  const HD_AC = { items: [], idx: -1, timer: null, seq: 0 };
+
+  function hdNormName(s) {
+    return String(s || '').replace(/\s+/g, '').toLowerCase();
+  }
+
+  function hdCloseSug() {
+    const p = $('#holdSugPanel');
+    if (p) p.hidden = true;
+    HD_AC.idx = -1;
+  }
+
+  function hdSetActive(n) {
+    const els = $$('#holdSugPanel .gs-item');
+    if (!els.length) { HD_AC.idx = -1; return; }
+    HD_AC.idx = (n + els.length) % els.length;
+    els.forEach((el, i) => el.classList.toggle('active', i === HD_AC.idx));
+    els[HD_AC.idx].scrollIntoView({ block: 'nearest' });
+  }
+
+  function hdRenderSug(items, q) {
+    const p = $('#holdSugPanel');
+    if (!p) return;
+    HD_AC.items = items || [];
+    HD_AC.idx = -1;
+    if (!String(q || '').trim()) { hdCloseSug(); return; }
+    if (!HD_AC.items.length) {
+      p.innerHTML = `<div class="gs-empty">未找到匹配「${he(q)}」的股票</div>`;
+      p.hidden = false;
+      return;
+    }
+    const heldSet = new Set((S.holdings || []).map(h => String(h.code || '').toLowerCase()));
+    p.innerHTML = '<div class="gs-head">相关股票 · 点击选择或 ↑↓ 回车</div>' + HD_AC.items.map((it, i) => {
+      const held = heldSet.has(String(it.code || '').toLowerCase());
+      const tag = held ? '<span class="gtag hold">已持仓</span>' : (it.sector_name ? `<span class="gtag">${he(it.sector_name)}</span>` : '');
+      const sub = it.price != null ? he(Number(it.price).toFixed(2)) : (it.sub ? he(it.sub) : '');
+      return `<div class="gs-item" data-i="${i}">
+        <span class="gn">${he(it.name || it.code)}</span>
+        <span class="gc">${he(it.code)}</span>
+        ${tag}
+        <span class="gw">${sub}</span>
+        <span class="ggo">＋</span>
+      </div>`;
+    }).join('');
+    p.querySelectorAll('.gs-item').forEach(el => {
+      el.addEventListener('mousedown', ev => {
+        ev.preventDefault();
+        const it = HD_AC.items[Number(el.dataset.i)];
+        if (it) openAddHoldingByCode(it.code, it.name || '');
+      });
+    });
+    p.hidden = false;
+  }
+
+  async function hdSearchStocks(q, limit = 16) {
+    const d = await api('/api/search?q=' + encodeURIComponent(q) + '&limit=' + limit);
+    return ((d && d.items) || []).filter(it => it && it.kind === 'stock' && it.code && !/^pt/i.test(it.code)).slice(0, 12);
+  }
+
+  async function hdQuerySug(q) {
+    const seq = ++HD_AC.seq;
+    const term = String(q || '').trim();
+    if (!term) { hdCloseSug(); return; }
+    try {
+      const stocks = await hdSearchStocks(term, 18);
+      if (seq !== HD_AC.seq) return;
+      hdRenderSug(stocks, term);
+    } catch (_) {
+      if (seq === HD_AC.seq) hdCloseSug();
+    }
+  }
+
+  function hdParseCode(raw) {
+    if (/^(sh|sz|bj)\d{6}$/i.test(raw)) return raw.toLowerCase();
+    if (/^\d{6}$/.test(raw)) {
+      if (/^(92|8|4)/.test(raw)) return 'bj' + raw;
+      return (/^[659]/.test(raw) ? 'sh' : 'sz') + raw;
+    }
+    return '';
+  }
+
+  async function openAddHoldingByCode(code, nameHint = '') {
     const input = $('#holdInput');
-    const raw = (input.value || '').trim();
-    if (!raw) { toast('请输入股票代码', true); return; }
-    const code = /^(sh|sz|bj)\d{6}$/i.test(raw) ? raw.toLowerCase()
-      : /^\d{6}$/.test(raw) ? (/^[659]/.test(raw) ? 'sh' : /^[84]/.test(raw) ? 'bj' : 'sz') + raw
-        : '';
-    if (!code) { toast('代码格式不对，请输入 6 位数字，如 002897', true); return; }
-    $('#holdAddTip').textContent = '查询中…';
+    const tip = $('#holdAddTip');
+    const btn = $('#holdAddBtn');
+    hdCloseSug();
+    if (tip) tip.textContent = '查询中…';
+    if (btn) btn.disabled = true;
     try {
       const d = await chartOf(code);              // 顺手把 K 线取回来，既是校验也补名字
-      const name = d ? d.name : '';
-      input.value = '';
-      $('#holdAddTip').textContent = '支持 6 位数字或带 sh/sz/bj 前缀，回车即可提交；加入时可选填成本价与数量';
+      const name = (d && d.name && d.name.toLowerCase() !== code.toLowerCase()) ? d.name : (nameHint || (d && d.name) || '');
+      if (input) input.value = '';
+      const clr = $('#holdClearBtn');
+      if (clr) clr.style.display = 'none';
+      HD_AC.items = [];
+      if (tip) tip.textContent = HOLD_ADD_TIP_DEFAULT;
       await addHolding(code, name, d && d.last ? d.last.close : null);
     } catch (e) {
-      $('#holdAddTip').textContent = '支持 6 位数字或带 sh/sz/bj 前缀，回车即可提交；加入时可选填成本价与数量';
+      if (tip) tip.textContent = HOLD_ADD_TIP_DEFAULT;
       toast('代码无效或取不到行情：' + code, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function manualAddHolding() {
+    const input = $('#holdInput');
+    const panel = $('#holdSugPanel');
+    const tip = $('#holdAddTip');
+    if (panel && !panel.hidden && HD_AC.idx >= 0 && HD_AC.items[HD_AC.idx]) {
+      const picked = HD_AC.items[HD_AC.idx];
+      await openAddHoldingByCode(picked.code, picked.name || '');
+      return;
+    }
+    const raw = (input && input.value || '').trim();
+    if (!raw) { toast('请输入股票名称或代码', true); return; }
+    const code = hdParseCode(raw);
+    if (code) {
+      await openAddHoldingByCode(code, '');
+      return;
+    }
+    if (tip) tip.textContent = '搜索匹配股票中…';
+    try {
+      const stocks = await hdSearchStocks(raw, 18);
+      if (!stocks.length) {
+        if (tip) tip.textContent = HOLD_ADD_TIP_DEFAULT;
+        toast('未找到匹配的股票：' + raw, true);
+        return;
+      }
+      const nq = hdNormName(raw);
+      const exact = stocks.find(it => hdNormName(it.name) === nq);
+      if (exact) {
+        await openAddHoldingByCode(exact.code, exact.name || '');
+        return;
+      }
+      if (stocks.length === 1) {
+        await openAddHoldingByCode(stocks[0].code, stocks[0].name || '');
+        return;
+      }
+      hdRenderSug(stocks, raw);
+      if (tip) tip.textContent = `找到 ${stocks.length} 只匹配股票，请点击下拉项或按 ↑↓ 回车选择`;
+      if (input) input.focus();
+    } catch (e) {
+      if (tip) tip.textContent = HOLD_ADD_TIP_DEFAULT;
+      toast('搜索失败：' + (e.message || e), true);
     }
   }
 
@@ -9356,6 +9783,7 @@
         <span class="gc">${he(it.code)}</span>
         ${tagHtml}
         <span class="gw">${sub}</span>
+        ${it.kind === 'stock' ? watchBtn(it.code, it.name) : ''}
         <span class="ggo">↵</span>
       </div>`;
     };
@@ -9369,7 +9797,10 @@
     panel.hidden = false;
     $$('#gsPanel .gs-item').forEach(el => {
       el.addEventListener('mouseenter', () => gsSetActive(+el.dataset.i));
-      el.addEventListener('click', () => gsGo(GS.items[+el.dataset.i]));
+      el.addEventListener('click', ev => {
+        if (ev.target && ev.target.closest && ev.target.closest('[data-watch]')) return;
+        gsGo(GS.items[+el.dataset.i]);
+      });
     });
     gsSetActive(0);
   }
@@ -9403,7 +9834,7 @@
       if (window.AStockAuth) AStockAuth.requireLogin(go); else go();
       return;
     }
-    if (tags.includes('自选')) { switchTab('market'); gsLocate('#watchTable', it.code); return; }
+    if (isWatched(it.code)) { switchTab('market'); gsLocate('#watchTable', it.code); return; }
     if (tags.includes('异动')) {
       MVS.view = 'stock'; MVS.ind = null; MVS.tag = '全部'; MVS.stage = 'all'; MVS.code = it.code;
       switchTab('moves'); gsLocate('#mvTable', it.code, 300);
@@ -12171,6 +12602,7 @@
                            history: (pnlStats && pnlStats.group_history) || { daily: {}, monthly: {} },
                          } });
       refreshHeldSet();
+      refreshWatchSet();
       privacyInit();                   // 恢复上次的遮罩状态（localStorage / ?privacy=1）
       privacyWatch();                  // 持仓页异步渲染的内容也会被补遮
       bindPrivacyBtn();
@@ -12183,7 +12615,52 @@
       bindMvViewTabs();                // 个股异动 / 行业异动 视角切换
       // 持仓手动添加：按钮 + 回车
       $('#holdAddBtn').addEventListener('click', manualAddHolding);
-      $('#holdInput').addEventListener('keydown', e => { if (e.key === 'Enter') manualAddHolding(); });
+      const holdInp = $('#holdInput');
+      const holdClr = $('#holdClearBtn');
+      const syncHoldClr = () => { if (holdClr) holdClr.style.display = (holdInp.value || '').trim() ? 'flex' : 'none'; };
+      if (holdClr) holdClr.addEventListener('click', () => {
+        holdInp.value = '';
+        syncHoldClr();
+        HD_AC.seq++;
+        HD_AC.items = [];
+        hdCloseSug();
+        const tip = $('#holdAddTip');
+        if (tip) tip.textContent = HOLD_ADD_TIP_DEFAULT;
+        holdInp.focus();
+      });
+      holdInp.addEventListener('input', () => {
+        syncHoldClr();
+        clearTimeout(HD_AC.timer);
+        const v = (holdInp.value || '').trim();
+        if (!v) {
+          HD_AC.seq++;
+          HD_AC.items = [];
+          hdCloseSug();
+          const tip = $('#holdAddTip');
+          if (tip) tip.textContent = HOLD_ADD_TIP_DEFAULT;
+          return;
+        }
+        HD_AC.timer = setTimeout(() => hdQuerySug(v), 150);
+      });
+      holdInp.addEventListener('focus', () => {
+        const v = (holdInp.value || '').trim();
+        if (v && HD_AC.items.length) {
+          const p = $('#holdSugPanel');
+          if (p) p.hidden = false;
+        }
+      });
+      holdInp.addEventListener('keydown', e => {
+        if (e.isComposing || e.keyCode === 229) return;
+        const p = $('#holdSugPanel');
+        const open = p && !p.hidden && HD_AC.items.length > 0;
+        if (e.key === 'ArrowDown' && open) { e.preventDefault(); hdSetActive(HD_AC.idx + 1); return; }
+        if (e.key === 'ArrowUp' && open) { e.preventDefault(); hdSetActive(HD_AC.idx < 0 ? HD_AC.items.length - 1 : HD_AC.idx - 1); return; }
+        if (e.key === 'Escape' && p && !p.hidden) { e.preventDefault(); hdCloseSug(); return; }
+        if (e.key === 'Enter') { e.preventDefault(); manualAddHolding(); }
+      });
+      document.addEventListener('click', e => {
+        if (!e.target.closest || !e.target.closest('.addbar-ac')) hdCloseSug();
+      });
       // 成分股快照索引（决定板块表里哪些行业可以下钻），失败不阻塞主流程
       api('/api/members/index').then(ix => { S.memberIndex = ix || {}; if (document.querySelector('#tab-sector.active')) renderSectorTable(); })
         .catch(() => { S.memberIndex = {}; });
@@ -12282,14 +12759,191 @@
       const previewHint = (location.protocol === 'file:' || !API_CANDIDATES.length ||
         (API_CANDIDATES.length === 1 && API_CANDIDATES[0] !== ''))
         ? `当前是静态预览 / file:// 打开：请在地址后加 <code>?api=http://127.0.0.1:8100</code> 显式指定后端端口（会记住，下次免输）。<br/>` : '';
-      $('#errBanner').innerHTML = `<div class="banner">
-        <b>${title}</b>${msg ? '：' + he(msg) : ''}<br/>
-        尝试过的地址：<code>${shown}/api/market</code><br/>
-        ${previewHint}请确认后端服务已在本机启动（<code>cd backend && uvicorn main:app --port 8100</code>），
-        并从<b>该服务自己的地址</b>打开页面；页面不会自动兜底到其它端口。
-      </div>`;
+      if (e.status === 503 && !isNet) {
+        window._syncBootMissing = true;
+        $('#errBanner').innerHTML = `<div class="banner">
+          <b>快照未生成</b>：后端服务已连接，但尚未生成行情快照。点击下方按钮即可在后台同步，完成后自动刷新页面。<br/>
+          <span style="font-size:11.5px;opacity:.85">也可随时从右上角齿轮菜单「同步数据（EOD）」触发。</span>
+          <div class="sync-actions">
+            <button type="button" class="sync-btn primary" onclick="window._startDataSync && window._startDataSync('quick', this)">立即快速同步（约 1–2 分钟）</button>
+            <button type="button" class="sync-btn" onclick="window._startDataSync && window._startDataSync('eod', this)">全量同步（含成分股，约 10 分钟）</button>
+            <button type="button" class="sync-btn ghost" onclick="window._openDataSync && window._openDataSync()">更多选项</button>
+          </div>
+        </div>`;
+      } else {
+        $('#errBanner').innerHTML = `<div class="banner">
+          <b>${title}</b>${msg ? '：' + he(msg) : ''}<br/>
+          尝试过的地址：<code>${shown}/api/market</code><br/>
+          ${previewHint}请确认后端服务已在本机启动（<code>cd backend && uvicorn main:app --port 8100</code>），
+          并从<b>该服务自己的地址</b>打开页面；页面不会自动兜底到其它端口。
+        </div>`;
+      }
       $('#clock').textContent = '无数据';
     }
+    if (window._pollDataSyncOnce) window._pollDataSyncOnce();
+  })();
+
+  // ---------------- 本地一键数据同步（EOD / 快照构建） ----------------
+  (() => {
+    let pollTimer = null;
+    let panelOpen = false;
+    let logOpen = false;
+    let dismissedRunId = null;
+    let wasRunning = false;
+    let lastState = null;
+
+    function fmtElapsed(sec) {
+      const s = Math.max(0, Math.round(Number(sec) || 0));
+      const m = Math.floor(s / 60), r = s % 60;
+      return m ? (m + '分' + String(r).padStart(2, '0') + '秒') : (r + '秒');
+    }
+
+    function stopPoll() {
+      if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+    }
+
+    function render(st) {
+      lastState = st;
+      const box = $('#syncBanner');
+      if (!box) return;
+      if (!st) {
+        if (!panelOpen) { box.innerHTML = ''; return; }
+        box.innerHTML = `<div class="sync-box warn">
+          <div class="sync-head"><span class="sync-dot"></span><b>数据同步（EOD）</b></div>
+          <div class="sync-step">当前无法读取同步状态，请确认后端是最新版本且通过本机地址（127.0.0.1）访问。</div>
+          <div class="sync-actions"><button type="button" class="sync-btn ghost" onclick="window._closeDataSync()">关闭</button></div>
+        </div>`;
+        return;
+      }
+      const running = !!st.running;
+      const showFinished = !running && st.status && st.status !== 'idle' && st.run_id && st.run_id !== dismissedRunId;
+      if (!running && !panelOpen && !showFinished) {
+        box.innerHTML = '';
+        return;
+      }
+      if (running) {
+        const eb = $('#errBanner');
+        if (eb && window._syncBootMissing) eb.innerHTML = '';
+      }
+      const cls = running ? '' : (st.status === 'ok' ? 'ok' : (st.status === 'partial' || st.status === 'cancelled' || st.status === 'idle' ? 'warn' : 'err'));
+      const titleMap = {
+        running: '正在同步数据 · ' + (st.mode_label || st.mode || ''),
+        ok: '数据同步完成' + (st.market_date ? '（数据日 ' + st.market_date + '）' : ''),
+        partial: '同步部分完成（可用快照已生成）',
+        failed: '数据同步失败',
+        cancelled: '数据同步已取消',
+        idle: '数据同步（EOD）',
+      };
+      const title = titleMap[running ? 'running' : (st.status || 'idle')] || '数据同步';
+      const meta = running
+        ? ('已耗时 ' + fmtElapsed(st.elapsed_sec))
+        : (st.finished_at ? ('结束于 ' + st.finished_at + ' · 用时 ' + fmtElapsed(st.elapsed_sec))
+           : (st.has_market && st.market_date ? ('当前快照：' + st.market_date) : '当前尚无快照'));
+      const stepText = running
+        ? (st.step || '正在执行…')
+        : (st.status === 'idle'
+           ? '快速同步约 1–2 分钟即可显示大盘/板块/持仓/自选；全量同步额外抓取 124 个行业成分股并生成关注池（支持同日断点续跑）。'
+           : (st.step || ''));
+      const logs = Array.isArray(st.logs) ? st.logs : [];
+      const prevPre = box.querySelector('.sync-log');
+      const stickBottom = !prevPre || (prevPre.scrollHeight - prevPre.scrollTop - prevPre.clientHeight < 28);
+      const actions = running
+        ? `<button type="button" class="sync-btn danger" onclick="window._cancelDataSync(this)">取消同步</button>
+           ${st.has_market ? '<button type="button" class="sync-btn ghost" onclick="location.reload()">刷新查看最新快照</button>' : ''}`
+        : `<button type="button" class="sync-btn primary" onclick="window._startDataSync('quick', this)">快速同步（1–2 分钟）</button>
+           <button type="button" class="sync-btn" onclick="window._startDataSync('eod', this)">全量同步（含成分股）</button>
+           <button type="button" class="sync-btn ghost" onclick="window._startDataSync('full', this)">完整 EOD（含 AI 研报）</button>
+           ${st.has_market && (st.status === 'ok' || st.status === 'partial') ? '<button type="button" class="sync-btn primary" onclick="location.reload()">立即刷新页面</button>' : ''}
+           <button type="button" class="sync-btn ghost" onclick="window._closeDataSync()">关闭</button>`;
+      const logHtml = logs.length
+        ? `<details class="sync-details"${logOpen ? ' open' : ''}>
+             <summary>实时日志（最近 ${logs.length} 行${st.log_file ? ' · 完整日志 ' + he(st.log_file) : ''}）</summary>
+             <pre class="sync-log">${he(logs.join('\n'))}</pre>
+           </details>`
+        : '';
+      box.innerHTML = `<div class="sync-box ${cls}">
+        <div class="sync-head">
+          <span class="sync-dot${running ? ' spin' : ''}"></span>
+          <b>${he(title)}</b>
+          <span class="sync-meta">${he(meta)}</span>
+        </div>
+        ${stepText ? '<div class="sync-step">' + he(stepText) + '</div>' : ''}
+        <div class="sync-actions">${actions}</div>
+        ${logHtml}
+      </div>`;
+      const det = box.querySelector('.sync-details');
+      if (det) det.addEventListener('toggle', () => { logOpen = det.open; });
+      const pre = box.querySelector('.sync-log');
+      if (pre && stickBottom) pre.scrollTop = pre.scrollHeight;
+    }
+
+    async function poll(silent) {
+      stopPoll();
+      try {
+        const st = await api('/api/sync/status');
+        const finishedNow = wasRunning && !st.running;
+        wasRunning = !!st.running;
+        render(st);
+        if (st.running) {
+          pollTimer = setTimeout(() => poll(true), 2000);
+        } else if (finishedNow) {
+          if (st.status === 'ok' || st.status === 'partial') {
+            const autoReload = !!(window._syncBootMissing && st.has_market);
+            if (typeof toast === 'function') toast(autoReload ? '数据同步完成，即将刷新页面' : '数据同步完成，可点击「立即刷新页面」查看最新数据');
+            if (autoReload) {
+              setTimeout(() => location.reload(), 1200);
+            }
+          } else if (st.status === 'failed' && typeof toast === 'function') {
+            toast('数据同步失败，请展开日志查看原因', true);
+          }
+        }
+      } catch (e) {
+        if (!silent) render(null);
+      }
+    }
+
+    window._pollDataSyncOnce = () => { poll(true); };
+    window._openDataSync = () => {
+      panelOpen = true;
+      window.scrollTo({top: 0, behavior: 'smooth'});
+      poll(false);
+    };
+    window._closeDataSync = () => {
+      panelOpen = false;
+      if (lastState && lastState.run_id && !lastState.running) dismissedRunId = lastState.run_id;
+      render(lastState);
+    };
+    window._startDataSync = async (mode, btn) => {
+      if (btn) btn.disabled = true;
+      panelOpen = true;
+      logOpen = true;
+      try {
+        const res = await apiSend('/api/sync/run', 'POST', {mode: mode || 'quick'});
+        dismissedRunId = null;
+        wasRunning = !!(res && res.status && res.status.running);
+        if (res && !res.started && res.reason && typeof toast === 'function') toast(res.reason, true);
+        if (res && res.status) render(res.status);
+        poll(true);
+      } catch (e) {
+        if (typeof toast === 'function') toast('启动同步失败：' + (e.message || e), true);
+        else alert('启动同步失败：' + (e.message || e));
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    };
+    window._cancelDataSync = async (btn) => {
+      if (!confirm('确认取消正在进行的数据同步？')) return;
+      if (btn) btn.disabled = true;
+      try {
+        const res = await apiSend('/api/sync/cancel', 'POST');
+        if (res && res.status) render(res.status);
+        poll(true);
+      } catch (e) {
+        if (typeof toast === 'function') toast('取消失败：' + (e.message || e), true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    };
   })();
 })();
 </script>

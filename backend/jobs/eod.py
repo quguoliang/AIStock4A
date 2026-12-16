@@ -2,8 +2,10 @@
 
 用法：
     python -m jobs.eod                 # 完整管道（默认）
+    python -m jobs.eod --quick         # 快速基础快照（跳过 5000 股成分扫描与 AI 研报）
     python -m jobs.eod --skip-fetch    # 跳过抓取，只用本地数据重建快照（离线调试用）
     python -m jobs.eod --force-fetch   # 强制重抓全部标的（补历史时用）
+    python -m jobs.eod --skip-members  # 跳过行业成分股扫描与全市场关注池
     python -m jobs.eod --skip-research # 跳过个股研究档案生成（首次生成较慢）
     python -m jobs.eod --force-members # 强制重算全部行业成分股快照（默认复用当日缓存）
 
@@ -135,10 +137,12 @@ def build_alerts() -> dict:
 
 def main(argv=None) -> int:
     argv = argv or []
+    quick = "--quick" in argv
     skip_fetch = "--skip-fetch" in argv
     force_fetch = "--force-fetch" in argv
     force_members = "--force-members" in argv
-    skip_research = "--skip-research" in argv
+    skip_members = "--skip-members" in argv or quick
+    skip_research = "--skip-research" in argv or quick
 
     os.makedirs(LOG_DIR, exist_ok=True)
     fh = open(os.path.join(LOG_DIR, f"eod-{datetime.now():%Y-%m-%d}.log"), "a", encoding="utf-8")
@@ -231,7 +235,9 @@ def main(argv=None) -> int:
     #    这里只在映射表完全缺失（首次部署 / 文件损坏）时兜底重建一次，保证 ⑥
     #    有输入；正常情况一律跳过，由独立 job 低频错峰维护。
     map_path = os.path.join(SNAP, "flow_sector_map.json")
-    if not os.path.exists(map_path):
+    if skip_members:
+        log("○ 跳过行业口径映射表重建（--skip-members / --quick）", fh)
+    elif not os.path.exists(map_path):
         log("! 行业口径映射表缺失，EOD 兜底重建（应配置 sector_map_refresh 独立任务）", fh)
         run([sys.executable, "-m", "tools.build_flow_sector_map"], fh, "⑤ 兜底重建行业口径映射表")
     else:
@@ -246,8 +252,8 @@ def main(argv=None) -> int:
     #    默认不加 --force：fetch_members 自带「当日 as_of 已算过就跳过」的断点续跑，
     #    新交易日 as_of 变化会自动重算；只有显式 --force-members 才强刷（补历史/改口径用）。
     #    这样同日重跑（失败重试、手动补跑）只补缺的行业，不会每次都烧 20 分钟。
-    if skip_fetch:
-        log("○ 跳过成分股阶段快照（--skip-fetch）", fh)
+    if skip_fetch or skip_members:
+        log("○ 跳过成分股阶段快照（--skip-fetch / --quick）", fh)
     else:
         cmd = [sys.executable, "-m", "jobs.fetch_members", "--all"]
         if force_members:
@@ -261,8 +267,15 @@ def main(argv=None) -> int:
     #    的离线调试模式，此时跳过 ⑦，避免用不回填行情的池子覆盖正式关注池。
     #    以前关注页读的是 build_snapshot.py 对 klines.json 里 62 只历史股票
     #    算出的 signals.json，池子自指闭环、永远不新增，已由本步取代。
-    if skip_fetch:
-        log("○ 跳过全市场关注池汇总（--skip-fetch，不覆盖正式池）", fh)
+    if skip_fetch or skip_members:
+        log("○ 跳过全市场关注池汇总（--skip-fetch / --quick，不覆盖正式池）", fh)
+        if quick and not skip_fetch:
+            try:
+                from engines import intraday_pivot
+                wp = intraday_pivot.build_watch_pool()
+                log(f"[OK] 已基于现有图表刷新盘中临界候选池（{wp.get('count', 0)} 只）", fh)
+            except Exception as e:
+                log(f"  [warn] 刷新盘中临界候选池跳过：{type(e).__name__}: {e}", fh)
     else:
         run([sys.executable, "-m", "jobs.build_focus_pool"], fh, "⑦ 汇总全市场关注池")
 
@@ -276,8 +289,8 @@ def main(argv=None) -> int:
     #     开关在 data/portfolio/autotrade.json，默认关；关着时 job 秒退。
     #     注意：当天新建仓不在 ② 的 holdings.json 里 → 无当日收盘价 → 止损自动跳过，
     #     符合「当天建仓、次日起盯止损」。
-    if skip_fetch:
-        log("○ 跳过自动交易（--skip-fetch 离线模式，避免用旧关注池误建仓）", fh)
+    if skip_fetch or skip_members:
+        log("○ 跳过自动交易（--skip-fetch / --quick 模式，避免用旧关注池误建仓）", fh)
     else:
         run([sys.executable, "-m", "jobs.autotrade_daily"], fh, "⑧b 自动交易（建仓+止损）")
 

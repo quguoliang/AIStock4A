@@ -16,14 +16,30 @@
   --bg:#0a0f1c; --card:#111a2c; --card2:#0e1727; --line:rgba(120,160,220,.16);
   --txt:#e6edfb; --sub:#8fa2c4; --blue:#5aa9ff; --cyan:#45d6c8;
   --violet:#a78bfa; --amber:#ffc069; --ok:#45d6c8; --warn:#ffc069; --err:#ff7a8a;
+  --sb-thumb:rgba(148,163,184,.28); --sb-thumb-hover:rgba(148,163,184,.54);
+  --sb-thumb-active:rgba(148,163,184,.72); --sb-track:transparent;
+  color-scheme:dark;
 }
 /* 浅色风格：与主界面同一套暖橙日间色（参考支付宝余额宝），共用 astock_theme 缓存键 */
 html[data-theme="light"]{
   --bg:#f2ede6; --card:#ffffff; --card2:#faf7f3; --line:#e6ddd2;
   --txt:#26221e; --sub:#7a726a; --blue:#d9550f; --cyan:#0b7a52;
   --violet:#b6551a; --amber:#b26a00; --ok:#0b7a52; --warn:#b26a00; --err:#e0392b;
+  --sb-thumb:rgba(120,96,74,.26); --sb-thumb-hover:rgba(120,96,74,.48);
+  --sb-thumb-active:rgba(120,96,74,.65); --sb-track:transparent;
   color-scheme:light;
 }
+html{background:var(--bg)}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:var(--sb-track)}
+html::-webkit-scrollbar-track{background:var(--bg)}
+::-webkit-scrollbar-thumb{background:var(--sb-thumb);border-radius:999px;border:2px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:var(--sb-thumb-hover);border:1px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:active{background:var(--sb-thumb-active);border:1px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-corner{background:transparent}
+html::-webkit-scrollbar-corner{background:var(--bg)}
+::-webkit-scrollbar-button{display:none;width:0;height:0}
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--sb-thumb) var(--sb-track)}}
 html[data-theme="light"] body{background-image:none}
 html[data-theme="light"] input::placeholder{color:#a99e93}
 html[data-theme="light"] h1{border-bottom:0}
@@ -87,6 +103,14 @@ input.mono,select.mono{font-family:ui-monospace,Consolas,monospace;font-size:11p
 .safe b{color:var(--warn)}
 code{background:var(--card2);padding:1px 5px;border-radius:4px;color:var(--amber);font-size:11px}
 .clear{background:none;border:none;color:var(--sub);font-size:11px;padding:2px 4px;text-decoration:underline}
+.subhead{font-size:11px;font-weight:600;color:var(--txt);margin:14px 0 8px;padding-top:11px;
+  border-top:1px dashed var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.subhead span{font-weight:400;color:var(--sub)}
+.regime-bar{margin:11px 0 2px;padding:7px 10px;border-radius:7px;font-size:11px;color:var(--sub);
+  background:var(--card2);border:1px solid var(--line);display:flex;align-items:center;gap:6px;flex-wrap:wrap;line-height:1.6}
+.regime-bar b{color:var(--txt);font-weight:600}
+.regime-bar.s4{border-color:rgba(255,192,105,.4);background:rgba(255,192,105,.08)}
+.regime-bar.s2{border-color:rgba(69,214,200,.34);background:rgba(69,214,200,.06)}
 .clear:hover{color:var(--err)}
 footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   border-top:1px solid var(--line);padding-top:11px}
@@ -221,7 +245,7 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   <h2>盘中买卖点提醒（Webhook）</h2>
   <p class="desc">
     随后端自动启动，交易日盘中（09:30–11:30 / 13:00–15:00）按间隔巡检，非交易时段自动休眠，未配置 Webhook 时自动待机。<br/>
-    <b>监控范围</b>：持仓动态止损/滚动止盈（含早盘跌破）+ 放量破位卖点（09:45 后）；自选股放量突破买点（09:45 预警 + 14:35 尾盘确认）。按日去重，重启不重发。
+    <b>监控范围</b>：持仓动态止损/滚动止盈（含早盘跌破）+ 放量破位卖点（09:45 后）；自选股与全市场临界池放量突破买点（默认 A 档 ≥ 80，09:45 预警 + 14:35 尾盘确认）；14:40 若当日无买点自动推送一条尾盘小结。按日去重，重启不重发。
   </p>
   <div class="status">
     <span>守护状态</span><span class="chip no" id="ntStateChip">检查中…</span>
@@ -266,6 +290,78 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
       <button type="button" class="clear nt-write-btn" onclick="clearNotify('wecom')">清企微</button>
     </div>
   </div>
+  <div class="subhead">全市场精选买点与大盘策略 <span>复用盘后临界池 · 仅走腾讯批量快照，不消耗同花顺备源额度</span></div>
+  <div class="row" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
+    <div>
+      <label>全市场推送时机 <b>market_mode</b></label>
+      <select id="nt_market_mode" class="mono">
+        <option value="alert_confirm">09:45 预警 + 14:35 确认（推荐）</option>
+        <option value="confirm_only">仅 14:35 尾盘确认</option>
+        <option value="off">关闭（仅推持仓与自选）</option>
+      </select>
+    </div>
+    <div>
+      <label>最低质量档位 <b>market_min_grade</b></label>
+      <select id="nt_market_min_grade" class="mono">
+        <option value="A">仅 A 档（质量分 ≥ 80）</option>
+        <option value="B">A + B 档（质量分 ≥ 60）</option>
+      </select>
+    </div>
+    <div>
+      <label>全市场扫描间隔 <b>秒（60 ~ 1800）</b></label>
+      <input id="nt_market_interval" type="number" min="60" max="1800" step="30" class="mono" placeholder="180">
+    </div>
+    <div>
+      <label>每日全市场推送上限 <b>只（1 ~ 50）</b></label>
+      <input id="nt_market_cap" type="number" min="1" max="50" class="mono" placeholder="15">
+    </div>
+    <div>
+      <label>大盘 S4 下跌期策略 <b>s4_policy</b></label>
+      <select id="nt_s4_policy" class="mono">
+        <option value="light_10">轻仓 10% 试错（照常推送）</option>
+        <option value="observe">仅推送观察（建议 0 股）</option>
+        <option value="mute">暂停所有买点推送</option>
+      </select>
+    </div>
+    <div>
+      <label>14:40 无买点尾盘小结 <b>daily_summary</b></label>
+      <select id="nt_daily_summary" class="mono">
+        <option value="1">开启（无买点时推 1 条）</option>
+        <option value="0">关闭</option>
+      </select>
+    </div>
+  </div>
+  <div class="subhead">资金与仓位提示（以损定仓） <span>按大盘上限、单票上限与止损幅度折算 A 股整手（科创板 200 股起），仅供参考</span></div>
+  <div class="row" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
+    <div>
+      <label>总资金 <b>元（1,000 ~ 1 亿）</b></label>
+      <input id="nt_capital" type="number" min="1000" max="100000000" step="1000" class="mono" placeholder="50000">
+    </div>
+    <div>
+      <label>最大持仓只数 <b>只（1 ~ 50）</b></label>
+      <input id="nt_max_pos" type="number" min="1" max="50" class="mono" placeholder="3">
+    </div>
+    <div>
+      <label>单票最大仓位 <b>%（5 ~ 100）</b></label>
+      <input id="nt_max_single_pct" type="number" min="5" max="100" step="1" class="mono" placeholder="30">
+    </div>
+    <div>
+      <label>单笔最大止损风险 <b>%（0.2 ~ 10）</b></label>
+      <input id="nt_risk_pct" type="number" min="0.2" max="10" step="0.1" class="mono" placeholder="1.5">
+    </div>
+    <div>
+      <label>按大盘阶段限总仓位 <b>regime_cap</b></label>
+      <select id="nt_regime_cap" class="mono">
+        <option value="1">开启（S1:20% S2:80% S3:40% S4:10%）</option>
+        <option value="0">关闭（不按大盘限仓）</option>
+      </select>
+    </div>
+    <div>
+      <label>最小开仓门槛 <b>元（100 ~ 50,000）</b></label>
+      <input id="nt_min_order" type="number" min="100" max="50000" step="100" class="mono" placeholder="2000">
+    </div>
+  </div>
+  <div class="regime-bar" id="ntRegimeLine">正在读取大盘阶段与仓位预算…</div>
   <div class="actions" style="flex-wrap:wrap;gap:8px">
     <button type="button" class="primary nt-write-btn" onclick="saveNotify()">保存提醒配置</button>
     <button type="button" onclick="testNotify('feishu', this)">测试飞书</button>
@@ -497,8 +593,59 @@ function showNtMsg(text, kind) {
   m.style.display = text ? 'block' : 'none';
 }
 
-function renderNotifyStatus(s) {
+let _ntLastRegime = null;
+
+function _fmtYuan(n) {
+  const v = Number(n);
+  return Number.isFinite(v) ? Math.round(v).toLocaleString('zh-CN') + ' 元' : '—';
+}
+
+function updateRegimeLine(regime) {
+  if (regime !== undefined) _ntLastRegime = regime;
+  const bar = $('ntRegimeLine');
+  if (!bar) return;
+  const r = _ntLastRegime || {};
+  const cap = Number($('nt_capital') && $('nt_capital').value) || 50000;
+  const singlePct = Number($('nt_max_single_pct') && $('nt_max_single_pct').value) || 30;
+  const riskPct = Number($('nt_risk_pct') && $('nt_risk_pct').value) || 1.5;
+  const regOn = !$('nt_regime_cap') || $('nt_regime_cap').value === '1';
+  const s4Pol = ($('nt_s4_policy') && $('nt_s4_policy').value) || 'light_10';
+  let effCap = 100;
+  let note = '';
+  if (regOn) {
+    if (r.is_s4) {
+      if (s4Pol === 'mute') { effCap = 0; note = ' · S4 静默买点'; }
+      else if (s4Pol === 'observe') { effCap = 0; note = ' · S4 仅观察'; }
+      else { effCap = Math.min(10, Number(r.cap_pct) || 10); note = ' · S4 轻仓上限 1 只'; }
+    } else {
+      effCap = Number(r.cap_pct) || 50;
+    }
+  }
+  bar.className = 'regime-bar' + (r.is_s4 ? ' s4' : (r.stage === 2 ? ' s2' : ''));
+  const lbl = r.label || '未知';
+  const sum = r.summary && r.summary !== '—' ? '（' + r.summary + '）' : '';
+  const dt = r.date ? ' · 快照 ' + r.date : '';
+  bar.innerHTML = '<span>当前大盘 <b>' + esc(lbl) + '</b>' + esc(sum) + '</span>'
+    + '<span>· 总仓位上限 <b>' + esc(String(effCap)) + '%</b>（约 ' + esc(_fmtYuan(cap * effCap / 100)) + esc(note) + '）</span>'
+    + '<span>· 单票上限 <b>' + esc(_fmtYuan(cap * singlePct / 100)) + '</b></span>'
+    + '<span>· 单笔风险预算 <b>' + esc(_fmtYuan(cap * riskPct / 100)) + '</b>' + esc(dt) + '</span>';
+}
+
+function _ntInt(id, def) {
+  const el = $(id);
+  const v = el ? parseInt(el.value, 10) : NaN;
+  return Number.isFinite(v) ? v : def;
+}
+
+function _ntFloat(id, def) {
+  const el = $(id);
+  const v = el ? parseFloat(el.value) : NaN;
+  return Number.isFinite(v) ? v : def;
+}
+
+function renderNotifyStatus(s, opts) {
   if (!s) return;
+  const keepInputs = !!(opts && opts.keepInputs);
   const stMap = {
     running: ['巡检中', ''],
     sleeping: ['休市等待', ''],
@@ -514,8 +661,24 @@ function renderNotifyStatus(s) {
   if (el) { el.className = 'chip' + (cls ? ' ' + cls : ''); el.textContent = lbl; }
   if ($('ntStateNote')) $('ntStateNote').textContent = (s.note || '') + (s.last_error ? (' · 上次异常：' + s.last_error) : '');
   if ($('ntLastScan')) $('ntLastScan').textContent = (s.last_scan_at ? ('上次扫描 ' + s.last_scan_at + ' · ') : '') + '今日已推 ' + (s.today_count || 0) + ' 条';
-  if ($('nt_enabled')) $('nt_enabled').value = s.enabled ? '1' : '0';
-  if ($('nt_interval')) $('nt_interval').value = s.interval_sec || 60;
+  if (!keepInputs) {
+    if ($('nt_enabled')) $('nt_enabled').value = s.enabled ? '1' : '0';
+    if ($('nt_interval')) $('nt_interval').value = s.interval_sec || 60;
+    const st = s.settings || {};
+    if ($('nt_market_mode')) $('nt_market_mode').value = st.market_mode || 'alert_confirm';
+    if ($('nt_market_min_grade')) $('nt_market_min_grade').value = st.market_min_grade || 'A';
+    if ($('nt_market_interval')) $('nt_market_interval').value = st.market_interval_sec ?? 180;
+    if ($('nt_market_cap')) $('nt_market_cap').value = st.market_daily_cap ?? 15;
+    if ($('nt_s4_policy')) $('nt_s4_policy').value = st.s4_policy || 'light_10';
+    if ($('nt_daily_summary')) $('nt_daily_summary').value = (st.daily_summary_enabled !== false) ? '1' : '0';
+    if ($('nt_capital')) $('nt_capital').value = st.capital ?? 50000;
+    if ($('nt_max_pos')) $('nt_max_pos').value = st.max_positions ?? 3;
+    if ($('nt_max_single_pct')) $('nt_max_single_pct').value = st.max_single_pct ?? 30;
+    if ($('nt_risk_pct')) $('nt_risk_pct').value = st.risk_per_trade_pct ?? 1.5;
+    if ($('nt_regime_cap')) $('nt_regime_cap').value = (st.regime_cap_enabled !== false) ? '1' : '0';
+    if ($('nt_min_order')) $('nt_min_order').value = st.min_order_amount ?? 2000;
+  }
+  updateRegimeLine(s.regime || null);
   const chs = (s.notify && s.notify.channels) || {};
   const urlPh = {
     feishu: 'https://open.feishu.cn/open-apis/bot/v2/hook/…',
@@ -527,24 +690,28 @@ function renderNotifyStatus(s) {
     const c = chs[ch] || {};
     const st = $('nt_' + ch + '_st');
     if (st) st.textContent = c.configured ? ('已配 · ' + c.source + ' · ' + c.masked_webhook) : '未配';
-    const inp = $('nt_' + ch + '_url');
-    if (inp) { inp.value = ''; inp.placeholder = c.configured ? ('已保存：' + c.masked_webhook + '（留空不改）') : urlPh[ch]; }
+    if (!keepInputs) {
+      const inp = $('nt_' + ch + '_url');
+      if (inp) { inp.value = ''; inp.placeholder = c.configured ? ('已保存：' + c.masked_webhook + '（留空不改）') : urlPh[ch]; }
+    }
     if (c.supports_secret) {
       const sst = $('nt_' + ch + '_sec_st');
       if (sst) sst.textContent = c.has_secret ? ('已配 · ' + c.masked_secret) : '未配';
-      const sinp = $('nt_' + ch + '_sec');
-      if (sinp) { sinp.value = ''; sinp.placeholder = c.has_secret ? ('已保存：' + c.masked_secret + '（留空不改）') : (secPh[ch] || '未设置（留空不改）'); }
+      if (!keepInputs) {
+        const sinp = $('nt_' + ch + '_sec');
+        if (sinp) { sinp.value = ''; sinp.placeholder = c.has_secret ? ('已保存：' + c.masked_secret + '（留空不改）') : (secPh[ch] || '未设置（留空不改）'); }
+      }
     }
   });
 }
 
-async function loadNotify() {
+async function loadNotify(opts) {
   try {
     const r = await fetch(API_BASE + '/api/alerts/intraday/status', {cache: 'no-store'});
     let j = null;
     try { j = await r.json(); } catch (_) {}
     if (r.ok && j && j.code === 0) {
-      renderNotifyStatus(j.data);
+      renderNotifyStatus(j.data, opts);
     } else if ($('ntStateChip')) {
       $('ntStateChip').className = 'chip no';
       $('ntStateChip').textContent = r.status === 403 ? '仅限本机访问' : r.status === 404 ? '接口未启用' : ('状态异常 ' + r.status);
@@ -560,13 +727,15 @@ async function loadNotify() {
     const items = (j.data && j.data.items) || [];
     box.innerHTML = items.length
       ? '<div style="margin-bottom:4px;opacity:.75"><b>今日已推送记录（' + esc(j.data.date) + ' · ' + items.length + ' 条）</b></div>'
-        + items.slice(0, 20).map(it =>
-          '<div style="padding:4px 0;border-bottom:1px dashed var(--line,#ddd)">'
-          + '<code>' + esc(it.time) + '</code> · <b>' + esc(it.name) + '（' + esc(it.code) + '）</b> · '
-          + esc(it.group_label || '') + ' · ' + esc(it.label)
-          + ' · 现价 ' + esc(it.price) + ' / 关键位 ' + esc(it.ref_price)
-          + '</div>'
-        ).join('')
+        + items.slice(0, 20).map(it => {
+          const sz = it.sizing;
+          const szTxt = (sz && sz.shares > 0) ? (' · 建议 ' + sz.shares + ' 股（约 ' + _fmtYuan(sz.amount) + '）') : '';
+          const pxTxt = it.kind === 'daily_summary' ? '' : (' · 现价 ' + esc(it.price) + ' / 关键位 ' + esc(it.ref_price));
+          return '<div style="padding:4px 0;border-bottom:1px dashed var(--line,#ddd)">'
+            + '<code>' + esc(it.time) + '</code> · <b>' + esc(it.name) + (it.kind === 'daily_summary' ? '' : '（' + esc(it.code) + '）') + '</b> · '
+            + esc(it.group_label || '') + ' · ' + esc(it.label) + pxTxt + esc(szTxt)
+            + '</div>';
+        }).join('')
       : '<div style="opacity:.65">今日暂无已推送提醒。</div>';
   } catch (_) {}
 }
@@ -581,7 +750,19 @@ async function saveNotify() {
   const payload = {
     settings: {
       enabled: $('nt_enabled').value === '1',
-      interval_sec: parseInt($('nt_interval').value || '60', 10)
+      interval_sec: _ntInt('nt_interval', 60),
+      market_mode: $('nt_market_mode').value,
+      market_min_grade: $('nt_market_min_grade').value,
+      market_interval_sec: _ntInt('nt_market_interval', 180),
+      market_daily_cap: _ntInt('nt_market_cap', 15),
+      s4_policy: $('nt_s4_policy').value,
+      daily_summary_enabled: $('nt_daily_summary').value === '1',
+      capital: _ntFloat('nt_capital', 50000),
+      max_positions: _ntInt('nt_max_pos', 3),
+      max_single_pct: _ntFloat('nt_max_single_pct', 30),
+      risk_per_trade_pct: _ntFloat('nt_risk_pct', 1.5),
+      regime_cap_enabled: $('nt_regime_cap').value === '1',
+      min_order_amount: _ntFloat('nt_min_order', 2000)
     },
     channels: {
       feishu: {webhook: $('nt_feishu_url').value.trim(), secret: $('nt_feishu_sec').value.trim()},
@@ -637,31 +818,52 @@ async function testNotify(ch, btn) {
 async function scanNotifyNow(btn) {
   const hint = $('ntTestHint');
   if (btn) btn.disabled = true;
-  if (hint) { hint.textContent = '正在试扫持仓与自选…'; hint.style.color = ''; }
+  if (hint) { hint.textContent = '正在试扫持仓、自选与全市场临界池…'; hint.style.color = ''; }
   try {
-    const d = await post('/api/alerts/intraday/scan', {push: false, force_session: true});
+    const d = await post('/api/alerts/intraday/scan', {push: false, force_session: true, include_market: true});
     const cands = d.candidates || [];
+    const mPool = d.market_pool_count || 0;
+    const mNote = d.market_note ? ('（' + d.market_note + '）') : '';
     if (d.error) {
       if (hint) { hint.textContent = '⚠ 试扫异常：' + d.error; hint.style.color = 'var(--warn)'; }
       showNtMsg('<b>试扫未完成：</b>' + esc(d.error), 'warn');
     } else {
       if (hint) {
         hint.textContent = '试扫完成：持仓 ' + (d.holdings_count || 0) + ' / 自选 ' + (d.watchlist_count || 0)
-          + '，当前命中 ' + cands.length + ' 条（未推送）';
+          + ' / 全市场池 ' + mPool + '，当前命中 ' + cands.length + ' 条（未推送）';
         hint.style.color = 'var(--ok)';
       }
+      const fmtCand = it => {
+        let line = it.group_label + ' ' + it.name + '（' + it.code + '）：' + it.label
+          + ' · 现价 ' + it.price + ' / 关键位 ' + it.ref_price;
+        if (it.sizing) {
+          const sz = it.sizing;
+          if (sz.shares > 0) {
+            line += ' · 建议 ' + sz.shares + ' 股（约 ' + _fmtYuan(sz.amount) + '，占 ' + sz.pct_of_cap + '%，止损 ' + sz.stop + '）';
+          } else if (sz.note) {
+            line += ' · 建议 0 股（' + sz.note + '）';
+          }
+        }
+        return esc(line);
+      };
       showNtMsg(cands.length
-        ? '<b>试扫命中（未推送，' + esc(d.phase_label || '') + '）：</b><br/>'
-          + cands.map(it => esc(it.group_label + ' ' + it.name + '（' + it.code + '）：' + it.label + ' · 现价 ' + it.price + ' / 关键位 ' + it.ref_price)).join('<br/>')
-        : '试扫完成（' + esc(d.phase_label || '') + '）：当前持仓与自选无触发买卖点。', '');
+        ? '<b>试扫命中（未推送，' + esc(d.phase_label || '') + '）' + esc(mNote) + '：</b><br/>'
+          + cands.map(fmtCand).join('<br/>')
+        : '试扫完成（' + esc(d.phase_label || '') + '）：持仓 ' + (d.holdings_count || 0) + ' / 自选 '
+          + (d.watchlist_count || 0) + ' / 全市场池 ' + mPool + ' 均无触发买卖点' + esc(mNote) + '。', '');
     }
-    loadNotify();
+    loadNotify({keepInputs: true});
   } catch (e) {
     if (hint) { hint.textContent = '✗ 试扫失败：' + e.message; hint.style.color = 'var(--err)'; }
   } finally {
     if (btn) btn.disabled = false;
   }
 }
+
+['nt_capital', 'nt_max_single_pct', 'nt_risk_pct', 'nt_regime_cap', 'nt_s4_policy'].forEach(id => {
+  const el = $(id);
+  if (el) el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => updateRegimeLine());
+});
 
 loadState();
 loadNotify();

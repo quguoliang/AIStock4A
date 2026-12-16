@@ -127,6 +127,227 @@ def interval_sec() -> int:
         return 60
 
 
+_DEFAULT_SETTINGS: dict[str, Any] = {
+    "market_mode": "alert_confirm",     # alert_confirm | confirm_only | off
+    "market_interval_sec": 180,         # 60..1800（默认每 3 分钟）
+    "market_min_grade": "A",            # A | B
+    "market_daily_cap": 15,             # 1..50（每日最多推送的去重全市场标的数）
+    "s4_policy": "light_10",            # light_10 | observe | mute
+    "daily_summary_enabled": True,      # 14:40 无买点尾盘小结
+    "capital": 50000,                   # 总资金（元）
+    "max_positions": 3,                 # 最大持仓只数
+    "max_single_pct": 30.0,             # 单票最大仓位（%）
+    "risk_per_trade_pct": 1.5,          # 单笔最大止损风险（%）
+    "regime_cap_enabled": True,         # 按大盘阶段自动限制总仓位
+    "min_order_amount": 2000,           # 最小开仓门槛（元）
+}
+
+# 与 frontend/index.html STAGE_POS 对齐的稳健总仓位上限（%）
+_STAGE_CAP_PCT: dict[int, float] = {1: 20.0, 2: 80.0, 3: 40.0, 4: 10.0}
+_STAGE_LABELS: dict[int, str] = {1: "S1 筑底", 2: "S2 上升", 3: "S3 顶部", 4: "S4 下跌"}
+
+
+def alert_settings() -> dict[str, Any]:
+    """返回完整生效的提醒与资金仓位设置（含默认值）。"""
+    import notify
+    saved = notify.load_settings()
+    out: dict[str, Any] = dict(_DEFAULT_SETTINGS)
+    for k, dv in _DEFAULT_SETTINGS.items():
+        if k not in saved or saved[k] is None:
+            continue
+        v = saved[k]
+        if isinstance(dv, bool):
+            out[k] = bool(v)
+        elif isinstance(dv, int):
+            if not isinstance(v, bool):
+                try:
+                    fv = float(v)
+                    if fv == fv and abs(fv) != float("inf"):
+                        out[k] = int(fv)
+                except (TypeError, ValueError, OverflowError):
+                    pass
+        elif isinstance(dv, float):
+            if not isinstance(v, bool):
+                try:
+                    fv = float(v)
+                    if fv == fv and abs(fv) != float("inf"):
+                        out[k] = fv
+                except (TypeError, ValueError, OverflowError):
+                    pass
+        elif isinstance(dv, str) and isinstance(v, str) and v.strip():
+            out[k] = v.strip()
+    out["enabled"] = is_enabled()
+    out["interval_sec"] = interval_sec()
+    out["market_interval_sec"] = max(60, min(1800, int(out["market_interval_sec"])))
+    out["market_daily_cap"] = max(1, min(50, int(out["market_daily_cap"])))
+    out["max_positions"] = max(1, min(50, int(out["max_positions"])))
+    out["capital"] = max(1000.0, min(100_000_000.0, float(out["capital"])))
+    out["max_single_pct"] = max(5.0, min(100.0, float(out["max_single_pct"])))
+    out["risk_per_trade_pct"] = max(0.2, min(10.0, float(out["risk_per_trade_pct"])))
+    out["min_order_amount"] = max(100.0, min(50_000.0, float(out["min_order_amount"])))
+    if out["market_mode"] not in ("alert_confirm", "confirm_only", "off"):
+        out["market_mode"] = "alert_confirm"
+    if out["market_min_grade"] not in ("A", "B"):
+        out["market_min_grade"] = "A"
+    if out["s4_policy"] not in ("light_10", "observe", "mute"):
+        out["s4_policy"] = "light_10"
+    return out
+
+
+def _market_regime() -> dict[str, Any]:
+    """读取 snapshot/market.json 四大指数阶段，计算综合大盘状态与稳健仓位上限。"""
+    p = os.path.join(DATA_DIR, "snapshot", "market.json")
+    try:
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return {"stage": None, "label": "未知（未生成快照）", "cap_pct": 50.0,
+                "is_s4": False, "summary": "—", "date": None, "s2_sectors": []}
+    indices = [x for x in (d.get("indices") or []) if isinstance(x, dict) and x.get("stage") and not x.get("no_data")]
+    if not indices:
+        return {"stage": None, "label": "未知（数据积累中）", "cap_pct": 50.0,
+                "is_s4": False, "summary": "—", "date": d.get("date"), "s2_sectors": list(d.get("s2_list") or [])}
+    counts: dict[int, int] = {}
+    caps: list[float] = []
+    for x in indices:
+        try:
+            st = int(x["stage"])
+        except (TypeError, ValueError):
+            continue
+        if st in _STAGE_CAP_PCT:
+            counts[st] = counts.get(st, 0) + 1
+            caps.append(_STAGE_CAP_PCT[st])
+    if not counts:
+        return {"stage": None, "label": "未知", "cap_pct": 50.0,
+                "is_s4": False, "summary": "—", "date": d.get("date"), "s2_sectors": list(d.get("s2_list") or [])}
+    # 数量最多者为主阶段；并列时取更保守（阶段数字更大者），与 index.html 一致
+    dom = sorted(counts.keys(), key=lambda s: (counts[s], s), reverse=True)[0]
+    cap_pct = round(min(caps), 1)
+    # 若四大指数分歧极大（例如 2 只 S2 + 2 只 S4），取均值并保守下调，避免死锁 10%
+    if len(counts) > 1 and counts.get(2, 0) >= 2 and counts.get(4, 0) <= 2:
+        cap_pct = round(sum(caps) / len(caps), 1)
+    is_s4 = (dom == 4 and counts.get(4, 0) >= max(2, (len(indices) + 1) // 2) and counts.get(2, 0) < 2)
+    summary = " · ".join(f"{counts[s]}只S{s}" for s in sorted(counts))
+    return {
+        "stage": dom,
+        "label": _STAGE_LABELS.get(dom, f"S{dom}"),
+        "cap_pct": cap_pct,
+        "is_s4": is_s4,
+        "summary": summary,
+        "date": d.get("date"),
+        "s2_sectors": list(d.get("s2_list") or []),
+    }
+
+
+def compute_position_sizing(code: str, price: float, pivot: float | None, atr20: float | None, *,
+                            settings: dict[str, Any], regime: dict[str, Any],
+                            used_cost: float, held_count: int) -> dict[str, Any]:
+    """按「大盘总仓位 × 单票上限 × 以损定仓」计算 A 股整手建议买入股数。"""
+    capital = float(settings.get("capital") or 50000.0)
+    min_lot = 200 if str(code or "").lower().startswith(_STAR_PREFIXES) else 100
+    if price <= 0:
+        return {"shares": 0, "amount": 0, "stop": None, "stop_pct": 0.0, "max_loss": 0,
+                "pct_of_cap": 0.0, "half_shares": 0, "min_lot": min_lot, "note": "现价异常"}
+    atr_stop = (float(pivot) - ATR_STOP_K * float(atr20)) if (pivot and atr20 and float(atr20) > 0) else 0.0
+    stop = round(max(atr_stop, price * 0.92), 2)
+    if stop >= price * 0.995:
+        stop = round(price * 0.95, 2)
+    stop_pct = (price - stop) / price
+    stop_pct_r = round(stop_pct * 100, 1)
+
+    regime_on = bool(settings.get("regime_cap_enabled", True))
+    is_s4 = bool(regime.get("is_s4"))
+    s4_policy = str(settings.get("s4_policy") or "light_10")
+
+    def _zero(note: str, cap_pct: float = 0.0, eff_pos: int = 0) -> dict[str, Any]:
+        return {
+            "shares": 0, "amount": 0, "stop": stop, "stop_pct": stop_pct_r, "max_loss": 0,
+            "pct_of_cap": 0.0, "half_shares": 0, "min_lot": min_lot,
+            "regime_cap_pct": cap_pct, "eff_max_pos": eff_pos, "held_count": held_count,
+            "note": note,
+        }
+
+    if regime_on and is_s4 and s4_policy in ("observe", "mute"):
+        return _zero("仅观察 · 大盘 S4 暂停开仓", cap_pct=0.0, eff_pos=0)
+
+    if not regime_on:
+        regime_cap_pct = 100.0
+        eff_max_pos = int(settings.get("max_positions") or 3)
+    elif is_s4:
+        regime_cap_pct = min(10.0, float(regime.get("cap_pct") or 10.0))
+        eff_max_pos = 1
+    else:
+        regime_cap_pct = float(regime.get("cap_pct") or 50.0)
+        eff_max_pos = int(settings.get("max_positions") or 3)
+
+    if held_count >= eff_max_pos:
+        return _zero(f"已达持仓上限（{held_count}/{eff_max_pos} 只），建议先换仓再买", regime_cap_pct, eff_max_pos)
+
+    avail_cash = max(0.0, capital - max(0.0, float(used_cost)))
+    regime_limit_yuan = capital * (regime_cap_pct / 100.0)
+    regime_avail = max(0.0, regime_limit_yuan - max(0.0, float(used_cost)))
+    if regime_avail <= 0:
+        return _zero(f"已达当前大盘仓位上限（{regime_cap_pct:g}%），建议观望", regime_cap_pct, eff_max_pos)
+    if avail_cash <= 0:
+        return _zero("账户可用资金不足，建议观望", regime_cap_pct, eff_max_pos)
+
+    single_cap = capital * (float(settings.get("max_single_pct") or 30.0) / 100.0)
+    risk_budget = capital * (float(settings.get("risk_per_trade_pct") or 1.5) / 100.0)
+    risk_amt = risk_budget / stop_pct if stop_pct > 0 else single_cap
+    budget = min(risk_amt, single_cap, regime_avail, avail_cash)
+    min_cost = round(min_lot * price, 4)
+
+    if min_cost > single_cap:
+        return _zero(f"最低 {min_lot} 股需 {min_cost:,.0f} 元，超单票上限 {single_cap:,.0f} 元，建议跳过",
+                     regime_cap_pct, eff_max_pos)
+    if min_cost > budget:
+        if budget == regime_avail and regime_avail < single_cap:
+            tag = "大盘 S4 " if is_s4 else "当前大盘"
+            return _zero(f"最低 {min_lot} 股需 {min_cost:,.0f} 元，超{tag}剩余额度 {regime_avail:,.0f} 元，建议仅观察",
+                         regime_cap_pct, eff_max_pos)
+        if budget == avail_cash:
+            return _zero(f"最低 {min_lot} 股需 {min_cost:,.0f} 元，超可用现金 {avail_cash:,.0f} 元，建议跳过",
+                         regime_cap_pct, eff_max_pos)
+        return _zero(f"最低 {min_lot} 股需 {min_cost:,.0f} 元，按单笔风险 {risk_budget:,.0f} 元计算略超限，建议仅观察",
+                     regime_cap_pct, eff_max_pos)
+
+    shares = int((budget + 1e-6) // (price * 100.0)) * 100
+    if shares < min_lot:
+        return _zero(f"不足最低 {min_lot} 股，建议仅观察", regime_cap_pct, eff_max_pos)
+    amount = int(round(shares * price))
+    min_order = float(settings.get("min_order_amount") or 2000.0)
+    if amount < min_order:
+        return _zero(f"可买金额 {amount:,} 元低于最小开仓门槛 {min_order:,.0f} 元，建议跳过",
+                     regime_cap_pct, eff_max_pos)
+    max_loss = int(round(shares * (price - stop)))
+    pct_of_cap = round(amount / capital * 100, 1)
+    half_shares = int((shares // 2) // 100) * 100 if shares >= 2 * min_lot else 0
+    remaining = int(round(max(0.0, min(avail_cash, regime_avail) - amount)))
+    return {
+        "shares": shares, "amount": amount, "stop": stop, "stop_pct": stop_pct_r,
+        "max_loss": max_loss, "pct_of_cap": pct_of_cap, "half_shares": half_shares,
+        "min_lot": min_lot, "regime_cap_pct": regime_cap_pct, "eff_max_pos": eff_max_pos,
+        "held_count": held_count, "remaining_after": remaining, "note": "",
+    }
+
+
+def _fetch_quotes_tencent_only(codes: list[str]) -> tuple[dict[str, dict], bool]:
+    """全市场临界池专用：仅走腾讯批量快照，绝不回落同花顺备源以免消耗 API 额度。"""
+    uniq = list(dict.fromkeys(c for c in codes if c))
+    if not uniq:
+        return {}, False
+    try:
+        from datasource.tencent import TencentSource
+        tx = TencentSource().snapshots(uniq) or {}
+        out: dict[str, dict] = {}
+        for k, v in tx.items():
+            kl = str(k).lower()
+            out[kl] = dict(v, source="tencent") if isinstance(v, dict) and not v.get("source") else v
+        return out, bool(out)
+    except Exception:
+        return {}, False
+
+
 def _history_path(day: str) -> str:
     return os.path.join(ALERTS_DIR, f"intraday-{day}.json")
 
@@ -453,17 +674,33 @@ def _format_event_line(ev: dict[str, Any]) -> str:
     chg_s = f"{chg:+.2f}%" if chg is not None else "—"
     dist = ev.get("dist_pct")
     dist_s = f"（偏离 {dist:+.2f}%）" if dist is not None else ""
+    ind_tag = ""
+    if ev.get("industry"):
+        ind_tag = f"（{ev['industry']}{'·逆势S2' if ev.get('s2_industry') else ''}）"
     parts = [
-        f"- **{ev['name']}（{ev['code']}）** · {ev['group_label']} · **{ev['label']}**",
+        f"- **{ev['name']}（{ev['code']}）**{ind_tag} · {ev['group_label']} · **{ev['label']}**",
         f"  现价 `{ev['price']:.2f}`（{chg_s}） | 关键位 `{ev['ref_price']:.2f}`{dist_s}",
     ]
     if ev.get("proj_vol_ratio") is not None:
         extra = f"  预估量比 `{ev['proj_vol_ratio']:.2f}×`"
         if ev.get("grade"):
             extra += f" | 预估分 `{ev.get('quality')}`（{ev['grade']}档）"
-        if ev.get("stop"):
+        if ev.get("stop") and not ev.get("sizing"):
             extra += f" | 参考止损 `{ev['stop']:.2f}`"
         parts.append(extra)
+    sz = ev.get("sizing")
+    if isinstance(sz, dict):
+        if sz.get("shares", 0) > 0:
+            s_line = (
+                f"  建议仓位：**约 `{sz['shares']}` 股**（约 `{sz['amount']:,}` 元 · 占 `{sz['pct_of_cap']}%`）"
+                f" | 止损 `{sz['stop']:.2f}`（-{sz['stop_pct']}%，约亏 `{sz['max_loss']:,}` 元）"
+            )
+            if ev.get("phase") == "alert" and sz.get("half_shares", 0) >= sz.get("min_lot", 100):
+                s_line += f"；盘中可先买 `{sz['half_shares']}` 股试探，14:35 确认补齐"
+            parts.append(s_line)
+        elif sz.get("note"):
+            st_txt = f" | 参考止损 `{sz['stop']:.2f}`" if sz.get("stop") else ""
+            parts.append(f"  建议仓位：`0` 股（{sz['note']}）{st_txt}")
     if ev.get("reason"):
         parts.append(f"  依据：{ev['reason']}")
     if ev.get("anomaly_keywords"):
@@ -471,19 +708,23 @@ def _format_event_line(ev: dict[str, Any]) -> str:
     return "\n".join(parts)
 
 
-def _dispatch_batch(events: list[dict[str, Any]], now: datetime) -> dict[str, dict[str, dict[str, Any]]]:
-    """将同一轮新事件按「卖出/止损」与「买点突破」合并推送，返回 {event_id: {channel: res}}。"""
+def _dispatch_batch(events: list[dict[str, Any]], now: datetime, *,
+                    regime: dict[str, Any] | None = None) -> dict[str, dict[str, dict[str, Any]]]:
+    """将同一轮新事件按「卖出/止损」「自选买点」「全市场精选买点」合并推送。"""
     import notify
     if not events:
         return {}
     sells = [e for e in events if e["side"] == "sell"]
-    buys = [e for e in events if e["side"] == "buy"]
+    watch_buys = [e for e in events if e["side"] == "buy" and e.get("group") != "market"]
+    market_buys = [e for e in events if e["side"] == "buy" and e.get("group") == "market"]
     out: dict[str, dict[str, dict[str, Any]]] = {}
     hhmm = now.strftime("%H:%M")
+    is_s4 = bool((regime or {}).get("is_s4"))
 
     for bucket, prefix, default_lv in (
         (sells, "持仓卖出/止损提醒", "danger"),
-        (buys, "自选买点突破提醒", "buy"),
+        (watch_buys, "自选买点突破提醒", "buy"),
+        (market_buys, "全市场精选买点提醒", "warn" if is_s4 else "buy"),
     ):
         if not bucket:
             continue
@@ -492,7 +733,11 @@ def _dispatch_batch(events: list[dict[str, Any]], now: datetime) -> dict[str, di
             lv = "warn"
         phase_tag = "尾盘确认" if any(e["phase"] == "confirm" for e in bucket) else "盘中预警"
         title = f"[AIStock4A] {prefix}（{len(bucket)}只 · {phase_tag} {hhmm}）"
-        body = "\n\n".join(_format_event_line(e) for e in bucket)
+        head = ""
+        if bucket is not sells and is_s4:
+            r_sum = (regime or {}).get("summary") or "S4"
+            head = f"> ⚠️ 当前大盘 **S4 下跌期**（{r_sum}），已按配置自动压低仓位上限，谨防假突破。\n\n"
+        body = head + "\n\n".join(_format_event_line(e) for e in bucket)
         body += "\n\n> 以上基于盘中快照与量能折算，仅供参考，不构成投资建议。"
         res = notify.send(title, body, level=lv)
         for e in bucket:
@@ -504,7 +749,8 @@ _RETRY_UNTIL: dict[str, float] = {}
 
 
 def scan_once(*, push: bool = True, force_session: bool = False,
-              now: datetime | None = None, allow_hydrate: bool = True) -> dict[str, Any]:
+              now: datetime | None = None, allow_hydrate: bool = True,
+              include_market: bool = False) -> dict[str, Any]:
     """执行一次持仓 + 自选盘中买卖点巡检。
 
     push=False 时为纯试扫：返回当前命中的候选事件，不发送 Webhook、不修改 sent_keys。
@@ -561,13 +807,37 @@ def scan_once(*, push: bool = True, force_session: bool = False,
     stop_items = {str(k).lower(): v for k, v in stop_items.items() if isinstance(v, dict)}
     warn_near = float(getattr(stops_mod, "WARN_NEAR", 3.0))
 
+    cfg_st = alert_settings()
+    regime = _market_regime()
+    s2_sector_set = set(regime.get("s2_sectors") or [])
+    mute_buys = bool(cfg_st["regime_cap_enabled"] and regime.get("is_s4") and cfg_st["s4_policy"] == "mute")
+    held_count = len(hold_map)
+    used_cost = sum(
+        max(0.0, float(h.get("cost") or 0.0)) * max(0.0, float(h.get("quantity") or 0.0))
+        for h in holdings if isinstance(h, dict)
+    )
+    want_market = (
+        bool(include_market)
+        and phase in ("alert", "confirm")
+        and cfg_st["market_mode"] != "off"
+        and not (cfg_st["market_mode"] == "confirm_only" and phase != "confirm")
+        and not mute_buys
+    )
+
+    market_note = ""
+    if include_market and cfg_st["market_mode"] == "off":
+        market_note = "全市场买点提醒已关闭"
+    elif include_market and mute_buys:
+        market_note = "大盘 S4 已设为暂停买点推送，已跳过买点扫描"
+
     all_codes = list(dict.fromkeys(list(hold_map.keys()) + list(watch_map.keys())))
-    if not all_codes:
+    if not all_codes and not want_market:
         return {"ok": True, "phase": phase, "phase_label": phase_label,
                 "scanned": 0, "new_count": 0, "pushed": False, "delivered_count": 0,
-                "error": "", "candidates": []}
+                "market_pool_count": 0, "market_quoted_count": 0, "market_note": market_note,
+                "error": "", "regime": regime, "candidates": []}
 
-    quotes, sources = _fetch_quotes(all_codes)
+    quotes, sources = _fetch_quotes(all_codes) if all_codes else ({}, [])
     hist_obj = load_history(today)
     sent_set = set(hist_obj.get("sent_keys") or [])
     candidates: list[dict[str, Any]] = []
@@ -665,7 +935,7 @@ def scan_once(*, push: bool = True, force_session: bool = False,
                     })
 
     # 2. 自选：放量突破买点（09:45 后预警 + 14:35 尾盘确认）
-    if phase in ("alert", "confirm"):
+    if phase in ("alert", "confirm") and not mute_buys:
         for code in watch_map:
             q = quotes.get(code)
             if not q or not q.get("price"):
@@ -701,6 +971,10 @@ def scan_once(*, push: bool = True, force_session: bool = False,
                 atr = float(base.get("atr20") or 0.0)
                 ref_stop = round(npv - ATR_STOP_K * atr, 2) if atr > 0 else None
                 pb = "confirm" if phase == "confirm" else "alert"
+                sizing = compute_position_sizing(
+                    code, price, npv, atr,
+                    settings=cfg_st, regime=regime, used_cost=used_cost, held_count=held_count,
+                )
                 candidates.append({
                     "id": uuid.uuid4().hex[:10],
                     "key": f"{today}:{code}:buy_breakout:{pb}",
@@ -712,9 +986,127 @@ def scan_once(*, push: bool = True, force_session: bool = False,
                     "phase": phase, "price": round(price, 2), "ref_price": round(npv, 2),
                     "chg": chg, "dist_pct": dist,
                     "proj_vol_ratio": proj_vr, "quality": quality, "grade": grade,
-                    "stop": ref_stop, "sub": base.get("sub"),
+                    "stop": sizing.get("stop") or ref_stop, "sizing": sizing, "sub": base.get("sub"),
                     "reason": f"{base.get('sub')} 站上前 60 日高 {npv:.2f}，预估量比 {proj_vr:.2f}×",
                 })
+
+    # 3. 全市场临界突破池（breakout_watch.json）：仅走腾讯批量快照，绝不回落同花顺备源
+    market_pool_count = 0
+    market_quoted_count = 0
+    if want_market:
+        bw_path = os.path.join(DATA_DIR, "snapshot", "breakout_watch.json")
+        bw_items: list[dict] = []
+        try:
+            if os.path.isfile(bw_path):
+                with open(bw_path, encoding="utf-8") as fh:
+                    bw_obj = json.load(fh)
+                if isinstance(bw_obj, dict) and isinstance(bw_obj.get("items"), list):
+                    bw_items = bw_obj["items"]
+        except (OSError, ValueError):
+            bw_items = []
+        # 剔除已在持仓或自选中的标的，避免重复提醒
+        skip_codes = set(hold_map.keys()) | set(watch_map.keys())
+        m_rows: list[dict] = []
+        m_codes_need: list[str] = []
+        for w in bw_items:
+            if not isinstance(w, dict) or not w.get("code"):
+                continue
+            c = str(w["code"]).lower()
+            if c in skip_codes:
+                continue
+            skip_codes.add(c)
+            if w.get("sub") not in WATCH_SUBS:
+                continue
+            ld = str(w.get("last_date") or "")[:10]
+            if is_open and ld and ld >= today:
+                continue
+            m_rows.append(w)
+            if c not in quotes:
+                m_codes_need.append(c)
+        market_pool_count = len(m_rows)
+        m_quotes = dict(quotes)
+        if m_codes_need:
+            tx_m, tx_ok = _fetch_quotes_tencent_only(m_codes_need)
+            if tx_ok:
+                m_quotes.update(tx_m)
+                if "tencent" not in sources:
+                    sources.append("tencent")
+            else:
+                market_note = "全市场腾讯快照暂不可用，已跳过本轮（未消耗同花顺备源）"
+        allowed_grades = {"A"} if cfg_st["market_min_grade"] == "A" else {"A", "B"}
+        m_hits: list[dict[str, Any]] = []
+        for w in m_rows:
+            c = str(w["code"]).lower()
+            q = m_quotes.get(c)
+            if not q or not q.get("price"):
+                continue
+            market_quoted_count += 1
+            qdate = q.get("quote_date")
+            if is_open and qdate and qdate != today:
+                continue
+            npv = _f(w.get("next_pivot"))
+            vm_raw = _f(w.get("vol_ma50"))
+            if not npv or npv <= 0 or not vm_raw or vm_raw <= 0:
+                continue
+            w_src = str(w.get("source") or "members").lower()
+            vol_div = 100.0 if (c.startswith(_STAR_PREFIXES) and w_src not in ("hithink", "tushare")) else 1.0
+            vm = vm_raw / vol_div
+            if vm <= 0:
+                continue
+            price = float(q["price"])
+            vol = _vol_to_lots(
+                c, float(q.get("volume") or 0.0),
+                price=price, amount_wan=float(q.get("amount") or 0.0),
+                source=str(q.get("source") or "tencent").lower(),
+            )
+            proj_vr = round(vol * scale / vm, 2)
+            if price > npv and proj_vr >= VOL_K:
+                prev = float(q.get("prev") or w.get("close") or price)
+                high = float(q.get("high") or price)
+                low = float(q.get("low") or price)
+                chg = round((price / prev - 1) * 100, 2) if prev > 0 else None
+                dist = round((price / npv - 1) * 100, 2)
+                quality, _ = _estimate_quality(w, price, high, low, prev, proj_vr)
+                grade = grade_of(quality)
+                if grade not in allowed_grades:
+                    continue
+                atr = float(_f(w.get("atr20")) or 0.0)
+                nm = str(q.get("name") or "").strip() or str(w.get("name") or c)
+                ind = str(w.get("industry") or "")
+                pb = "confirm" if phase == "confirm" else "alert"
+                sizing = compute_position_sizing(
+                    c, price, npv, atr,
+                    settings=cfg_st, regime=regime, used_cost=used_cost, held_count=held_count,
+                )
+                m_hits.append({
+                    "id": uuid.uuid4().hex[:10],
+                    "key": f"{today}:{c}:market_breakout:{pb}",
+                    "time": n.strftime("%H:%M:%S"),
+                    "code": c, "name": nm,
+                    "group": "market", "group_label": f"全市场{grade}档",
+                    "side": "buy", "kind": "market_breakout",
+                    "label": f"放量突破 · 尾盘确认（{grade}档）" if pb == "confirm" else f"放量突破预警（{grade}档）",
+                    "phase": phase, "price": round(price, 2), "ref_price": round(npv, 2),
+                    "chg": chg, "dist_pct": dist,
+                    "proj_vol_ratio": proj_vr, "quality": quality, "grade": grade,
+                    "stop": sizing.get("stop"), "sizing": sizing, "sub": w.get("sub"),
+                    "industry": ind, "s2_industry": bool(ind and ind in s2_sector_set),
+                    "reason": f"{w.get('sub')} 站上前 60 日高 {npv:.2f}，预估量比 {proj_vr:.2f}×",
+                })
+        # 按预估质量分、量比倒序并套用每日去重上限（已预警过的标的在尾盘确认时不受新额度拦截）
+        m_hits.sort(key=lambda e: (-(e.get("quality") or 0), -(e.get("proj_vol_ratio") or 0), e["code"]))
+        used_m_codes: set[str] = set()
+        for sk in sent_set:
+            parts_k = sk.split(":")
+            if len(parts_k) == 4 and parts_k[0] == today and parts_k[2] == "market_breakout":
+                used_m_codes.add(parts_k[1])
+        cap = int(cfg_st["market_daily_cap"])
+        added_new_m = 0
+        for ev in m_hits:
+            if ev["code"] in used_m_codes or (len(used_m_codes) + added_new_m < cap):
+                candidates.append(ev)
+                if ev["code"] not in used_m_codes:
+                    added_new_m += 1
 
     # 过滤已发送与处于失败退避期的事件，并清理过期退避键
     now_ts = time.time()
@@ -749,7 +1141,7 @@ def scan_once(*, push: bool = True, force_session: bool = False,
     if push and new_events:
         import notify
         if notify.configured_channels():
-            delivered_map = _dispatch_batch(new_events, n)
+            delivered_map = _dispatch_batch(new_events, n, regime=regime)
             changed = False
             for ev in new_events:
                 res = delivered_map.get(ev["id"]) or {}
@@ -776,6 +1168,8 @@ def scan_once(*, push: bool = True, force_session: bool = False,
     error = ""
     if all_codes and len(quotes) == 0:
         error = "行情拉取全部失败（腾讯/同花顺均无返回）"
+    elif want_market and market_pool_count > 0 and market_quoted_count == 0 and market_note:
+        error = market_note
     elif push and new_events and delivered_map and delivered_ok_count == 0:
         error = "推送全部失败：" + "；".join(dict.fromkeys(fail_reasons))[:160]
 
@@ -789,6 +1183,10 @@ def scan_once(*, push: bool = True, force_session: bool = False,
         "holdings_count": len(hold_map),
         "watchlist_count": len(watch_map),
         "quoted_count": len(quotes),
+        "market_pool_count": market_pool_count,
+        "market_quoted_count": market_quoted_count,
+        "market_note": market_note,
+        "regime": regime,
         "sources": sources,
         "candidate_count": len(candidates),
         "new_count": len(new_events),
@@ -818,6 +1216,9 @@ class IntradayAlertMonitor:
         self.last_error: str | None = None
         self.last_new_count = 0
         self.scan_count = 0
+        self._last_market_scan_ts = 0.0
+        self._last_phase = ""
+        self._confirm_scanned_day = ""
 
     def _set_state(self, state: str, note: str) -> bool:
         with self._lifecycle_lock:
@@ -875,18 +1276,90 @@ class IntradayAlertMonitor:
         self._sync_passive_state()
         self._wake.set()
 
-    def run_now(self, *, push: bool = False, force_session: bool = True) -> dict[str, Any]:
+    def run_now(self, *, push: bool = False, force_session: bool = True,
+                include_market: bool = False) -> dict[str, Any]:
         with self._scan_lock:
-            res = scan_once(push=push, force_session=force_session)
+            res = scan_once(push=push, force_session=force_session, include_market=include_market)
             if not res.get("skipped"):
                 self.last_scan_at = res.get("scanned_at") or _now_cn().strftime("%Y-%m-%d %H:%M:%S")
                 self.last_new_count = int(res.get("new_count") or 0)
                 self.scan_count += 1
                 if res.get("error"):
                     self.last_error = res["error"]
-                elif res.get("quoted_count"):
+                elif res.get("quoted_count") or res.get("market_quoted_count"):
                     self.last_error = None
             return res
+
+    def _maybe_send_daily_summary(self, now: datetime, cfg_st: dict[str, Any]) -> None:
+        """14:40 后若当日尚无买点提醒，发一条简明尾盘观望小结（每日最多 1 次）。"""
+        if not cfg_st.get("daily_summary_enabled", True):
+            return
+        t = now.timetz().replace(tzinfo=None)
+        if t < _time(14, 40) or t > _time(15, 0):
+            return
+        today = _today_cn(now)
+        if self._confirm_scanned_day != today:
+            return
+        hist_obj = load_history(today)
+        sent_set = set(hist_obj.get("sent_keys") or [])
+        skey = f"{today}:__summary__:daily:once"
+        if skey in sent_set or time.time() < _RETRY_UNTIL.get(skey, 0.0):
+            return
+        has_buy = any(
+            sk.startswith(f"{today}:") and (":buy_breakout:" in sk or ":market_breakout:" in sk)
+            for sk in sent_set
+        )
+        if has_buy:
+            return
+        import notify
+        if not notify.configured_channels():
+            return
+        import store as hold_store
+        holdings = hold_store.load() or []
+        used_cost = sum(max(0.0, float(h.get("cost") or 0.0)) * max(0.0, float(h.get("quantity") or 0.0))
+                        for h in holdings if isinstance(h, dict))
+        sell_cnt = sum(1 for sk in sent_set if sk.startswith(f"{today}:") and (":stop_" in sk or ":sell_" in sk))
+        regime = _market_regime()
+        cap = float(cfg_st.get("capital") or 50000.0)
+        eff_cap = 0.0 if (cfg_st["regime_cap_enabled"] and regime.get("is_s4") and cfg_st["s4_policy"] in ("observe", "mute")) else (
+            min(10.0, float(regime.get("cap_pct") or 10.0)) if (cfg_st["regime_cap_enabled"] and regime.get("is_s4")) else (
+                float(regime.get("cap_pct") or 50.0) if cfg_st["regime_cap_enabled"] else 100.0
+            )
+        )
+        muted = bool(cfg_st["regime_cap_enabled"] and regime.get("is_s4") and cfg_st["s4_policy"] == "mute")
+        concl = (
+            f"当前大盘 S4 已按配置暂停新增买点推送，建议继续{'空仓' if not holdings else '持有'}观望，无需操作。"
+            if muted else
+            f"今日无符合条件的新增买点，建议继续{'空仓' if not holdings else '持有'}观望，无需操作。"
+        )
+        hhmm = now.strftime("%H:%M")
+        title = f"[AIStock4A] 尾盘巡检小结（{today} {hhmm}）"
+        body = (
+            f"- **大盘阶段**：{regime['label']}（{regime['summary']}） | 建议总仓位上限 `{eff_cap:g}%`（约 `{cap * eff_cap / 100:,.0f}` 元）\n"
+            f"- **当前持仓**：`{len(holdings)}` 只（成本约 `{used_cost:,.0f}` 元 / 总资金 `{cap:,.0f}` 元）\n"
+            f"- **今日提醒**：卖出/止损 `{sell_cnt}` 条，买点 `0` 条\n"
+            f"- **结论**：{concl}\n\n"
+            f"> 以上仅供参考，不构成投资建议。"
+        )
+        res = notify.send(title, body, level="info")
+        if any(r.get("ok") for r in res.values()):
+            _RETRY_UNTIL.pop(skey, None)
+            sent_set.add(skey)
+            hist_obj["sent_keys"] = sorted(sent_set)
+            hist_obj["updated_at"] = now.strftime("%Y-%m-%d %H:%M:%S")
+            hist_obj["items"].insert(0, {
+                "id": uuid.uuid4().hex[:10], "key": skey,
+                "time": now.strftime("%H:%M:%S"),
+                "code": "SUMMARY", "name": "尾盘小结",
+                "group": "summary", "group_label": "小结",
+                "side": "info", "kind": "daily_summary",
+                "label": f"无买点 · {regime['label']}",
+                "price": "—", "ref_price": "—",
+            })
+            hist_obj["items"] = hist_obj["items"][:200]
+            _save_history(hist_obj)
+        else:
+            _RETRY_UNTIL[skey] = time.time() + RETRY_BACKOFF_SEC
 
     def _loop(self) -> None:
         if self._wake.wait(5.0):
@@ -896,22 +1369,43 @@ class IntradayAlertMonitor:
         import notify
         while not self._stop.is_set():
             try:
-                if not is_enabled():
+                cfg_st = alert_settings()
+                if not cfg_st["enabled"]:
                     if not self._set_state("paused", "已在配置中关闭"):
                         break
                 elif not notify.configured_channels():
                     if not self._set_state("standby", "未配置 Webhook，保存后自动生效"):
                         break
                 else:
-                    is_open, _, _, label = _is_open_session()
+                    now = _now_cn()
+                    is_open, _, phase, label = _is_open_session(now)
                     if not is_open:
                         if not self._set_state("sleeping", f"{label}，等待开盘"):
                             break
                     else:
                         if not self._set_state("running", f"{label} · 巡检中"):
                             break
+                        now_ts = time.time()
+                        # 14:35 刚切入 confirm 阶段时立即执行一次全市场确认扫描，不再多等 3 分钟
+                        if phase == "confirm" and self._last_phase != "confirm":
+                            self._last_market_scan_ts = 0.0
+                        self._last_phase = phase
+                        due_market = (
+                            cfg_st["market_mode"] != "off"
+                            and phase in ("alert", "confirm")
+                            and not (cfg_st["market_mode"] == "confirm_only" and phase != "confirm")
+                            and (now_ts - self._last_market_scan_ts >= float(cfg_st["market_interval_sec"]))
+                        )
                         with self._scan_lock:
-                            res = scan_once(push=True, force_session=False)
+                            res = scan_once(push=True, force_session=False, now=now, include_market=due_market)
+                            if due_market:
+                                self._last_market_scan_ts = now_ts
+                            if phase == "confirm" and not res.get("error"):
+                                reg_r = res.get("regime") or {}
+                                mute_c = bool(cfg_st["regime_cap_enabled"] and reg_r.get("is_s4") and cfg_st["s4_policy"] == "mute")
+                                if due_market or cfg_st["market_mode"] == "off" or mute_c:
+                                    self._confirm_scanned_day = _today_cn(now)
+                                self._maybe_send_daily_summary(now, cfg_st)
                         if self._stop.is_set():
                             break
                         self.last_scan_at = res.get("scanned_at")
@@ -927,9 +1421,12 @@ class IntradayAlertMonitor:
     def describe(self) -> dict[str, Any]:
         import notify
         hist = load_history()
+        cfg_st = alert_settings()
         return {
-            "enabled": is_enabled(),
-            "interval_sec": interval_sec(),
+            "enabled": cfg_st["enabled"],
+            "interval_sec": cfg_st["interval_sec"],
+            "settings": cfg_st,
+            "regime": _market_regime(),
             "running": bool(self._started and self._thread and self._thread.is_alive()),
             "state": self.state,
             "note": self.note,
@@ -958,5 +1455,6 @@ def get_monitor() -> IntradayAlertMonitor:
 
 __all__ = [
     "ALERTS_DIR", "IntradayAlertMonitor",
-    "is_enabled", "interval_sec", "load_history", "scan_once", "get_monitor",
+    "is_enabled", "interval_sec", "alert_settings", "compute_position_sizing",
+    "load_history", "scan_once", "get_monitor",
 ]

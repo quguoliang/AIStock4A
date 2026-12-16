@@ -305,23 +305,77 @@ def save_config(payload: dict[str, Any] | None = None, *,
 
         if isinstance(settings, dict):
             cur_s = dict(raw.get("settings")) if isinstance(raw.get("settings"), dict) else {}
-            if "enabled" in settings and settings["enabled"] is not None:
-                if not isinstance(settings["enabled"], bool):
-                    raise ValueError("enabled 必须是布尔值")
-                new_en = settings["enabled"]
-                if cur_s.get("enabled") != new_en:
-                    cur_s["enabled"] = new_en
-                    changed.append("settings.enabled")
-            if "interval_sec" in settings and settings["interval_sec"] not in (None, ""):
-                if isinstance(settings["interval_sec"], bool):
-                    raise ValueError("巡检间隔必须是整数秒")
-                try:
-                    iv = max(15, min(600, int(settings["interval_sec"])))
-                except (TypeError, ValueError) as e:
-                    raise ValueError("巡检间隔必须是整数秒") from e
-                if cur_s.get("interval_sec") != iv:
-                    cur_s["interval_sec"] = iv
-                    changed.append("settings.interval_sec")
+            _BOOL_FIELDS = (
+                ("enabled", "enabled"),
+                ("daily_summary_enabled", "14:40 尾盘小结开关"),
+                ("regime_cap_enabled", "按大盘阶段限仓位开关"),
+            )
+            for k, lbl in _BOOL_FIELDS:
+                if k in settings and settings[k] is not None:
+                    if not isinstance(settings[k], bool):
+                        raise ValueError(f"{lbl} 必须是布尔值")
+                    if cur_s.get(k) != settings[k]:
+                        cur_s[k] = settings[k]
+                        changed.append(f"settings.{k}")
+            _INT_FIELDS = (
+                ("interval_sec", 15, 600, "巡检间隔"),
+                ("market_interval_sec", 60, 1800, "全市场巡检间隔"),
+                ("market_daily_cap", 1, 50, "全市场单日上限"),
+                ("max_positions", 1, 50, "最大持仓只数"),
+            )
+            for k, lo, hi, lbl in _INT_FIELDS:
+                if k in settings and settings[k] not in (None, ""):
+                    val_in = settings[k]
+                    if isinstance(val_in, bool):
+                        raise ValueError(f"{lbl} 必须是整数")
+                    if isinstance(val_in, float) and (val_in != val_in or abs(val_in) == float("inf")):
+                        raise ValueError(f"{lbl} 不是有效数字")
+                    try:
+                        iv = max(lo, min(hi, int(val_in)))
+                    except (TypeError, ValueError, OverflowError) as e:
+                        raise ValueError(f"{lbl} 必须是整数") from e
+                    if cur_s.get(k) != iv:
+                        cur_s[k] = iv
+                        changed.append(f"settings.{k}")
+            _FLOAT_FIELDS = (
+                ("capital", 1000.0, 100_000_000.0, 0, "总资金"),
+                ("max_single_pct", 5.0, 100.0, 1, "单票上限比例"),
+                ("risk_per_trade_pct", 0.2, 10.0, 2, "单笔最大风险比例"),
+                ("min_order_amount", 100.0, 50_000.0, 0, "最小开仓门槛"),
+            )
+            for k, lo, hi, nd, lbl in _FLOAT_FIELDS:
+                if k in settings and settings[k] not in (None, ""):
+                    val_in = settings[k]
+                    if isinstance(val_in, bool):
+                        raise ValueError(f"{lbl} 必须是数字")
+                    try:
+                        fv = float(val_in)
+                    except (TypeError, ValueError) as e:
+                        raise ValueError(f"{lbl} 必须是数字") from e
+                    if fv != fv or abs(fv) == float("inf"):
+                        raise ValueError(f"{lbl} 不是有效数字")
+                    fv = round(max(lo, min(hi, fv)), nd)
+                    if nd == 0:
+                        fv = int(fv)
+                    if cur_s.get(k) != fv:
+                        cur_s[k] = fv
+                        changed.append(f"settings.{k}")
+            _ENUM_FIELDS = (
+                ("market_mode", ("alert_confirm", "confirm_only", "off"), "全市场推送时机"),
+                ("market_min_grade", ("A", "B"), "全市场最低档位"),
+                ("s4_policy", ("light_10", "observe", "mute"), "大盘 S4 策略"),
+            )
+            for k, allowed, lbl in _ENUM_FIELDS:
+                if k in settings and settings[k] not in (None, ""):
+                    val_in = settings[k]
+                    if not isinstance(val_in, str):
+                        raise ValueError(f"{lbl} 必须是字符串")
+                    sv = val_in.strip()
+                    if sv not in allowed:
+                        raise ValueError(f"{lbl} 只能是 {', '.join(allowed)}")
+                    if cur_s.get(k) != sv:
+                        cur_s[k] = sv
+                        changed.append(f"settings.{k}")
             if cur_s:
                 raw["settings"] = cur_s
 
@@ -421,8 +475,180 @@ def _send_dingtalk(url: str, secret: str, title: str, markdown: str, timeout: in
     return {"ok": ok, "reason": "" if ok else str(res.get("errmsg") or res)[:160]}
 
 
-def _send_wecom(url: str, title: str, markdown: str, timeout: int) -> dict[str, Any]:
-    content = _utf8_truncate(f"### {title}\n{markdown}", 3900)
+_WECOM_STYLE: dict[str, tuple[str, str, str]] = {
+    "danger": ("🔴", "warning", "卖出 / 止损"),
+    "warn": ("⚠️", "warning", "风控预警"),
+    "buy": ("📈", "info", "买点突破"),
+    "info": ("📋", "info", "状态通知"),
+}
+_RE_INLINE_CODE = re.compile(r"`([^`\n]+)`")
+_RE_KV_BOLD = re.compile(r"^\*\*([^*]+)\*\*[：:]\s*(.*)$")
+_RE_KV_PLAIN = re.compile(r"^([^：:\s]{1,10})[：:]\s*(.*)$")
+_RE_TITLE_PARENS = re.compile(r"^(.+?)\s*（([^）]+)）\s*$")
+_RE_FONT_TAG = re.compile(r"</?font[^>]*>")
+_RE_MULTI_PIPE = re.compile(r"\s*\|\s*")
+
+
+def _utf8_truncate_wecom(text: str, max_bytes: int,
+                         suffix: str = '\n\n<font color="comment">…（内容过长，剩余已截断）</font>') -> str:
+    """按整行截断企微 Markdown，避免切在 <font> 标签中间导致客户端原样输出标签。"""
+    if len(text.encode("utf-8")) <= max_bytes:
+        return text
+    sb = suffix.encode("utf-8")
+    limit = max(0, max_bytes - len(sb))
+    kept: list[str] = []
+    used = 0
+    for line in text.split("\n"):
+        lb = len(line.encode("utf-8"))
+        extra = lb + (1 if kept else 0)
+        if used + extra <= limit:
+            kept.append(line)
+            used += extra
+        else:
+            break
+    if kept:
+        return "\n".join(kept).rstrip() + suffix
+    # 单行超长（无换行）时先剥离 <font> 标签再按字节截断
+    return _utf8_truncate(_RE_FONT_TAG.sub("", text), max_bytes, suffix)
+
+
+def _format_wecom_markdown(title: str, markdown: str, level: str = "info") -> str:
+    """将通用 Markdown 转为适配企业微信标准 markdown 的卡片式排版。
+
+    规避企微已知限制：不支持 `- ` 列表与缩进、不支持 `<font>` 与 `**`/`#` 嵌套、
+    手机端行内 `` `code` `` 会变成宽红字胶囊易折行。
+    """
+    icon, color, tag = _WECOM_STYLE.get(level, _WECOM_STYLE["info"])
+    clean_title = re.sub(r"^\[AIStock4A\]\s*", "", str(title or "").strip())
+    if level == "info" and "测试" in clean_title:
+        icon, tag = "✅", "通道就绪"
+    elif level == "info" and "小结" in clean_title:
+        icon, tag = "📋", "尾盘小结"
+    sub_meta = tag
+    m_tp = _RE_TITLE_PARENS.match(clean_title)
+    if m_tp:
+        clean_title = m_tp.group(1).strip()
+        sub_meta = m_tp.group(2).strip()
+
+    out: list[str] = [
+        f"### {icon} {clean_title}",
+        f'<font color="{color}">{sub_meta}</font> · <font color="comment">AIStock4A</font>',
+        "",
+    ]
+
+    lines = str(markdown or "").splitlines()
+    n = len(lines)
+
+    def _strip_code(s: str) -> str:
+        return _RE_INLINE_CODE.sub(r"\1", s)
+
+    def _plain(s: str) -> str:
+        return _strip_code(s).replace("**", "").strip()
+
+    for i, raw in enumerate(lines):
+        if not raw.strip():
+            if out and out[-1] != "":
+                out.append("")
+            continue
+
+        stripped = raw.strip()
+        if stripped.startswith(">"):
+            inner = _plain(stripped.lstrip(">").strip())
+            if not inner:
+                continue
+            if any(k in inner for k in ("⚠️", "警告", "谨防")):
+                out.append(f'> <font color="warning">{inner}</font>')
+            else:
+                if out and out[-1] != "":
+                    out.append("")
+                out.append(f'<font color="comment">{inner}</font>')
+            continue
+
+        if raw.startswith("- "):
+            item = _strip_code(raw[2:].strip())
+            has_child = (i + 1 < n and lines[i + 1].startswith("  "))
+            if has_child:
+                if out and out[-1] != "":
+                    out.append("")
+                parts = [p.strip() for p in item.split(" · ") if p.strip()]
+                if len(parts) >= 2:
+                    head_part = parts[0]
+                    lbl_plain = _plain(parts[-1])
+                    mid_plain = " · ".join(_plain(p) for p in parts[1:-1])
+                    out.append(f"▸ {head_part}")
+                    badge = f'<font color="{color}">{lbl_plain}</font>'
+                    if mid_plain:
+                        badge += f' · <font color="comment">{mid_plain}</font>'
+                    out.append(f"> {badge}")
+                else:
+                    out.append(f"▸ {item}")
+                continue
+            mk = _RE_KV_BOLD.match(item) or _RE_KV_PLAIN.match(item)
+            if mk:
+                k, v = mk.group(1).strip(), _RE_MULTI_PIPE.sub(" · ", mk.group(2).strip())
+                if k == "测试状态" and "成功" in v:
+                    out.append(f'> <font color="comment">{k}：</font><font color="info">{_plain(v)}</font>')
+                else:
+                    out.append(f'> <font color="comment">{k}：</font>{v}')
+            else:
+                out.append(f"• {item}")
+            continue
+
+        if raw.startswith("  "):
+            det = _strip_code(stripped)
+            if det.startswith("现价 "):
+                segs = _RE_MULTI_PIPE.split(det)
+                fmt_segs: list[str] = []
+                for seg in segs:
+                    if seg.startswith("现价 "):
+                        fmt_segs.append(f'<font color="comment">现价：</font>{seg[3:].strip()}')
+                    elif seg.startswith("关键位 "):
+                        fmt_segs.append(f'<font color="comment">关键位：</font>{seg[4:].strip()}')
+                    else:
+                        fmt_segs.append(seg)
+                out.append("> " + " · ".join(fmt_segs))
+            elif det.startswith("预估量比 "):
+                segs = _RE_MULTI_PIPE.split(det)
+                fmt_segs = []
+                for seg in segs:
+                    if seg.startswith("预估量比 "):
+                        fmt_segs.append(f'<font color="comment">量比：</font>{seg[5:].strip()}')
+                    elif seg.startswith("预估分 "):
+                        fmt_segs.append(f'<font color="comment">预估分：</font>{seg[4:].strip()}')
+                    elif seg.startswith("参考止损 "):
+                        fmt_segs.append(f'<font color="comment">参考止损：</font>{seg[5:].strip()}')
+                    else:
+                        fmt_segs.append(seg)
+                out.append("> " + " · ".join(fmt_segs))
+            else:
+                mk = _RE_KV_BOLD.match(det) or _RE_KV_PLAIN.match(det)
+                if mk and mk.group(1).strip() in ("建议仓位", "依据", "异动"):
+                    k, v = mk.group(1).strip(), mk.group(2).strip()
+                    if k == "建议仓位" and " | " in v:
+                        pos_p, stop_p = v.split(" | ", 1)
+                        stop_clean = re.sub(r"^(?:参考)?止损[：:\s]*", "", stop_p.strip())
+                        out.append(f'> <font color="comment">建议仓位：</font>{pos_p.strip()}')
+                        if "；" in stop_clean:
+                            st_main, st_tip = stop_clean.split("；", 1)
+                            out.append(f'> <font color="comment">参考止损：</font>{st_main.strip()}')
+                            out.append(f'> <font color="comment">分批提示：</font>{st_tip.strip()}')
+                        else:
+                            out.append(f'> <font color="comment">参考止损：</font>{stop_clean}')
+                    else:
+                        out.append(f'> <font color="comment">{k}：</font>{_RE_MULTI_PIPE.sub(" · ", v)}')
+                else:
+                    out.append(f"> {_RE_MULTI_PIPE.sub(' · ', det)}")
+            continue
+
+        out.append(_strip_code(stripped))
+
+    while out and out[-1] == "":
+        out.pop()
+    return "\n".join(out)
+
+
+def _send_wecom(url: str, title: str, markdown: str, level: str, timeout: int) -> dict[str, Any]:
+    content = _utf8_truncate_wecom(_format_wecom_markdown(title, markdown, level=level), 3900)
     body = {"msgtype": "markdown", "markdown": {"content": content}}
     _, res = _post_json(url, body, timeout=timeout)
     ok = res.get("errcode") == 0
@@ -449,7 +675,7 @@ def send(title: str, markdown: str, *, level: str = "info",
             elif ch == "dingtalk":
                 results[ch] = _send_dingtalk(url, sec, title, markdown, timeout)
             else:
-                results[ch] = _send_wecom(url, title, markdown, timeout)
+                results[ch] = _send_wecom(url, title, markdown, level, timeout)
         except Exception as e:
             results[ch] = {"ok": False, "reason": str(e)[:180]}
     return results

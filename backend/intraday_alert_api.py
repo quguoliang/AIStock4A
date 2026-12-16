@@ -86,7 +86,7 @@ def alert_test(request: Request, response: Response, payload: dict = Body(defaul
     _require_local(request)
     import notify
     from datetime import datetime
-    from engines.intraday_alert import CN_TZ
+    from engines.intraday_alert import CN_TZ, alert_settings
 
     target = str((payload or {}).get("channel") or "all").strip().lower()
     if target == "all":
@@ -98,12 +98,26 @@ def alert_test(request: Request, response: Response, payload: dict = Body(defaul
     else:
         raise HTTPException(400, f"不支持的通道：{target}")
 
+    cfg_st = alert_settings()
+    mode_lbl = {
+        "alert_confirm": "09:45 预警 + 14:35 确认",
+        "confirm_only": "仅 14:35 尾盘确认",
+        "off": "已关闭（仅推持仓与自选）",
+    }.get(cfg_st["market_mode"], cfg_st["market_mode"])
+    s4_lbl = {
+        "light_10": "轻仓 10% 试错",
+        "observe": "仅观察（建议 0 股）",
+        "mute": "暂停新增买点",
+    }.get(cfg_st["s4_policy"], cfg_st["s4_policy"])
+    cap_yuan = float(cfg_st.get("capital") or 50000.0)
     ts = datetime.now(CN_TZ).strftime("%Y-%m-%d %H:%M:%S")
     title = "[AIStock4A] 盘中提醒通道测试"
     body = (
         f"- **测试状态**：连接成功\n"
         f"- **发送时间**：`{ts}`\n"
-        f"- **监控范围**：持仓动态止损/滚动止盈/放量破位 + 自选放量突破（09:45 预警 / 14:35 尾盘确认）"
+        f"- **监控范围**：持仓止损/止盈/破位；自选与全市场 {cfg_st['market_min_grade']} 档临界池（{mode_lbl}）；14:40 无买点小结\n"
+        f"- **仓位策略**：总资金 `{cap_yuan:,.0f}` 元 · S4 {s4_lbl} · 单笔风险 `{cfg_st['risk_per_trade_pct']:g}%`\n\n"
+        f"> 以上为通道连通性测试消息，仅供参考，不构成投资建议。"
     )
     results = notify.send(title, body, level="info", channels=ch_list)
     ok_all = bool(results) and all(v.get("ok") for v in results.values())
@@ -122,8 +136,9 @@ def alert_scan(request: Request, response: Response, payload: dict = Body(defaul
     raw_p = payload if isinstance(payload, dict) else {}
     push = bool(raw_p.get("push", False))
     force = bool(raw_p["force_session"]) if raw_p.get("force_session") is not None else (not push)
+    include_market = bool(raw_p["include_market"]) if raw_p.get("include_market") is not None else (not push)
     try:
-        res = intraday_alert.get_monitor().run_now(push=push, force_session=force)
+        res = intraday_alert.get_monitor().run_now(push=push, force_session=force, include_market=include_market)
     except Exception as e:
         raise HTTPException(502, f"盘中扫描失败：{type(e).__name__}: {e}") from e
     if res.get("skipped") == "closed_no_push":

@@ -39,10 +39,10 @@ def norm_code(raw: str) -> str:
         s = s[:-2]
     if not (len(s) == 6 and s.isdigit()):
         return ""
+    if s.startswith("92") or s[0] in ("8", "4"):
+        return "bj" + s
     if s[0] in ("6", "5", "9"):
         return "sh" + s
-    if s[0] in ("8", "4"):
-        return "bj" + s
     return "sz" + s
 
 
