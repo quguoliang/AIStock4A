@@ -1132,58 +1132,71 @@ def _fs_stock_block(ev: dict[str, Any], *, is_sell: bool, app_url: str) -> list[
     origin_lbl = "全市场" if is_market else "自选"
     sub_parts.append(f"{origin_lbl} {grade}档" if grade else origin_lbl)
     contra_tag = " <text_tag color='red'>逆势</text_tag>" if ev.get("s2_industry") else ""
-    left_md = f"{name_md} <font color='grey'>{code6}</font>{contra_tag}\n<font color='grey'>{' · '.join(sub_parts)}</font>"
+    price_inline = f"**{price:.2f}** <font color='{chg_c}'>{chg_s}</font>"
+    left_md = f"{name_md} <font color='grey'>{code6}</font> {price_inline}{contra_tag}\n<font color='grey'>{' · '.join(sub_parts)}</font>"
 
     sz = ev.get("sizing") if isinstance(ev.get("sizing"), dict) else None
     shares = int(sz.get("shares") or 0) if sz else 0
     if sz and shares > 0:
         amount = int(round(float(sz.get("amount") or 0)))
         pct_cap = sz.get("pct_of_cap")
-        sub_r = f"约 ¥{amount:,}" + (f" · 占 {float(pct_cap):g}%" if pct_cap is not None else "")
+        sub_r = f"¥{amount:,}" + (f" · {float(pct_cap):g}%" if pct_cap is not None else "")
         right_md = f"<font color='red'>**买 {shares:,} 股**</font>\n<font color='grey'>{sub_r}</font>"
     elif sz:
         right_md = "<font color='grey'>**暂观望**</font>\n<font color='grey'>建议 0 股</font>"
     else:
-        right_md = f"<font color='{chg_c}'>**{price:.2f}**</font>\n<font color='{chg_c}'>{chg_s}</font>"
+        right_md = f"<font color='red'>**放量突破**</font>\n<font color='grey'>{'尾盘确认' if is_confirm else '盘中预警'}</font>"
 
     blocks.append({
-        "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "8px",
+        "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "4px",
         "columns": [
-            _fs_col([_fs_md(left_md)], 3, valign="center"),
-            _fs_col([_fs_md(right_md, align="right")], 2, valign="center"),
+            _fs_col([_fs_md(left_md)], 5, valign="top"),
+            _fs_col([_fs_md(right_md, align="right")], 3, valign="top"),
         ],
     })
 
-    cols = [_fs_col([_fs_md(f"<font color='grey'>现价</font>\n**{price:.2f}**\n<font color='{chg_c}'>{chg_s}</font>")], 1)]
+    ref_p = ev.get("ref_price")
+    if ref_p is not None and float(ref_p) > 0:
+        entry_lo = float(ref_p)
+        entry_hi = round(entry_lo * 1.05, 2)
+        entry_val = f"**{entry_lo:.2f}~{entry_hi:.2f}**"
+    else:
+        entry_val = f"**{price:.2f}**"
+
     stop_v = float(sz["stop"]) if (sz and sz.get("stop")) else (float(ev["stop"]) if ev.get("stop") else 0.0)
     if stop_v > 0:
-        sp_pct = sz.get("stop_pct") if sz else None
-        lbl_stop = f"止损 -{float(sp_pct):g}%" if sp_pct is not None else "参考止损"
-        if sz and shares > 0 and sz.get("max_loss") is not None:
-            loss_i = int(round(float(sz["max_loss"])))
-            sub_stop = f"约亏 ¥{loss_i:,}"
-        else:
-            sub_stop = "—"
-        cols.append(_fs_col([_fs_md(f"<font color='grey'>{lbl_stop}</font>\n**{stop_v:.2f}**\n<font color='grey'>{sub_stop}</font>")], 1))
-    vr = ev.get("proj_vol_ratio")
+        sp_pct = sz.get("stop_pct") if (sz and sz.get("stop_pct") is not None) else (
+            round((price - stop_v) / price * 100, 1) if price > 0 else None
+        )
+        pct_s = f" <font color='grey'>(-{float(sp_pct):g}%)</font>" if sp_pct is not None else ""
+        stop_val = f"**{stop_v:.2f}**{pct_s}"
+    else:
+        stop_val = "<font color='grey'>—</font>"
+
     qual = ev.get("quality")
-    if vr is not None or qual is not None:
-        v_s = f"**{float(vr):.2f}×**" if vr is not None else "—"
-        q_s = f"评分 {qual}分" if qual is not None else "—"
-        cols.append(_fs_col([_fs_md(f"<font color='grey'>预估量比</font>\n{v_s}\n<font color='grey'>{q_s}</font>")], 1))
-    for c in cols:
-        c["padding"] = "6px 8px"
+    qual_val = f"**{qual} 分**" if qual is not None else "<font color='grey'>—</font>"
+
+    cols = [
+        _fs_col([_fs_md(f"<font color='grey'>入场参考</font>\n{entry_val}")], 4, padding="8px 8px"),
+        _fs_col([_fs_md(f"<font color='grey'>止损参考</font>\n{stop_val}")], 4, padding="8px 6px"),
+        _fs_col([_fs_md(f"<font color='grey'>评分</font>\n{qual_val}", align="right")], 2, padding="8px 8px"),
+    ]
     blocks.append({
         "tag": "column_set", "flex_mode": "none", "background_style": "grey",
-        "horizontal_spacing": "8px", "columns": cols,
+        "horizontal_spacing": "4px", "columns": cols,
     })
 
-    meta_parts: list[str] = []
-    ref_p = ev.get("ref_price")
+    meta_texts: list[str] = []
     if ref_p is not None:
         dist = ev.get("dist_pct")
-        d_s = f"（{float(dist):+.1f}%）" if dist is not None else ""
-        meta_parts.append(f"<font color='grey'>突破前高 {float(ref_p):.2f}{d_s}</font>")
+        d_s = f" ({float(dist):+.1f}%)" if dist is not None else ""
+        meta_texts.append(f"突破前高 {float(ref_p):.2f}{d_s}")
+    vr = ev.get("proj_vol_ratio")
+    if vr is not None:
+        meta_texts.append(f"量比 {float(vr):.2f}×")
+    meta_parts: list[str] = []
+    if meta_texts:
+        meta_parts.append(f"<font color='grey'>{' · '.join(meta_texts)}</font>")
     kws = [str(k).strip() for k in (ev.get("anomaly_keywords") or []) if str(k).strip()]
     if kws:
         meta_parts.append(" ".join(f"<text_tag color='neutral'>{_fs_esc(k)}</text_tag>" for k in kws[:2]))
@@ -1194,9 +1207,9 @@ def _fs_stock_block(ev: dict[str, Any], *, is_sell: bool, app_url: str) -> list[
         half = int(sz.get("half_shares") or 0)
         min_lot = int(sz.get("min_lot") or 100)
         if not is_confirm and half >= min_lot and half < shares:
-            blocks.append(_fs_md(f"<font color='orange'>**分批提示：**</font>盘中先买 **{half:,} 股** 试探，14:35 确认补齐"))
+            blocks.append(_fs_md(f"<font color='orange'>**分批：**</font><font color='grey'>盘中先试探 **{half:,} 股**，14:35 确认补齐</font>"))
         elif is_confirm:
-            blocks.append(_fs_md("<font color='red'>**尾盘确认：**</font>信号已确认，可按建议仓位执行"))
+            blocks.append(_fs_md("<font color='red'>**尾盘确认：**</font><font color='grey'>信号已确认，可按建议仓位执行</font>"))
     return blocks
 
 
