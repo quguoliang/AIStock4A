@@ -1068,7 +1068,7 @@
         <div class="pref-row">
           <div class="pref-info">
             <div class="pref-title">开机自动启动</div>
-            <div class="pref-desc">登录 macOS 时静默挂入顶部菜单栏</div>
+            <div class="pref-desc" id="launchDesc">登录 macOS 时静默挂入顶部菜单栏</div>
           </div>
           <label class="switch"><input type="checkbox" id="prefLaunch"><span class="slider"></span></label>
         </div>
@@ -1091,7 +1091,7 @@
         </div>
         <div class="pref-row">
           <div class="pref-info">
-            <div class="pref-title">菜单栏显示上证涨跌幅</div>
+            <div class="pref-title" id="idxBarTitle">菜单栏显示上证涨跌幅</div>
             <div class="pref-desc">交易时段自动同步实时涨跌，收盘显示快照</div>
           </div>
           <label class="switch"><input type="checkbox" id="prefIdxBar"><span class="slider"></span></label>
@@ -1159,7 +1159,9 @@
 (function () {
   'use strict';
 
-  const hasNative = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.aistock);
+  const hasWebKit = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.aistock);
+  const hasWebView2 = !!(window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function');
+  const hasNative = hasWebKit || hasWebView2;
   const state = {
     tab: 'market',
     marketMode: 'stages',
@@ -1168,6 +1170,7 @@
     newsImpact: 'all',
     newsDate: '',
     native: {
+      platform: hasWebView2 ? 'windows' : 'macos',
       port: Number(location.port) || 8100,
       host: location.hostname || '127.0.0.1',
       status: 'running',
@@ -1219,7 +1222,12 @@
   function postNative(action, payload) {
     if (!hasNative) return false;
     try {
-      window.webkit.messageHandlers.aistock.postMessage(Object.assign({ action }, payload || {}));
+      const msg = Object.assign({ action }, payload || {});
+      if (hasWebKit) {
+        window.webkit.messageHandlers.aistock.postMessage(msg);
+      } else if (hasWebView2) {
+        window.chrome.webview.postMessage(msg);
+      }
       return true;
     } catch (_) {
       return false;
@@ -1428,13 +1436,18 @@
 
   function applyNativePrefs() {
     const n = state.native;
+    const isWin = n.platform === 'windows';
     $('prefLaunch').checked = !!n.launchAtLogin;
     $('prefSleep').checked = !!n.preventIdleSleep;
     $('prefNotif').checked = !!n.desktopNotifications;
     $('prefIdxBar').checked = !!n.showIndexInMenuBar;
+    const launchDesc = $('launchDesc');
+    if (launchDesc) launchDesc.textContent = isWin ? '登录 Windows 时静默驻留系统托盘' : '登录 macOS 时静默挂入顶部菜单栏';
+    const idxBarTitle = $('idxBarTitle');
+    if (idxBarTitle) idxBarTitle.textContent = isWin ? '托盘提示显示上证涨跌幅' : '菜单栏显示上证涨跌幅';
     $('repoHint').textContent = n.isRemote
       ? (n.serverLabel || n.host || '远程')
-      : (n.repoPath ? n.repoPath.split('/').pop() : '');
+      : (n.repoPath ? n.repoPath.split(/[/\\]/).filter(Boolean).pop() || '' : '');
 
     const nd = $('notifDesc');
     if (n.notificationAuth === 'denied') {
@@ -1442,7 +1455,7 @@
       const b = $('btnOpenNotifSys');
       if (b) b.onclick = () => postNative('openNotificationSettings');
     } else {
-      nd.textContent = '盘中新增提醒时弹出 macOS 系统通知';
+      nd.textContent = isWin ? '盘中新增提醒时弹出 Windows 系统通知' : '盘中新增提醒时弹出 macOS 系统通知';
     }
   }
 

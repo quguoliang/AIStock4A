@@ -195,8 +195,9 @@ backend/
   tracking_llm.py    分层取证 + LLM 定期跟踪分析 + 数字契约校验
   data_paths.py      统一数据目录解析（ASTOCK_DATA_DIR）
   config_api.py      Key 自助配置（掩码回显、安全校验）
-frontend/            index.html 单页（含移动端适配）+ popover 菜单栏快捷页 + config/jobs/ops 运维页
+frontend/            index.html 单页（含移动端适配）+ popover 桌面快捷面板 + config/jobs/ops 运维页
 macos/               macOS 原生 Swift 菜单栏应用（AIStock4A.app）与构建脚本
+windows/             Windows 原生 C# (.NET 8 + WebView2) 系统托盘桌面应用（AIStock4A.exe）与构建脚本
 deploy/cloud/        无域名云端 HTTPS 自签证书部署（setup_cloud.sh / push.sh / README.md）
 tools/               verify.py 安装自检 / importer.py 导入 / verify_storage.py 对账
                      verify_scheduler.py / verify_producers.py / verify_wiring.py 等验收
@@ -216,6 +217,7 @@ contrib/private/     私有实现覆盖层（APP_PROFILE=private 时本地加载
 |---|---|
 | `docs/SYSTEM-DESIGN.md` | 架构、算法详设、数据落盘、设计决策 |
 | `docs/NEWS-PIPELINE.md` | 资讯链路逐环节拆解（含排查指南） |
+| `windows/README.md` | Windows 桌面端（系统托盘 + WebView2）构建与使用说明 |
 | `deploy/cloud/README.md` | 云端 HTTPS 自签证书部署与日常推送指南 |
 | `CONTRIBUTING.md` | 参与贡献须知 |
 | `DISCLAIMER.md` / `NOTICE` | 免责声明与许可 |

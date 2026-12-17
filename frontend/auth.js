@@ -27,13 +27,20 @@
   }
 
   function isNativeWebView() {
-    return !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.aistock);
+    return !!(
+      (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.aistock) ||
+      (window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function')
+    );
   }
   function notifyNative(action, extra) {
     if (!isNativeWebView()) return;
     try {
       var payload = Object.assign({ action: action }, extra || {});
-      window.webkit.messageHandlers.aistock.postMessage(payload);
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.aistock) {
+        window.webkit.messageHandlers.aistock.postMessage(payload);
+      } else if (window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function') {
+        window.chrome.webview.postMessage(payload);
+      }
     } catch (e) {}
   }
 
