@@ -122,7 +122,21 @@ td.ops button{margin-left:5px}
 code{background:var(--card2);padding:1px 5px;border-radius:4px;color:var(--amber);font-size:11px}
 footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   border-top:1px solid var(--line);padding-top:11px}
-.scroll{overflow:auto}
+.scroll{overflow:auto;-webkit-overflow-scrolling:touch}
+@media (max-width:768px){
+  .wrap{padding:12px 12px 24px}
+  header{gap:8px}
+  header h1{font-size:16px}
+  header .grow{display:none}
+  header button{padding:6px 10px}
+  .grid4{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .card{padding:12px}
+  .row{grid-template-columns:1fr !important;gap:10px}
+  input,select{font-size:15px}
+  table{table-layout:auto;min-width:660px;font-size:11.5px}
+  th,td{padding:7px 8px}
+  .actions button{flex:1 1 auto}
+}
 </style>
 </head>
 <body>

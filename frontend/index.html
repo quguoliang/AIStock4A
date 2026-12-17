@@ -2020,7 +2020,138 @@
   .rumor-disclaimer{font-size:10.5px;color:var(--muted);margin-top:8px;line-height:1.6}
   .news-bar a.mini-btn{text-decoration:none;display:inline-flex;align-items:center}
   @media (max-width:1200px){.rumor-kpis{grid-template-columns:repeat(2,1fr)}
-    .rumor-top3,.rumor-cols{grid-template-columns:1fr}}
+    .rumor-top3,.rumor-cols{grid-template-columns:1fr}
+    .two-col.focus-layout,.radar-layout{height:auto !important;min-height:0}
+    .two-col.focus-layout > .panel,.two-col.focus-layout > .panel.focus-right,
+    .two-col.focus-layout > .panel.moves-right,.two-col.focus-layout > .panel.dg-right,
+    .two-col.focus-layout > .panel.radar-right{overflow:visible;max-height:none;height:auto}
+    .focus-layout .table-wrap,#tab-focus .table-wrap,#tab-moves .table-wrap,
+    #dgViewList .table-wrap,#dgViewTomorrow .table-wrap,.radar-left .table-wrap{max-height:54vh}}
+  @media (min-width:1101px) and (max-width:1200px){
+    #tab-focus .two-col.focus-layout{height:var(--dg-h,calc(100vh - 180px)) !important;min-height:520px}
+    #tab-focus .two-col.focus-layout > .panel{overflow:hidden}
+    #tab-focus .two-col.focus-layout > .panel.focus-right{overflow-y:auto}}
+  /* ===== 移动端适配（≤768px，不影响桌面布局） ===== */
+  @media (max-width:768px){
+    html,body{overflow-x:clip;max-width:100%}
+    .panel,.card,.icard,.two-col > *,.grid-4 > *,.sentiment > *,.transitions > *,
+    .alerts > *,.flow-grid > *,.pnl-cards > *,.info-grid > *{min-width:0}
+    .topbar{position:static;padding:8px 12px;gap:6px 8px;row-gap:6px}
+    .brand{font-size:14.5px}
+    .brand .tag{display:none}
+    .clock{order:1;margin-left:auto;font-size:10.5px;line-height:1.25;text-align:right}
+    .clock .clock-sub{display:none}
+    .cfg-wrap{order:1;margin-left:4px}
+    .cfg-menu{width:min(286px,calc(100vw - 24px));max-height:75vh;overflow:auto}
+    .gsearch{order:2;flex:1 0 100%;margin-left:0}
+    .gsearch input{width:100%;font-size:15px;padding:7px 26px 7px 28px}
+    .gsearch kbd{display:none}
+    .gs-panel{position:absolute;left:0;right:0;top:calc(100% + 6px);width:auto;max-height:60vh}
+    .tabs{order:3;flex:1 0 100%;-webkit-overflow-scrolling:touch;padding-bottom:2px;gap:4px}
+    .tabs button{padding:7px 11px;font-size:13px}
+    main{padding:10px 10px 76px}
+    .footer{padding:0 10px 76px;font-size:10.5px}
+    .panel{padding:11px 12px;border-radius:10px}
+    .panel + .panel{margin-top:10px}
+    .panel h3{font-size:13.5px;gap:6px;margin-bottom:10px}
+    .two-col,.two-col.wide-right,.two-col.focus-layout,.market-two{grid-template-columns:1fr;gap:10px}
+    /* 手机打开关注页（尤其从飞书卡片直达 /?tab=focus&focus=...）优先展示 K 线与详情 */
+    #tab-focus .focus-layout > .panel.focus-right{order:-1}
+    .grid-4,.sentiment{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .card{padding:9px 10px}
+    .card .name{flex-wrap:wrap;gap:4px;font-size:11.5px}
+    .card .price{font-size:18px;margin:4px 0 1px}
+    .card .metrics{grid-template-columns:1fr;gap:1px;font-size:10.5px;margin-top:6px;padding-top:6px}
+    .idx-pos-summary{padding:6px 10px;gap:5px 8px}
+    .idx-pos-summary .detail{margin-left:0;width:100%}
+    .flow-grid,.transitions,.alerts{grid-template-columns:1fr;gap:10px}
+    .flow-row{gap:5px;padding:4px;font-size:11.5px}
+    .flow-row .ch{width:54px}
+    .flow-row .mv{width:68px}
+    .flow-row .pc{width:44px;font-size:10px}
+    .etf-row .mv{width:70px}
+    .etf-row .pc{width:46px}
+    .table-wrap,.watch-wrap,.sfd-members,.sfd-strong,.dg-mx-scroll,.cal-detail,
+    .tl2-chg-wrap,.md-table{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+    .focus-layout .table-wrap,#tab-focus .table-wrap,#tab-moves .table-wrap,
+    #dgViewList .table-wrap,#dgViewTomorrow .table-wrap,.radar-left .table-wrap{max-height:50vh}
+    table{font-size:12px}
+    th,td{padding:6px 7px}
+    /* 窄屏取消关注表右侧粘性操作列，避免遮挡中间行情列 */
+    #tab-focus .focus-layout > .panel:first-child .table-wrap th:last-child,
+    #tab-focus .focus-layout > .panel:first-child .table-wrap td:last-child:not([colspan]){
+      position:static;box-shadow:none}
+    #focusLiveWrap > div:first-child > div:last-child{margin-left:0 !important;flex-wrap:wrap;width:100%}
+    .chart{height:270px !important}
+    #focusChart,#holdingChart{height:310px !important}
+    #rzChart{height:280px !important}
+    #radarChart{height:196px !important}
+    .chart-toolbar{padding:0 0 4px 2px;flex-wrap:wrap}
+    .chart-sub-body{height:92px}
+    .watch-add{margin-left:0;width:100%}
+    .watch-add input{width:100%;font-size:15px}
+    .addbar{gap:6px}
+    .addbar-ac{flex:1 1 180px;width:100%}
+    .addbar input{width:100%;font-size:15px}
+    .addbar .tip{width:100%;font-size:10.5px}
+    .list-search input,.modal .mf input,.ai-input textarea,.note-input,.hn-compose textarea{font-size:15px}
+    .panel-head{gap:8px;margin-bottom:10px}
+    .panel-head h3{flex:1 1 100%}
+    .hold-views{margin-left:0;width:100%;overflow-x:auto}
+    .hold-views button{flex:1 0 auto;padding:5px 8px}
+    .privacy-wrap{margin-left:0}
+    .pnl-cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .pnl-card{padding:8px 10px}
+    .pnl-card .val{font-size:18px}
+    .grp-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+    .detail-head{gap:8px}
+    .dh-main{flex-wrap:wrap;gap:6px}
+    .dh-tabs{margin-left:0;width:100%;overflow-x:auto}
+    .dh-tabs button{flex:1 0 auto;padding:5px 10px;white-space:nowrap}
+    .ctxbar{padding:10px 12px;gap:8px}
+    .ctxbar .stats{margin-left:0;width:100%;gap:12px}
+    .ctxbar .stat{text-align:left}
+    .news-stats,.rumor-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .news-bar #newsReload{margin-left:0}
+    .news-list{max-height:none;overflow:visible;padding-right:0}
+    .cal-grid{gap:3px}
+    .cal-cell{min-height:44px;padding:3px 4px;border-radius:6px}
+    .cal-cell .d{font-size:10px}
+    .cal-cell .v{font-size:10px;letter-spacing:0}
+    .cal-cell .p{display:none}
+    .cal-grid.p-month{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+    .dim-row{grid-template-columns:86px minmax(0,1fr) auto;gap:6px}
+    .tl2-band{grid-template-columns:1fr;gap:4px}
+    .tl2-sq{overflow-x:auto;padding-bottom:2px}
+    .dg-brief{flex-wrap:wrap;gap:5px 8px}
+    .dg-brief .t{white-space:normal}
+    .dg-plan-anchors{gap:5px;padding:6px 8px}
+    .dg-plan-anchor .v{font-size:12px}
+    .tw-verdict-bar{flex-wrap:wrap}
+    .tw-vb-actions{margin-left:0}
+    .chips{gap:6px}
+    .chips button{padding:4px 11px}
+    .sp-big b{font-size:24px}
+    .sp-line .nm{flex:0 0 56px;width:56px}
+    #aiFab{right:14px;bottom:16px;width:44px;height:44px}
+    #aiFab svg{width:22px;height:22px}
+    .ai-float-panel{left:8px;right:8px;bottom:68px;width:auto;max-height:78vh}
+    .ai-float-panel.fullscreen{inset:0;border-radius:0}
+    .modal-mask{padding:12px 10px}
+    .modal{width:100%;max-width:100%;padding:15px 14px;max-height:calc(100vh - 24px)}
+    .modal.wide{width:100%;max-width:100%}
+    .toast{max-width:calc(100vw - 24px);text-align:center;font-size:12px;padding:8px 14px}
+  }
+  @media (max-width:420px){
+    .flow-row .pc,.etf-row .pc{display:none}
+    .flow-row .st{display:none}
+    .clock{font-size:10px}
+  }
+  @media (hover:none){
+    .pos-mini:hover .pos-tip,
+    #dgLanes button[data-tip]:hover::after,
+    #dgLanes button[data-tip]:hover::before{display:none}
+  }
 </style>
 </head>
 <body>
@@ -2756,6 +2887,17 @@
   // 页面里任何未捕获的报错都会在右下角显示一个小红点，点开可看详情。
   // 无报错时完全不可见。方便远程定位"图表没出来"这类前端问题。
   window.__jsErrors = [];
+  window.__jsErrorsIgnored = [];
+  const __isNoiseErr = (e) => {
+    const msg = String((e && e.message) || '').trim();
+    const src = String((e && e.filename) || '').trim();
+    // 飞书/微信/系统 WebView 注入或浏览器扩展的跨域脚本异常会被屏蔽为 "Script error."（无文件/行号/堆栈），
+    // 本页所有脚本均为同源，此类噪声不弹窗干扰，仅记入 __jsErrorsIgnored 备查。
+    if (/^Script error\.?$/i.test(msg) && !src && !(e && e.lineno) && !(e && e.error)) return true;
+    if (/^ResizeObserver loop (completed with undelivered notifications|limit exceeded)/i.test(msg)) return true;
+    if (/^(chrome|moz|safari|safari-web)-extension:\/\//i.test(src)) return true;
+    return false;
+  };
   const __showErr = (msg, src, line) => {
     try {
       window.__jsErrors.push({ msg: String(msg), src: String(src || ''), line: line || 0, t: new Date().toLocaleTimeString() });
@@ -2763,21 +2905,40 @@
       if (!badge) {
         badge = document.createElement('div');
         badge.id = 'jsErrBadge';
-        badge.style.cssText = 'position:fixed;right:10px;bottom:10px;z-index:99999;max-width:520px;'
+        badge.style.cssText = 'position:fixed;right:10px;bottom:10px;z-index:99999;max-width:min(520px,calc(100vw - 20px));'
           + 'background:rgba(60,10,10,.95);color:#ffd9d9;border:1px solid #a33;border-radius:8px;'
-          + 'padding:8px 10px;font:11px/1.6 Consolas,monospace;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.4);display:none';
+          + 'padding:8px 10px;font:11px/1.6 Consolas,monospace;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.4);'
+          + 'display:none;align-items:flex-start;gap:8px;white-space:pre-wrap;word-break:break-word';
         badge.title = '点击复制错误信息';
-        badge.onclick = () => { navigator.clipboard && navigator.clipboard.writeText(badge.textContent); badge.title = '已复制'; };
+        const txt = document.createElement('span');
+        txt.className = 'jeb-txt';
+        txt.style.cssText = 'flex:1 1 auto;min-width:0';
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.textContent = '×';
+        closeBtn.setAttribute('aria-label', '关闭错误提示');
+        closeBtn.style.cssText = 'flex:none;background:transparent;border:0;color:#ffb3b3;font-size:15px;line-height:1;padding:0 2px;cursor:pointer';
+        closeBtn.onclick = (ev) => { ev.stopPropagation(); badge.style.display = 'none'; };
+        badge.appendChild(txt);
+        badge.appendChild(closeBtn);
+        badge.onclick = () => { navigator.clipboard && navigator.clipboard.writeText(txt.textContent); badge.title = '已复制'; };
         document.body.appendChild(badge);
       }
       const n = window.__jsErrors.length;
       const last = window.__jsErrors[n - 1];
-      badge.style.display = 'block';
-      badge.textContent = `⚠ JS 错误 ×${n}（点击复制）\n最新: ${last.t} ${last.msg}` +
+      badge.style.display = 'flex';
+      const txt = badge.querySelector('.jeb-txt') || badge;
+      txt.textContent = `⚠ JS 错误 ×${n}（点击复制）\n最新: ${last.t} ${last.msg}` +
         (last.line ? `\n@ ${last.src.split('/').pop()}:${last.line}` : '');
     } catch (_) { /* ignore */ }
   };
-  window.addEventListener('error', e => __showErr(e.message, e.filename, e.lineno));
+  window.addEventListener('error', e => {
+    if (__isNoiseErr(e)) {
+      window.__jsErrorsIgnored.push({ msg: String((e && e.message) || ''), t: new Date().toLocaleTimeString() });
+      return;
+    }
+    __showErr(e.message, e.filename, e.lineno);
+  });
   window.addEventListener('unhandledrejection', e => __showErr('Promise: ' + (e.reason && e.reason.message || e.reason)));
 
   // ================= 工具 =================
@@ -5651,6 +5812,11 @@
       const wrap = wraps.map(s => root.querySelector(s))
         .find(el => el && getComputedStyle(el).display !== 'none');
       if (!wrap) return;
+      const stackAt = rootSel === '#tab-focus' ? 1100 : 1200;
+      if (window.innerWidth <= stackAt) {
+        wraps.forEach(s => { const el = root.querySelector(s); if (el) el.style.maxHeight = ''; });
+        return;
+      }
       wrap.style.maxHeight = '0px';                 // 先把左栏收到底，量右栏的自然高度
       const rH = right.offsetHeight;
       if (rH < 160) { wrap.style.maxHeight = '620px'; return; }   // 右栏没内容（空态）→ 退回固定高度
@@ -5676,6 +5842,7 @@
     const sec = document.getElementById('tab-dragon');
     const lay = sec && sec.querySelector('.two-col.focus-layout');
     if (!lay || !sec.classList.contains('active')) return;
+    if (window.innerWidth <= 1200) { lay.style.removeProperty('--dg-h'); return; }
     const top = lay.getBoundingClientRect().top + window.scrollY;
     const foot = document.querySelector('.footer');
     // 页脚高度 + 它的上下外边距都要扣掉，否则整页还会多滚出二十来像素
@@ -7389,7 +7556,10 @@
     const items = (rows || []).map(h => {
       const price = PNL_N(h.price), qty = PNL_N(h.quantity), cost = PNL_N(h.cost), chg = PNL_N(h.chg);
       const hasQty = !!(price !== null && qty !== null && qty > 0);
-      const prev = (price !== null && chg !== null && chg > -100) ? price / (1 + chg / 100) : null;
+      const prevRaw = PNL_N(h.prev_close);
+      const prev = (prevRaw !== null && prevRaw > 0)
+        ? prevRaw
+        : ((price !== null && chg !== null && chg > -100) ? price / (1 + chg / 100) : null);
       // 新建仓判定：加入日 ≥ 基准日 → 今日盈亏按成本价起算，不把建仓前的涨跌记进来。
       // 基准日必须用「该股行情所属交易日」（后端 row.as_of = K 线最后一根的日期），
       // 不能用自然日：周末与节假日里 chg 仍是上一个交易日的涨幅，周六晚登记持仓、
@@ -12665,7 +12835,35 @@
       api('/api/members/index').then(ix => { S.memberIndex = ix || {}; if (document.querySelector('#tab-sector.active')) renderSectorTable(); })
         .catch(() => { S.memberIndex = {}; });
       const m = market;
-      $('#clock').innerHTML = `<b>数据日 ${m.date}</b> · 已收盘<br/>快照生成 ${(m.generated_at || '').replace('T', ' ')}`;
+      const clockLabel = (() => {
+        const dStr = String(m.date || '').slice(0, 10);
+        const gen = String(m.generated_at || '').replace('T', ' ');
+        const genDate = gen.slice(0, 10);
+        const gm = gen.match(/\s(\d{2}):(\d{2})/);
+        const genMins = gm ? (Number(gm[1]) * 60 + Number(gm[2])) : -1;
+        const isCloseSnap = (genDate && dStr && genDate > dStr) || (genDate === dStr && genMins >= 15 * 60);
+        let todayCN = '';
+        let nowMins = -1;
+        try {
+          const parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit', hour12: false,
+          }).formatToParts(new Date());
+          const get = (t) => (parts.find(x => x.type === t) || {}).value || '';
+          todayCN = `${get('year')}-${get('month')}-${get('day')}`;
+          nowMins = (Number(get('hour')) % 24) * 60 + Number(get('minute'));
+        } catch (_) {}
+        if (!dStr || (todayCN && dStr < todayCN)) return isCloseSnap || genMins < 0 ? '已收盘' : '盘中快照';
+        if (dStr === todayCN && nowMins >= 0) {
+          if (nowMins < 9 * 60 + 30) return '盘前快照';
+          if (nowMins < 11 * 60 + 30) return '盘中快照';
+          if (nowMins < 13 * 60) return '午间休市';
+          if (nowMins < 15 * 60) return '盘中快照';
+          return isCloseSnap ? '已收盘' : '待收盘更新';
+        }
+        return isCloseSnap ? '已收盘' : '盘中快照';
+      })();
+      $('#clock').innerHTML = `<b>数据日 ${he(m.date || '')}</b> · ${clockLabel}<span class="clock-sub"><br/>快照生成 ${he((m.generated_at || '').replace('T', ' '))}</span>`;
       $('#errBanner').innerHTML = '';
       // 代码新鲜度自检：后端进程比磁盘 .py 旧 → 改了没重启，接口行为仍是旧的
       api('/api/health').then(h => {
@@ -12715,6 +12913,10 @@
           S.holdingCode = hcode;
           renderHoldingsTab(true).then(() => {
             if (params.get('view') === 'tracking') switchHdView('tracking');
+            if (window.innerWidth <= 768) {
+              const hd = document.getElementById('holdDetail');
+              if (hd) setTimeout(() => hd.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+            }
           });
         }, 120);
       } else if (params.get('focus')) {
@@ -12730,6 +12932,19 @@
         const dgDay = q === 'dragon' ? params.get('date') : null;
         if (dgDay) DG.date = dgDay;
         setTimeout(() => switchTab(q), 60);
+      }
+      // 手机端：关注页图表在列表上方，点列表行后自动滚回图表区
+      const focusSecEl = document.getElementById('tab-focus');
+      if (focusSecEl && !focusSecEl._mScrollBound) {
+        focusSecEl._mScrollBound = true;
+        focusSecEl.addEventListener('click', (ev) => {
+          if (window.innerWidth > 768) return;
+          if (ev.target.closest('button,a,input')) return;
+          const tr = ev.target.closest('tbody tr');
+          if (!tr) return;
+          const fr = focusSecEl.querySelector('.focus-right');
+          if (fr) setTimeout(() => fr.scrollIntoView({ behavior: 'smooth', block: 'start' }), 40);
+        });
       }
       // 分享 / 验证钩子：?gs=康冠 直接展开全局搜索；?lsq=sectorTable:半导体 预填某列表搜索
       const gsQ = params.get('gs');

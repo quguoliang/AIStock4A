@@ -708,6 +708,684 @@ def _format_event_line(ev: dict[str, Any]) -> str:
     return "\n".join(parts)
 
 
+_MAX_WECOM_CARDS_PER_BATCH = 5
+
+
+def _short_code(code: Any) -> str:
+    s = str(code or "").strip().lower()
+    for pfx in ("sh", "sz", "bj"):
+        if s.startswith(pfx) and len(s) == 8 and s[2:].isdigit():
+            return s[2:]
+    return s
+
+
+def _is_watch_only_buy(ev: dict[str, Any]) -> bool:
+    if ev.get("side") != "buy":
+        return False
+    sz = ev.get("sizing")
+    return isinstance(sz, dict) and int(sz.get("shares") or 0) <= 0
+
+
+def _short_skip_reason(note: Any) -> str:
+    s = str(note or "")
+    for kw, tag in (
+        ("暂停开仓", "弱市暂停"),
+        ("持仓上限", "持仓已满"),
+        ("大盘仓位上限", "超总仓上限"),
+        ("可用资金不足", "资金不足"),
+        ("超单票上限", "超单票上限"),
+        ("S4 剩余额度", "超S4额度"),
+        ("剩余额度", "超大盘额度"),
+        ("超可用现金", "超可用现金"),
+        ("单笔风险", "超风险预算"),
+        ("最小开仓门槛", "低于门槛"),
+        ("不足最低", "不足1手"),
+    ):
+        if kw in s:
+            return tag
+    return "建议观望"
+
+
+def _card_link(app_url: str, path: str,
+               title: str = "打开面板查看详情") -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    if app_url:
+        full = app_url.rstrip("/") + path
+        return {"type": 1, "url": full}, [{"type": 1, "url": full, "title": title}]
+    return {"type": 1, "url": "https://work.weixin.qq.com"}, []
+
+
+def _build_wecom_event_card(ev: dict[str, Any], hhmm: str, *,
+                            is_s4: bool, app_url: str,
+                            seq: tuple[int, int] | None = None) -> dict[str, Any]:
+    """把单条买卖点事件构造成企业微信 text_notice 宽卡片（白话、去重、先结论后依据）。"""
+    code = str(ev.get("code") or "")
+    code6 = _short_code(code)
+    name = str(ev.get("name") or code6)
+    price = float(ev.get("price") or 0.0)
+    chg = ev.get("chg")
+    chg_s = f"{chg:+.2f}%" if chg is not None else "—"
+    side = ev.get("side")
+    kind = str(ev.get("kind") or "")
+    phase = str(ev.get("phase") or "alert")
+    is_confirm = (phase == "confirm")
+
+    if side == "sell":
+        is_exit = (kind == "stop_exit")
+        is_brk = (kind == "sell_breakdown")
+        if seq and seq[1] > 1:
+            tag = "止损" if is_exit else ("破位" if is_brk else "预警")
+            src_desc = f"{tag} {seq[0]}/{seq[1]} · {hhmm}"
+        else:
+            src_desc = f"{'止损离场' if is_exit else ('破位预警' if is_brk else '接近止损')} · {hhmm}"
+        src_color = 3 if (is_exit or is_brk) else 1
+        hero_title = "建议离场" if is_exit else ("注意减仓" if is_brk else "盯紧止损")
+        hero_desc = f"现价 {price:.2f}（{chg_s}）"
+        sub_parts = ["持仓风控"]
+        if ev.get("label"):
+            sub_parts.append(str(ev["label"]))
+        rows: list[dict[str, Any]] = []
+        ref_p = ev.get("ref_price")
+        if ref_p is not None:
+            rows.append({"keyname": "跌破低点" if is_brk else "止损线", "value": f"{float(ref_p):.2f}"})
+        dist = ev.get("dist_pct")
+        if dist is not None:
+            rows.append({"keyname": "偏离幅度" if is_brk else "距止损", "value": f"{float(dist):+.2f}%"})
+        cost = ev.get("cost")
+        qty = ev.get("quantity")
+        if cost is not None and float(cost) > 0:
+            c_val = float(cost)
+            pct = (price / c_val - 1.0) * 100.0
+            s3 = f"{c_val:.3f}"
+            c_str = f"{c_val:.2f}" if s3.endswith("0") else s3
+            rows.append({"keyname": "持仓成本", "value": c_str})
+            if qty is not None and float(qty) > 0:
+                amt = (price - c_val) * float(qty)
+                rows.append({"keyname": "当前盈亏", "value": f"{amt:+,.0f} 元（{pct:+.2f}%）"})
+            else:
+                rows.append({"keyname": "当前盈亏", "value": f"{pct:+.2f}%"})
+        if ev.get("proj_vol_ratio") is not None:
+            rows.append({"keyname": "预估量比", "value": f"{float(ev['proj_vol_ratio']):.2f} 倍"})
+        ca, jl = _card_link(app_url, f"/?hold={code}")
+        card: dict[str, Any] = {
+            "card_type": "text_notice",
+            "source": {"desc": src_desc, "desc_color": src_color},
+            "main_title": {"title": f"{name} {code6}", "desc": " · ".join(sub_parts)},
+            "emphasis_content": {"title": hero_title, "desc": hero_desc},
+            "quote_area": {"type": 0, "title": "触发原因", "quote_text": str(ev.get("reason") or ev.get("label") or "请核对持仓风控")},
+            "horizontal_content_list": rows,
+            "card_action": ca,
+        }
+        if jl:
+            card["jump_list"] = jl
+        return card
+
+    # ---- buy ----
+    is_market = (ev.get("group") == "market")
+    grade = str(ev.get("grade") or "").strip()
+    is_watch_only = _is_watch_only_buy(ev)
+    if is_watch_only:
+        src_desc = f"暂观望 {seq[0]}/{seq[1]} · {hhmm}" if (seq and seq[1] > 1) else f"暂观望 · {hhmm}"
+        src_color = 0
+    elif seq and seq[1] > 1:
+        src_desc = f"{'确认' if is_confirm else '买点'} {seq[0]}/{seq[1]} · {hhmm}"
+        src_color = 2
+    else:
+        src_desc = f"{'买点确认' if is_confirm else '买点预警'} · {hhmm}"
+        src_color = 2
+    sub_parts = []
+    if ev.get("industry"):
+        ind = str(ev["industry"]) + ("·逆势" if ev.get("s2_industry") else "")
+        sub_parts.append(ind)
+    origin_lbl = "全市场" if is_market else "自选"
+    sub_parts.append(f"{origin_lbl} {grade}档" if grade else origin_lbl)
+
+    sz = ev.get("sizing") if isinstance(ev.get("sizing"), dict) else None
+    shares = int(sz.get("shares") or 0) if sz else 0
+    amount = int(round(float(sz.get("amount") or 0))) if (sz and shares > 0) else 0
+    if sz and shares > 0:
+        hero_title = f"买 {shares:,} 股"
+        hero_desc = f"现价 {price:.2f}（{chg_s}）"
+    elif sz:
+        hero_title = "暂观望"
+        hero_desc = f"现价 {price:.2f}（{chg_s}）"
+    else:
+        hero_title = f"{price:.2f}"
+        hero_desc = f"涨幅 {chg_s} · 放量突破"
+
+    tip_parts: list[str] = []
+    if sz and shares > 0:
+        half = int(sz.get("half_shares") or 0)
+        min_lot = int(sz.get("min_lot") or 100)
+        if not is_confirm and half >= min_lot and half < shares:
+            tip_parts.append(f"盘中先买 {half} 股试探，14:35 确认补齐")
+        elif is_confirm:
+            tip_parts.append("尾盘确认信号，可按建议仓位执行")
+    elif sz and sz.get("note"):
+        tip_parts.append(str(sz["note"]))
+    if is_s4:
+        tip_parts.append("当前大盘偏弱，已自动压低仓位，防假突破" if shares > 0 else "当前大盘偏弱，谨防假突破")
+    if not tip_parts:
+        tip_parts.append(str(ev.get("reason") or "盘中放量突破，仅供参考"))
+
+    rows = []
+    if sz and shares > 0 and amount > 0:
+        pct_cap = sz.get("pct_of_cap")
+        pct_s = f"（占 {float(pct_cap):g}%）" if pct_cap is not None else ""
+        rows.append({"keyname": "预计投入", "value": f"约 ¥{amount:,}{pct_s}"})
+    elif sz and shares > 0 and sz.get("pct_of_cap") is not None:
+        rows.append({"keyname": "占总资金", "value": f"{float(sz['pct_of_cap']):g}%"})
+
+    if sz and sz.get("stop"):
+        stop_v = float(sz["stop"])
+        if shares > 0 and sz.get("max_loss") is not None:
+            sp_pct = sz.get("stop_pct")
+            sp_s = f"-{float(sp_pct):g}%，" if sp_pct is not None else ""
+            rows.append({
+                "keyname": "参考止损",
+                "value": f"{stop_v:.2f}（{sp_s}约亏 ¥{int(round(float(sz['max_loss']))):,}）",
+            })
+        else:
+            rows.append({"keyname": "参考止损", "value": f"{stop_v:.2f}"})
+    elif ev.get("stop"):
+        rows.append({"keyname": "参考止损", "value": f"{float(ev['stop']):.2f}"})
+
+    ref_p = ev.get("ref_price")
+    if ref_p is not None:
+        dist = ev.get("dist_pct")
+        d_s = f"（偏离 {float(dist):+.1f}%）" if dist is not None else ""
+        rows.append({"keyname": "突破前高", "value": f"{float(ref_p):.2f}{d_s}"})
+
+    if ev.get("proj_vol_ratio") is not None:
+        rows.append({"keyname": "预估量比", "value": f"{float(ev['proj_vol_ratio']):.2f} 倍"})
+
+    if ev.get("quality") is not None:
+        rows.append({"keyname": "综合评分", "value": f"{ev['quality']} 分"})
+
+    kws = [str(k).strip() for k in (ev.get("anomaly_keywords") or []) if str(k).strip()]
+    if kws and len(rows) < 6:
+        rows.append({"keyname": "盘中异动", "value": " / ".join(kws[:2])})
+
+    ca, jl = _card_link(app_url, f"/?tab=focus&focus={code}")
+    card = {
+        "card_type": "text_notice",
+        "source": {"desc": src_desc, "desc_color": src_color},
+        "main_title": {"title": f"{name} {code6}", "desc": " · ".join(sub_parts)},
+        "emphasis_content": {"title": hero_title, "desc": hero_desc},
+        "quote_area": {
+            "type": 0,
+            "title": "操作提示 · 大盘偏弱" if is_s4 else "操作提示",
+            "quote_text": "\n".join(tip_parts),
+        },
+        "horizontal_content_list": rows,
+        "card_action": ca,
+    }
+    if jl:
+        card["jump_list"] = jl
+    return card
+
+
+def _build_wecom_overflow_card(extra: list[dict[str, Any]], hhmm: str, prefix: str,
+                               is_sell: bool, app_url: str) -> dict[str, Any]:
+    rows = []
+    for ev in extra[:6]:
+        code6 = _short_code(ev.get("code"))
+        price = float(ev.get("price") or 0.0)
+        chg = ev.get("chg")
+        chg_s = f"{chg:+.1f}%" if chg is not None else "—"
+        sz = ev.get("sizing") if isinstance(ev.get("sizing"), dict) else None
+        tail = f" 买{int(sz['shares'])}股" if (not is_sell and sz and int(sz.get("shares") or 0) > 0) else ""
+        rows.append({"keyname": str(ev.get("name") or code6)[:5], "value": f"{code6} {price:.2f} {chg_s}{tail}"})
+    ca, jl = _card_link(app_url, "/?tab=holdings" if is_sell else "/?tab=focus")
+    card: dict[str, Any] = {
+        "card_type": "text_notice",
+        "source": {"desc": f"更多提醒 · {hhmm}", "desc_color": 3 if is_sell else 2},
+        "main_title": {"title": f"还有 {len(extra)} 只{prefix.replace('提醒', '')}", "desc": "为避免刷屏，以下合并展示"},
+        "horizontal_content_list": rows,
+        "card_action": ca,
+    }
+    if jl:
+        card["jump_list"] = jl
+    return card
+
+
+def _build_wecom_watch_card(watch_only: list[dict[str, Any]], hhmm: str, *,
+                            is_s4: bool, has_actionable: bool, app_url: str) -> dict[str, Any]:
+    """将建议 0 股（暂观望/超上限）的买点合并为 1 张灰色汇总卡，避免刷屏。"""
+    rows = []
+    for ev in watch_only[:6]:
+        code6 = _short_code(ev.get("code"))
+        price = float(ev.get("price") or 0.0)
+        chg = ev.get("chg")
+        chg_s = f"{chg:+.1f}%" if chg is not None else "—"
+        sz = ev.get("sizing") if isinstance(ev.get("sizing"), dict) else {}
+        why = _short_skip_reason(sz.get("note"))
+        rows.append({"keyname": str(ev.get("name") or code6)[:5], "value": f"{price:.2f} {chg_s} · {why}"})
+    n = len(watch_only)
+    if n == 1:
+        ca, jl = _card_link(app_url, f"/?tab=focus&focus={watch_only[0].get('code') or ''}", "打开面板查看详情")
+    else:
+        ca, jl = _card_link(app_url, "/?tab=focus", "打开面板查看全部")
+    title = f"另有 {n} 只暂观望" if has_actionable else f"{n} 只触发买点 · 暂观望"
+    desc = f"仅展示前 6 只，共 {n} 只 · 建议 0 股" if n > 6 else "建议 0 股 · 点击底部进面板看详情"
+    card: dict[str, Any] = {
+        "card_type": "text_notice",
+        "source": {"desc": f"仅观察 · {hhmm}", "desc_color": 0},
+        "main_title": {"title": title, "desc": desc},
+        "horizontal_content_list": rows,
+        "card_action": ca,
+    }
+    if is_s4 and not has_actionable:
+        card["quote_area"] = {
+            "type": 0,
+            "title": "提示",
+            "quote_text": "当前大盘偏弱，以下标的因仓位或风控限制暂不建议开仓。",
+        }
+    if jl:
+        card["jump_list"] = jl
+    return card
+
+
+def _build_wecom_bucket_cards(bucket: list[dict[str, Any]], hhmm: str, prefix: str, *,
+                              is_sell: bool, is_s4: bool, app_url: str) -> list[dict[str, Any]]:
+    """分层组装企微卡片：可买/卖出按一票一卡（最多 5 张 + 溢出卡），0 股买点合并为 1 张灰卡。"""
+    if is_sell:
+        primary, watch_only = list(bucket), []
+    else:
+        primary = [e for e in bucket if not _is_watch_only_buy(e)]
+        watch_only = [e for e in bucket if _is_watch_only_buy(e)]
+    total = len(primary)
+    cards = [
+        _build_wecom_event_card(
+            e, hhmm, is_s4=(not is_sell and is_s4), app_url=app_url,
+            seq=(idx + 1, total) if total > 1 else None,
+        )
+        for idx, e in enumerate(primary[:_MAX_WECOM_CARDS_PER_BATCH])
+    ]
+    if total > _MAX_WECOM_CARDS_PER_BATCH:
+        cards.append(_build_wecom_overflow_card(
+            primary[_MAX_WECOM_CARDS_PER_BATCH:], hhmm, prefix, is_sell, app_url
+        ))
+    if watch_only:
+        cards.append(_build_wecom_watch_card(
+            watch_only, hhmm, is_s4=is_s4, has_actionable=bool(primary), app_url=app_url
+        ))
+    return cards
+
+
+_MAX_FEISHU_PRIMARY = 6
+
+
+def _fs_esc(text: Any) -> str:
+    return str(text or "").replace("*", r"\*").replace("[", r"\[").replace("]", r"\]")
+
+
+def _fs_md(content: str, *, align: str | None = None) -> dict[str, Any]:
+    el: dict[str, Any] = {"tag": "markdown", "content": content}
+    if align:
+        el["text_align"] = align
+    return el
+
+
+def _fs_col(elements: list[dict[str, Any]], weight: int = 1, *,
+            valign: str = "top", bg: str | None = None,
+            padding: str | None = None) -> dict[str, Any]:
+    col: dict[str, Any] = {
+        "tag": "column", "width": "weighted", "weight": weight,
+        "vertical_align": valign, "elements": elements,
+    }
+    if bg:
+        col["background_style"] = bg
+    if padding:
+        col["padding"] = padding
+    return col
+
+
+def _fs_chg_color(val: Any) -> str:
+    if val is None:
+        return "grey"
+    f = float(val)
+    return "red" if f > 0 else ("green" if f < 0 else "grey")
+
+
+def _fs_fmt_cost(val: float) -> str:
+    s3 = f"{val:.3f}"
+    return f"{val:.2f}" if s3.endswith("0") else s3
+
+
+def _fs_open_button(label: str, url: str) -> dict[str, Any]:
+    return {
+        "tag": "button",
+        "text": {"tag": "plain_text", "content": label},
+        "type": "default",
+        "size": "small",
+        "behaviors": [{"type": "open_url", "default_url": url}],
+    }
+
+
+def _fs_stock_block(ev: dict[str, Any], *, is_sell: bool, app_url: str) -> list[dict[str, Any]]:
+    code = str(ev.get("code") or "")
+    code6 = _short_code(code)
+    name = _fs_esc(ev.get("name") or code6)
+    price = float(ev.get("price") or 0.0)
+    chg = ev.get("chg")
+    chg_s = f"{float(chg):+.2f}%" if chg is not None else "—"
+    chg_c = _fs_chg_color(chg)
+    path = f"/?hold={code}" if is_sell else f"/?tab=focus&focus={code}"
+    full_url = (app_url.rstrip("/") + path) if (app_url and code) else ""
+    name_md = f"**[{name}]({full_url})**" if full_url else f"**{name}**"
+    blocks: list[dict[str, Any]] = []
+
+    if is_sell:
+        kind = str(ev.get("kind") or "")
+        is_exit = (kind == "stop_exit")
+        is_brk = (kind == "sell_breakdown")
+        hero = "建议离场" if is_exit else ("注意减仓" if is_brk else "盯紧止损")
+        hero_c = "green" if (is_exit or is_brk) else "orange"
+        sub = _fs_esc(ev.get("label") or "持仓风控")
+        blocks.append({
+            "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "8px",
+            "columns": [
+                _fs_col([_fs_md(f"{name_md} <font color='grey'>{code6}</font>\n<font color='grey'>{sub}</font>")], 3, valign="center"),
+                _fs_col([_fs_md(f"<font color='{hero_c}'>**{hero}**</font>\n现价 **{price:.2f}** <font color='{chg_c}'>{chg_s}</font>", align="right")], 2, valign="center"),
+            ],
+        })
+        cols: list[dict[str, Any]] = []
+        ref_p = ev.get("ref_price")
+        dist = ev.get("dist_pct")
+        if ref_p is not None:
+            d_txt = f"<font color='{_fs_chg_color(dist)}'>{float(dist):+.2f}%</font>" if dist is not None else "<font color='grey'>—</font>"
+            cols.append(_fs_col([_fs_md(f"<font color='grey'>{'跌破低点' if is_brk else '止损线'}</font>\n**{float(ref_p):.2f}**\n{d_txt}")], 1))
+        cost = ev.get("cost")
+        qty = ev.get("quantity")
+        if cost is not None and float(cost) > 0:
+            c_val = float(cost)
+            pct = (price / c_val - 1.0) * 100.0
+            qty_s = f"{int(round(float(qty))):,} 股" if (qty is not None and float(qty) > 0) else "—"
+            cols.append(_fs_col([_fs_md(f"<font color='grey'>持仓成本</font>\n**{_fs_fmt_cost(c_val)}**\n<font color='grey'>{qty_s}</font>")], 1))
+            pc = _fs_chg_color(pct)
+            if qty is not None and float(qty) > 0:
+                amt = (price - c_val) * float(qty)
+                cols.append(_fs_col([_fs_md(f"<font color='grey'>当前盈亏</font>\n<font color='{pc}'>**{amt:+,.0f} 元**</font>\n<font color='{pc}'>{pct:+.2f}%</font>")], 1))
+            else:
+                cols.append(_fs_col([_fs_md(f"<font color='grey'>当前盈亏</font>\n<font color='{pc}'>**{pct:+.2f}%**</font>\n<font color='grey'>—</font>")], 1))
+        elif ev.get("proj_vol_ratio") is not None:
+            cols.append(_fs_col([_fs_md(f"<font color='grey'>预估量比</font>\n**{float(ev['proj_vol_ratio']):.2f}×**\n<font color='grey'>放量</font>")], 1))
+        if cols:
+            for c in cols:
+                c["padding"] = "6px 8px"
+            blocks.append({
+                "tag": "column_set", "flex_mode": "none", "background_style": "grey",
+                "horizontal_spacing": "8px", "columns": cols,
+            })
+        reason = str(ev.get("reason") or "").strip()
+        if reason:
+            blocks.append(_fs_md(f"<font color='grey'>{_fs_esc(reason)}</font>"))
+        return blocks
+
+    # ---- buy ----
+    is_confirm = (str(ev.get("phase") or "alert") == "confirm")
+    is_market = (ev.get("group") == "market")
+    grade = str(ev.get("grade") or "").strip()
+    sub_parts = []
+    if ev.get("industry"):
+        sub_parts.append(_fs_esc(ev["industry"]))
+    origin_lbl = "全市场" if is_market else "自选"
+    sub_parts.append(f"{origin_lbl} {grade}档" if grade else origin_lbl)
+    contra_tag = " <text_tag color='red'>逆势</text_tag>" if ev.get("s2_industry") else ""
+    left_md = f"{name_md} <font color='grey'>{code6}</font>{contra_tag}\n<font color='grey'>{' · '.join(sub_parts)}</font>"
+
+    sz = ev.get("sizing") if isinstance(ev.get("sizing"), dict) else None
+    shares = int(sz.get("shares") or 0) if sz else 0
+    if sz and shares > 0:
+        amount = int(round(float(sz.get("amount") or 0)))
+        pct_cap = sz.get("pct_of_cap")
+        sub_r = f"约 ¥{amount:,}" + (f" · 占 {float(pct_cap):g}%" if pct_cap is not None else "")
+        right_md = f"<font color='red'>**买 {shares:,} 股**</font>\n<font color='grey'>{sub_r}</font>"
+    elif sz:
+        right_md = "<font color='grey'>**暂观望**</font>\n<font color='grey'>建议 0 股</font>"
+    else:
+        right_md = f"<font color='{chg_c}'>**{price:.2f}**</font>\n<font color='{chg_c}'>{chg_s}</font>"
+
+    blocks.append({
+        "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "8px",
+        "columns": [
+            _fs_col([_fs_md(left_md)], 3, valign="center"),
+            _fs_col([_fs_md(right_md, align="right")], 2, valign="center"),
+        ],
+    })
+
+    cols = [_fs_col([_fs_md(f"<font color='grey'>现价</font>\n**{price:.2f}**\n<font color='{chg_c}'>{chg_s}</font>")], 1)]
+    stop_v = float(sz["stop"]) if (sz and sz.get("stop")) else (float(ev["stop"]) if ev.get("stop") else 0.0)
+    if stop_v > 0:
+        sp_pct = sz.get("stop_pct") if sz else None
+        lbl_stop = f"止损 -{float(sp_pct):g}%" if sp_pct is not None else "参考止损"
+        if sz and shares > 0 and sz.get("max_loss") is not None:
+            loss_i = int(round(float(sz["max_loss"])))
+            sub_stop = f"约亏 ¥{loss_i:,}"
+        else:
+            sub_stop = "—"
+        cols.append(_fs_col([_fs_md(f"<font color='grey'>{lbl_stop}</font>\n**{stop_v:.2f}**\n<font color='grey'>{sub_stop}</font>")], 1))
+    vr = ev.get("proj_vol_ratio")
+    qual = ev.get("quality")
+    if vr is not None or qual is not None:
+        v_s = f"**{float(vr):.2f}×**" if vr is not None else "—"
+        q_s = f"评分 {qual}分" if qual is not None else "—"
+        cols.append(_fs_col([_fs_md(f"<font color='grey'>预估量比</font>\n{v_s}\n<font color='grey'>{q_s}</font>")], 1))
+    for c in cols:
+        c["padding"] = "6px 8px"
+    blocks.append({
+        "tag": "column_set", "flex_mode": "none", "background_style": "grey",
+        "horizontal_spacing": "8px", "columns": cols,
+    })
+
+    meta_parts: list[str] = []
+    ref_p = ev.get("ref_price")
+    if ref_p is not None:
+        dist = ev.get("dist_pct")
+        d_s = f"（{float(dist):+.1f}%）" if dist is not None else ""
+        meta_parts.append(f"<font color='grey'>突破前高 {float(ref_p):.2f}{d_s}</font>")
+    kws = [str(k).strip() for k in (ev.get("anomaly_keywords") or []) if str(k).strip()]
+    if kws:
+        meta_parts.append(" ".join(f"<text_tag color='neutral'>{_fs_esc(k)}</text_tag>" for k in kws[:2]))
+    if meta_parts:
+        blocks.append(_fs_md("  ".join(meta_parts)))
+
+    if sz and shares > 0:
+        half = int(sz.get("half_shares") or 0)
+        min_lot = int(sz.get("min_lot") or 100)
+        if not is_confirm and half >= min_lot and half < shares:
+            blocks.append(_fs_md(f"<font color='orange'>**分批提示：**</font>盘中先买 **{half:,} 股** 试探，14:35 确认补齐"))
+        elif is_confirm:
+            blocks.append(_fs_md("<font color='red'>**尾盘确认：**</font>信号已确认，可按建议仓位执行"))
+    return blocks
+
+
+def _build_feishu_batch_card(bucket: list[dict[str, Any]], hhmm: str, prefix: str, *,
+                             is_sell: bool, is_s4: bool, app_url: str) -> dict[str, Any]:
+    """把同一批所有股票整合进 1 张飞书 Card JSON 2.0（可买展开分栏 + 0 股底部折叠）。"""
+    elements: list[dict[str, Any]] = []
+    if is_sell:
+        primary, watch_only = list(bucket), []
+        all_warn = all(e.get("kind") == "stop_warn" for e in bucket)
+        hdr_title = "接近止损提醒" if all_warn else "持仓卖出 / 止损提醒"
+        hdr_sub = f"持仓风控 · {hhmm}"
+        hdr_tpl = "orange" if all_warn else "green"
+        hdr_tags = [{"tag": "text_tag", "text": {"tag": "plain_text", "content": f"{len(bucket)} 只"}, "color": hdr_tpl}]
+        footer_path = "/?tab=holdings"
+    else:
+        primary = [e for e in bucket if not _is_watch_only_buy(e)]
+        watch_only = [e for e in bucket if _is_watch_only_buy(e)]
+        is_confirm = any(e.get("phase") == "confirm" for e in bucket)
+        is_market = (bucket[0].get("group") == "market") if bucket else True
+        hdr_title = f"{'全市场' if is_market else '自选'}{'买点确认' if is_confirm else '买点提醒'}"
+        sub_p = [hhmm]
+        if primary:
+            sub_p.append(f"{len(primary)} 只可买")
+        if watch_only:
+            sub_p.append(f"{len(watch_only)} 只暂观望")
+        hdr_sub = " · ".join(sub_p)
+        hdr_tpl = "red" if primary else "grey"
+        hdr_tags = [{
+            "tag": "text_tag",
+            "text": {"tag": "plain_text", "content": ("尾盘确认" if is_confirm else "盘中预警") if primary else "暂观望"},
+            "color": "red" if primary else "neutral",
+        }]
+        if is_s4:
+            hdr_tags.append({"tag": "text_tag", "text": {"tag": "plain_text", "content": "大盘 S4"}, "color": "orange"})
+            elements.append({
+                "tag": "column_set", "flex_mode": "none", "background_style": "grey",
+                "columns": [_fs_col([_fs_md("<text_tag color='orange'>弱市</text_tag> 大盘偏弱，已压低仓位，谨防假突破。")], 1, padding="6px 10px")],
+            })
+        footer_path = "/?tab=focus"
+
+    for idx, ev in enumerate(primary[:_MAX_FEISHU_PRIMARY]):
+        if idx > 0:
+            elements.append({"tag": "hr"})
+        elements.extend(_fs_stock_block(ev, is_sell=is_sell, app_url=app_url))
+
+    if len(primary) > _MAX_FEISHU_PRIMARY:
+        extra = primary[_MAX_FEISHU_PRIMARY:]
+        ex_rows = []
+        for ev in extra[:8]:
+            code = str(ev.get("code") or "")
+            code6 = _short_code(code)
+            nm = _fs_esc(ev.get("name") or code6)
+            pr = float(ev.get("price") or 0.0)
+            cg = ev.get("chg")
+            cgs = f"{float(cg):+.1f}%" if cg is not None else "—"
+            u = (app_url.rstrip("/") + (f"/?hold={code}" if is_sell else f"/?tab=focus&focus={code}")) if (app_url and code) else ""
+            nm_md = f"**[{nm}]({u})**" if u else f"**{nm}**"
+            sz = ev.get("sizing") if isinstance(ev.get("sizing"), dict) else None
+            r_tag = f"<text_tag color='red'>买 {int(sz['shares']):,} 股</text_tag>" if (not is_sell and sz and int(sz.get("shares") or 0) > 0) else ""
+            ex_rows.append({
+                "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "6px",
+                "columns": [
+                    _fs_col([_fs_md(f"{nm_md} <font color='grey'>{code6} · {pr:.2f}</font> <font color='{_fs_chg_color(cg)}'>{cgs}</font>")], 3, valign="center"),
+                    _fs_col([_fs_md(r_tag, align="right")], 2, valign="center"),
+                ],
+            })
+        if len(extra) > 8:
+            ex_rows.append(_fs_md(f"<font color='grey'>其余 {len(extra) - 8} 只请打开面板查看</font>"))
+        elements.append({
+            "tag": "collapsible_panel", "expanded": False,
+            "border": {"color": "grey", "corner_radius": "6px"},
+            "vertical_spacing": "6px", "padding": "8px 10px 8px 10px",
+            "header": {
+                "title": _fs_md(f"**还有 {len(extra)} 只{'待处理' if is_sell else '可买'}** <font color='grey'>（点击展开）</font>"),
+                "vertical_align": "center", "padding": "6px 8px 6px 8px",
+                "icon": {"tag": "standard_icon", "token": "down-small-ccm_outlined", "color": "grey", "size": "16px 16px"},
+                "icon_position": "right", "icon_expanded_angle": 180,
+            },
+            "elements": ex_rows,
+        })
+
+    if watch_only:
+        w_rows = []
+        w_cap = 15 if not primary else 8
+        for ev in watch_only[:w_cap]:
+            code = str(ev.get("code") or "")
+            code6 = _short_code(code)
+            nm = _fs_esc(ev.get("name") or code6)
+            pr = float(ev.get("price") or 0.0)
+            cg = ev.get("chg")
+            cgs = f"{float(cg):+.1f}%" if cg is not None else "—"
+            u = (app_url.rstrip("/") + f"/?tab=focus&focus={code}") if (app_url and code) else ""
+            nm_md = f"**[{nm}]({u})**" if u else f"**{nm}**"
+            sz = ev.get("sizing") if isinstance(ev.get("sizing"), dict) else {}
+            why = _short_skip_reason(sz.get("note"))
+            w_rows.append({
+                "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "6px",
+                "columns": [
+                    _fs_col([_fs_md(f"{nm_md} <font color='grey'>{code6} · {pr:.2f}</font> <font color='{_fs_chg_color(cg)}'>{cgs}</font>")], 3, valign="center"),
+                    _fs_col([_fs_md(f"<text_tag color='neutral'>{why}</text_tag>", align="right")], 2, valign="center"),
+                ],
+            })
+        if len(watch_only) > w_cap:
+            w_rows.append(_fs_md(f"<font color='grey'>其余 {len(watch_only) - w_cap} 只请打开面板查看</font>"))
+        expanded = not bool(primary)
+        lead = "另有 " if primary else ""
+        hint = "建议 0 股 · 点击展开" if not expanded else "建议 0 股"
+        elements.append({
+            "tag": "collapsible_panel", "expanded": expanded,
+            "background_color": "grey",
+            "border": {"color": "grey", "corner_radius": "6px"},
+            "vertical_spacing": "6px", "padding": "8px 10px 8px 10px",
+            "header": {
+                "title": _fs_md(f"**{lead}{len(watch_only)} 只暂观望** <font color='grey'>（{hint}）</font>"),
+                "vertical_align": "center", "padding": "6px 8px 6px 8px",
+                "icon": {"tag": "standard_icon", "token": "down-small-ccm_outlined", "color": "grey", "size": "16px 16px"},
+                "icon_position": "right", "icon_expanded_angle": 180,
+            },
+            "elements": w_rows,
+        })
+
+    elements.append({"tag": "hr"})
+    note_md = _fs_md("<font color='grey'>仅供参考，不构成投资建议。</font>")
+    if app_url:
+        elements.append({
+            "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "8px",
+            "columns": [
+                _fs_col([note_md], 4, valign="center"),
+                _fs_col([_fs_open_button("打开面板", app_url.rstrip("/") + footer_path)], 2, valign="center"),
+            ],
+        })
+    else:
+        elements.append(note_md)
+
+    return {
+        "schema": "2.0",
+        "config": {"wide_screen_mode": True, "width_mode": "fill"},
+        "header": {
+            "title": {"tag": "plain_text", "content": hdr_title},
+            "subtitle": {"tag": "plain_text", "content": hdr_sub},
+            "text_tag_list": hdr_tags,
+            "template": hdr_tpl,
+        },
+        "body": {"padding": "12px", "vertical_spacing": "10px", "elements": elements},
+    }
+
+
+def _build_feishu_summary_card(today: str, hhmm: str, *, hold_cnt: int, used_cost: float,
+                               cap: float, eff_cap: float, sell_cnt: int,
+                               regime_label: str, concl: str, app_url: str) -> dict[str, Any]:
+    elements: list[dict[str, Any]] = [
+        {
+            "tag": "column_set", "flex_mode": "none", "background_style": "grey",
+            "horizontal_spacing": "8px",
+            "columns": [
+                _fs_col([_fs_md(f"<font color='grey'>当前持仓</font>\n**{hold_cnt} 只**\n<font color='grey'>¥{used_cost:,.0f}</font>")], 1, padding="8px 10px"),
+                _fs_col([_fs_md(f"<font color='grey'>仓位上限</font>\n**{eff_cap:g}%**\n<font color='grey'>¥{cap * eff_cap / 100:,.0f}</font>")], 1, padding="8px 10px"),
+                _fs_col([_fs_md(f"<font color='grey'>今日提醒</font>\n**卖 {sell_cnt} · 买 0**\n<font color='grey'>无买点</font>")], 1, padding="8px 10px"),
+            ],
+        },
+        _fs_md(f"<font color='grey'>大盘环境：</font>{_fs_esc(regime_label)}　<font color='grey'>总资金：</font>¥{cap:,.0f}"),
+        _fs_md(f"<font color='grey'>今日结论：</font>{_fs_esc(concl)}"),
+        {"tag": "hr"},
+    ]
+    note_md = _fs_md("<font color='grey'>以上仅供参考，不构成投资建议。</font>")
+    if app_url:
+        elements.append({
+            "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "8px",
+            "columns": [
+                _fs_col([note_md], 4, valign="center"),
+                _fs_col([_fs_open_button("打开面板", app_url.rstrip("/") + "/")], 2, valign="center"),
+            ],
+        })
+    else:
+        elements.append(note_md)
+    return {
+        "schema": "2.0",
+        "config": {"wide_screen_mode": True, "width_mode": "fill"},
+        "header": {
+            "title": {"tag": "plain_text", "content": "今日无新增买点"},
+            "subtitle": {"tag": "plain_text", "content": f"{today} · {hhmm}"},
+            "text_tag_list": [{"tag": "text_tag", "text": {"tag": "plain_text", "content": "尾盘小结"}, "color": "neutral"}],
+            "template": "grey",
+        },
+        "body": {"padding": "12px", "vertical_spacing": "10px", "elements": elements},
+    }
+
+
 def _dispatch_batch(events: list[dict[str, Any]], now: datetime, *,
                     regime: dict[str, Any] | None = None) -> dict[str, dict[str, dict[str, Any]]]:
     """将同一轮新事件按「卖出/止损」「自选买点」「全市场精选买点」合并推送。"""
@@ -739,7 +1417,14 @@ def _dispatch_batch(events: list[dict[str, Any]], now: datetime, *,
             head = f"> ⚠️ 当前大盘 **S4 下跌期**（{r_sum}），已按配置自动压低仓位上限，谨防假突破。\n\n"
         body = head + "\n\n".join(_format_event_line(e) for e in bucket)
         body += "\n\n> 以上基于盘中快照与量能折算，仅供参考，不构成投资建议。"
-        res = notify.send(title, body, level=lv)
+        app_url = notify.public_app_url()
+        cards = _build_wecom_bucket_cards(
+            bucket, hhmm, prefix, is_sell=(bucket is sells), is_s4=is_s4, app_url=app_url
+        )
+        fs_card = _build_feishu_batch_card(
+            bucket, hhmm, prefix, is_sell=(bucket is sells), is_s4=is_s4, app_url=app_url
+        )
+        res = notify.send(title, body, level=lv, wecom_cards=cards, feishu_card=fs_card)
         for e in bucket:
             out[e["id"]] = res
     return out
@@ -890,6 +1575,7 @@ def scan_once(*, push: bool = True, force_session: bool = False,
                     "label": f"跌破{rname}止损线",
                     "phase": phase, "price": round(price, 2), "ref_price": round(sp, 2),
                     "chg": chg, "dist_pct": dist,
+                    "cost": h.get("cost"), "quantity": h.get("quantity"),
                     "reason": f"触发 {rname}（{sp:.2f}），按纪律提示离场",
                 })
             elif dist < warn_near and phase in ("alert", "confirm") and not exit_fired:
@@ -903,6 +1589,7 @@ def scan_once(*, push: bool = True, force_session: bool = False,
                     "label": f"接近{rname}（<{warn_near:g}%）",
                     "phase": phase, "price": round(price, 2), "ref_price": round(sp, 2),
                     "chg": chg, "dist_pct": dist,
+                    "cost": h.get("cost"), "quantity": h.get("quantity"),
                     "reason": f"距 {rname}（{sp:.2f}）仅 {dist:.2f}%，注意风控",
                 })
 
@@ -930,6 +1617,7 @@ def scan_once(*, push: bool = True, force_session: bool = False,
                         "label": "放量破位（尾盘确认）" if pb == "confirm" else "放量破位预警",
                         "phase": phase, "price": round(price, 2), "ref_price": round(low60, 2),
                         "chg": chg, "dist_pct": dist_l,
+                        "cost": h.get("cost"), "quantity": h.get("quantity"),
                         "proj_vol_ratio": proj_vr,
                         "reason": f"跌破前 60 日最低收盘 {low60:.2f}，预估量比 {proj_vr:.2f}× ≥ {VOL_K}×",
                     })
@@ -1341,7 +2029,31 @@ class IntradayAlertMonitor:
             f"- **结论**：{concl}\n\n"
             f"> 以上仅供参考，不构成投资建议。"
         )
-        res = notify.send(title, body, level="info")
+        app_url = notify.public_app_url()
+        ca, jl = _card_link(app_url, "/")
+        sum_card: dict[str, Any] = {
+            "card_type": "text_notice",
+            "source": {"desc": f"尾盘小结 · {hhmm}", "desc_color": 0},
+            "main_title": {"title": "今日无新增买点", "desc": f"{today} · 仅供参考"},
+            "emphasis_content": {"title": f"持仓 {len(holdings)} 只", "desc": f"成本约 ¥{used_cost:,.0f}"},
+            "quote_area": {"type": 0, "title": "今日结论", "quote_text": concl},
+            "horizontal_content_list": [
+                {"keyname": "大盘环境", "value": str(regime.get("label") or "未知")},
+                {"keyname": "总资金", "value": f"¥{cap:,.0f}"},
+                {"keyname": "仓位上限", "value": f"{eff_cap:g}%（约 ¥{cap * eff_cap / 100:,.0f}）"},
+                {"keyname": "今日提醒", "value": f"卖出/止损 {sell_cnt} 条 · 买点 0 条"},
+            ],
+            "card_action": ca,
+        }
+        if jl:
+            sum_card["jump_list"] = jl
+        fs_sum = _build_feishu_summary_card(
+            today, hhmm, hold_cnt=len(holdings), used_cost=used_cost,
+            cap=cap, eff_cap=eff_cap, sell_cnt=sell_cnt,
+            regime_label=str(regime.get("label") or "未知"),
+            concl=concl, app_url=app_url,
+        )
+        res = notify.send(title, body, level="info", wecom_cards=[sum_card], feishu_card=fs_sum)
         if any(r.get("ok") for r in res.values()):
             _RETRY_UNTIL.pop(skey, None)
             sent_set.add(skey)

@@ -24,8 +24,9 @@ ops_config.write_snapshot()
 import json
 import os
 import re
+import threading
 import time as _time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException, Request, Response
@@ -260,6 +261,7 @@ def _watchlist_view() -> list[dict]:
             out.append(dict(code=code, name=name, price=None, chg=None, sub=None,
                             stage=None, rs60=None, dist52=None, pivot=None,
                             stop=None, has_chart=False, alert=None, pending=True))
+    _overlay_live_quotes(out, is_holding=False)
     return out
 
 
@@ -321,10 +323,22 @@ def holdings_pnl():
     与前端 calcPnlSummary() 同口径；这里用实时视图现算，便于接口层核对。
     """
     import pnl
-    as_of = (_load("market.json") or {}).get("date")
+    rows = _holdings_view()
+    live_dates = [str(r.get("as_of") or "")[:10] for r in rows if r.get("as_of")]
+    as_of = max(live_dates) if live_dates else (_load("market.json") or {}).get("date")
+    summary = pnl.summarize(rows, as_of=as_of)
+    hist = [dict(h) for h in (pnl.history(10) or []) if isinstance(h, dict)]
+    if as_of and summary.get("covered"):
+        for h in hist:
+            if str(h.get("date") or "")[:10] == str(as_of)[:10]:
+                h["day_pnl"] = summary.get("day_pnl")
+                h["total_pnl"] = summary.get("total_pnl")
+                h["market_value"] = summary.get("market_value")
+                h["cost_value"] = summary.get("cost_value")
+                break
     return {"code": 0,
-            "data": {"summary": pnl.summarize(_holdings_view(), as_of=as_of),
-                     "history": pnl.history(10)},
+            "data": {"summary": summary,
+                     "history": hist},
             "meta": _meta()}
 
 
@@ -1050,6 +1064,136 @@ def _holding_row(item: dict, track_idx: dict | None = None) -> dict:
     return row
 
 
+_LIVE_QUOTE_LOCK = threading.Lock()
+_LIVE_QUOTE_CACHE: dict[str, tuple[float, dict]] = {}
+_LIVE_QUOTE_FAIL_UNTIL = 0.0
+_CN_TZ = timezone(timedelta(hours=8))
+
+
+def _live_quote_ttl() -> float:
+    now_cn = datetime.now(_CN_TZ)
+    mins = now_cn.hour * 60 + now_cn.minute
+    if now_cn.weekday() < 5 and (9 * 60 + 15) <= mins <= (15 * 60 + 15):
+        return 10.0
+    return 180.0
+
+
+def _fetch_live_quotes(codes: list[str]) -> dict[str, dict]:
+    """批量拉取腾讯实时快照（带短 TTL 缓存与失败退避，同花顺兜底）；失败静默降级。"""
+    global _LIVE_QUOTE_FAIL_UNTIL
+    if (os.environ.get("ASTOCK_LIVE_OVERLAY") or "1").strip().lower() in ("0", "false", "no", "off"):
+        return {}
+    syms = list(dict.fromkeys(str(c).lower() for c in codes if c))
+    if not syms:
+        return {}
+    now = _time.monotonic()
+    ttl = _live_quote_ttl()
+    result: dict[str, dict] = {}
+    missing: list[str] = []
+    with _LIVE_QUOTE_LOCK:
+        for s in syms:
+            entry = _LIVE_QUOTE_CACHE.get(s)
+            if entry and (now - entry[0]) < ttl:
+                result[s] = entry[1]
+            else:
+                missing.append(s)
+        if not missing or now < _LIVE_QUOTE_FAIL_UNTIL:
+            return result
+        fetched: dict[str, dict] = {}
+        try:
+            from datasource.tencent import TencentSource
+            fetched = TencentSource().snapshots(missing) or {}
+        except Exception as e:
+            print(f"[live-overlay] 腾讯实时快照失败：{type(e).__name__}: {e}")
+        still_missing = [s for s in missing if not (fetched.get(s) and fetched[s].get("price")) and not s.startswith("pt")]
+        if still_missing:
+            try:
+                from datasource import hithink
+                if hithink.available():
+                    fb = hithink.snapshots(still_missing) or {}
+                    for k, v in fb.items():
+                        if v and v.get("price"):
+                            fetched[k] = v
+            except Exception:
+                pass
+        stamp = _time.monotonic()
+        if fetched:
+            for k, v in fetched.items():
+                if isinstance(v, dict) and v.get("price"):
+                    _LIVE_QUOTE_CACHE[k.lower()] = (stamp, v)
+                    result[k.lower()] = v
+        else:
+            _LIVE_QUOTE_FAIL_UNTIL = stamp + 10.0
+    return result
+
+
+def _overlay_live_quotes(rows: list[dict], *, is_holding: bool) -> None:
+    """用最新实时盘口覆盖日线缓存价，保证盘中持仓/自选与盈亏实时更新。"""
+    if not rows:
+        return
+    codes = [r.get("code") for r in rows if isinstance(r, dict) and r.get("code")]
+    quotes = _fetch_live_quotes(codes)
+    if not quotes:
+        return
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        code = str(r.get("code") or "").lower()
+        q = quotes.get(code)
+        if not q:
+            continue
+        try:
+            price = float(q.get("price"))
+        except (TypeError, ValueError):
+            continue
+        if not (price > 0 and price == price):
+            continue
+        qdate = str(q.get("quote_date") or "")[:10]
+        cur_date = str(r.get("as_of") or "")[:10]
+        if qdate and cur_date and qdate < cur_date:
+            continue
+        r["price"] = price
+        try:
+            prev = float(q.get("prev")) if q.get("prev") is not None else 0.0
+        except (TypeError, ValueError):
+            prev = 0.0
+        if prev > 0 and prev == prev:
+            r["prev_close"] = prev
+            r["chg"] = round((price / prev - 1.0) * 100.0, 2)
+        elif q.get("chg") is not None:
+            r["chg"] = q.get("chg")
+        if qdate:
+            r["as_of"] = qdate
+        r["is_live"] = True
+        if is_holding:
+            cost = r.get("cost")
+            qty = r.get("quantity")
+            if cost is not None:
+                try:
+                    c_val = float(cost)
+                    if c_val > 0:
+                        r["pnl"] = round((price / c_val - 1.0) * 100.0, 2)
+                except (TypeError, ValueError):
+                    pass
+            if qty is not None:
+                try:
+                    q_val = float(qty)
+                    if q_val >= 0:
+                        r["market_value"] = round(price * q_val, 2)
+                except (TypeError, ValueError):
+                    pass
+            sd = r.get("stop_dyn")
+            if isinstance(sd, dict) and sd.get("stop"):
+                try:
+                    sp = float(sd["stop"])
+                    sd_copy = dict(sd)
+                    sd_copy["close"] = price
+                    sd_copy["distance_pct"] = round((price - sp) / price * 100.0, 2)
+                    r["stop_dyn"] = sd_copy
+                except (TypeError, ValueError):
+                    pass
+
+
 def _holdings_view() -> list[dict]:
     """整个持仓列表的视图，保持用户在清单里的顺序"""
     try:
@@ -1077,6 +1221,7 @@ def _holdings_view() -> list[dict]:
                 r["stop_history"] = (sd.get("history") or {}).get(r["code"]) or []
     except Exception as e:
         print(f"[holdings] 止损合并失败：{type(e).__name__}: {e}")
+    _overlay_live_quotes(rows, is_holding=True)
     return rows
 
 

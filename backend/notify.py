@@ -426,8 +426,28 @@ def _post_json(url: str, body: dict[str, Any], timeout: int = 10) -> tuple[int, 
     return code, parsed if isinstance(parsed, dict) else {}
 
 
-def _send_feishu(url: str, secret: str, title: str, markdown: str, level: str, timeout: int) -> dict[str, Any]:
-    body: dict[str, Any] = {
+def _sign_feishu(body: dict[str, Any], secret: str) -> dict[str, Any]:
+    if not secret:
+        return body
+    ts = str(int(time.time()))
+    s2s = f"{ts}\n{secret}"
+    sign = base64.b64encode(hmac.new(s2s.encode("utf-8"), digestmod=hashlib.sha256).digest()).decode("utf-8")
+    body["timestamp"] = ts
+    body["sign"] = sign
+    return body
+
+
+def _send_feishu(url: str, secret: str, title: str, markdown: str, level: str, timeout: int,
+                 card: dict[str, Any] | None = None) -> dict[str, Any]:
+    mode = (os.environ.get("FEISHU_MSG_TYPE") or "card").strip().lower()
+    if card and mode != "legacy":
+        body_v2 = _sign_feishu({"msg_type": "interactive", "card": card}, secret)
+        _, res_v2 = _post_json(url, body_v2, timeout=timeout)
+        if res_v2.get("code") == 0 or res_v2.get("StatusCode") == 0:
+            return {"ok": True, "reason": "", "mode": "card_v2"}
+        err_v2 = str(res_v2.get("msg") or res_v2.get("StatusMessage") or res_v2)[:200]
+        print(f"[notify] 飞书 Card 2.0 发送失败，自动回退旧版卡片：{err_v2}")
+    body = _sign_feishu({
         "msg_type": "interactive",
         "card": {
             "config": {"wide_screen_mode": True},
@@ -439,16 +459,10 @@ def _send_feishu(url: str, secret: str, title: str, markdown: str, level: str, t
                 {"tag": "div", "text": {"tag": "lark_md", "content": _utf8_truncate(markdown, 8000)}},
             ],
         },
-    }
-    if secret:
-        ts = str(int(time.time()))
-        s2s = f"{ts}\n{secret}"
-        sign = base64.b64encode(hmac.new(s2s.encode("utf-8"), digestmod=hashlib.sha256).digest()).decode("utf-8")
-        body["timestamp"] = ts
-        body["sign"] = sign
+    }, secret)
     _, res = _post_json(url, body, timeout=timeout)
     ok = res.get("code") == 0 or res.get("StatusCode") == 0
-    return {"ok": ok, "reason": "" if ok else str(res.get("msg") or res.get("StatusMessage") or res)[:160]}
+    return {"ok": ok, "reason": "" if ok else str(res.get("msg") or res.get("StatusMessage") or res)[:160], "mode": "legacy"}
 
 
 def _send_dingtalk(url: str, secret: str, title: str, markdown: str, timeout: int) -> dict[str, Any]:
@@ -647,16 +661,128 @@ def _format_wecom_markdown(title: str, markdown: str, level: str = "info") -> st
     return "\n".join(out)
 
 
-def _send_wecom(url: str, title: str, markdown: str, level: str, timeout: int) -> dict[str, Any]:
+def public_app_url() -> str:
+    """返回对外可点击访问的面板根地址（用于企微模板卡片跳转），未配时返回空串。"""
+    raw = (os.environ.get("APP_PUBLIC_URL") or os.environ.get("NOTIFY_APP_URL") or "").strip().rstrip("/")
+    if not raw:
+        return ""
+    try:
+        u = urllib.parse.urlparse(raw)
+        if u.scheme in ("http", "https") and u.netloc:
+            return raw
+    except Exception:
+        pass
+    return ""
+
+
+def _clip(text: Any, limit: int) -> str:
+    s = str(text or "").strip()
+    if len(s) <= limit:
+        return s
+    return s[: max(1, limit - 1)].rstrip() + "…"
+
+
+def _sanitize_wecom_card(card: dict[str, Any]) -> dict[str, Any]:
+    """按企业微信 text_notice 模板卡片字段上限做安全裁剪，确保必填 card_action 存在。"""
+    out = dict(card)
+    out["card_type"] = "text_notice"
+    src = out.get("source")
+    if isinstance(src, dict):
+        s_copy = dict(src)
+        if s_copy.get("desc") is not None:
+            s_copy["desc"] = _clip(s_copy["desc"], 20)
+        out["source"] = s_copy
+    mt = out.get("main_title")
+    if isinstance(mt, dict):
+        m_copy = dict(mt)
+        if m_copy.get("title") is not None:
+            m_copy["title"] = _clip(m_copy["title"], 36)
+        if m_copy.get("desc") is not None:
+            m_copy["desc"] = _clip(m_copy["desc"], 44)
+        out["main_title"] = m_copy
+    ec = out.get("emphasis_content")
+    if isinstance(ec, dict):
+        e_copy = dict(ec)
+        if e_copy.get("title") is not None:
+            e_copy["title"] = _clip(e_copy["title"], 14)
+        if e_copy.get("desc") is not None:
+            e_copy["desc"] = _clip(e_copy["desc"], 22)
+        out["emphasis_content"] = e_copy
+    qa = out.get("quote_area")
+    if isinstance(qa, dict):
+        q_copy = dict(qa)
+        q_copy.setdefault("type", 0)
+        if q_copy.get("title") is not None:
+            q_copy["title"] = _clip(q_copy["title"], 24)
+        if q_copy.get("quote_text") is not None:
+            q_copy["quote_text"] = _clip(q_copy["quote_text"], 160)
+        out["quote_area"] = q_copy
+    if out.get("sub_title_text") is not None:
+        out["sub_title_text"] = _clip(out["sub_title_text"], 160)
+    hcl = out.get("horizontal_content_list")
+    if isinstance(hcl, list):
+        clean_hcl = []
+        for row in hcl[:6]:
+            if not isinstance(row, dict) or not row.get("keyname"):
+                continue
+            r_copy = dict(row)
+            r_copy["keyname"] = _clip(r_copy["keyname"], 5)
+            r_copy["value"] = _clip(r_copy.get("value", ""), 30)
+            clean_hcl.append(r_copy)
+        out["horizontal_content_list"] = clean_hcl
+    jl = out.get("jump_list")
+    if isinstance(jl, list):
+        clean_jl = []
+        for j in jl[:3]:
+            if isinstance(j, dict) and j.get("type") == 1 and j.get("url") and j.get("title"):
+                clean_jl.append({"type": 1, "url": str(j["url"]), "title": _clip(j["title"], 18)})
+        if clean_jl:
+            out["jump_list"] = clean_jl
+        else:
+            out.pop("jump_list", None)
+    ca = out.get("card_action")
+    if not (isinstance(ca, dict) and ca.get("type") in (1, 2) and (ca.get("type") != 1 or ca.get("url"))):
+        fallback_url = public_app_url() or "https://work.weixin.qq.com"
+        out["card_action"] = {"type": 1, "url": fallback_url}
+    return out
+
+
+def _send_wecom_cards(url: str, cards: list[dict[str, Any]], timeout: int) -> dict[str, Any]:
+    sent = 0
+    for idx, raw_card in enumerate(cards):
+        if idx > 0:
+            time.sleep(0.15)
+        body = {"msgtype": "template_card", "template_card": _sanitize_wecom_card(raw_card)}
+        _, res = _post_json(url, body, timeout=timeout)
+        if res.get("errcode") != 0:
+            code = res.get("errcode")
+            msg = str(res.get("errmsg") or res)[:160]
+            return {"ok": False, "sent": sent, "reason": f"template_card errcode={code}: {msg}"}
+        sent += 1
+    return {"ok": True, "sent": sent, "reason": ""}
+
+
+def _send_wecom(url: str, title: str, markdown: str, level: str, timeout: int,
+                cards: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    mode = (os.environ.get("WECOM_MSG_TYPE") or "card").strip().lower()
+    if cards and mode != "markdown":
+        res = _send_wecom_cards(url, cards, timeout=timeout)
+        if res.get("ok"):
+            return {"ok": True, "reason": "", "mode": "template_card"}
+        print(f"[notify] 企微模板卡片发送失败，自动回退 markdown：{res.get('reason')}")
+        if res.get("sent", 0) > 0:
+            return {"ok": True, "reason": f"部分卡片已发送（{res.get('sent')}张），后续失败：{res.get('reason')}", "mode": "template_card"}
     content = _utf8_truncate_wecom(_format_wecom_markdown(title, markdown, level=level), 3900)
     body = {"msgtype": "markdown", "markdown": {"content": content}}
     _, res = _post_json(url, body, timeout=timeout)
     ok = res.get("errcode") == 0
-    return {"ok": ok, "reason": "" if ok else str(res.get("errmsg") or res)[:160]}
+    return {"ok": ok, "reason": "" if ok else str(res.get("errmsg") or res)[:160], "mode": "markdown"}
 
 
 def send(title: str, markdown: str, *, level: str = "info",
-         channels: list[str] | None = None, timeout: int = 10) -> dict[str, dict[str, Any]]:
+         channels: list[str] | None = None, timeout: int = 10,
+         wecom_cards: list[dict[str, Any]] | None = None,
+         feishu_card: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
     """向指定（或全部已配置）Webhook 通道发送消息，返回 {channel: {ok, reason}}。"""
     cfg = load_config()
     targets = [c for c in (channels or CHANNELS) if c in CHANNELS]
@@ -671,11 +797,11 @@ def send(title: str, markdown: str, *, level: str = "info",
             url = validate_url(ch, raw_url)
             sec = cfg[ch]["secret"]
             if ch == "feishu":
-                results[ch] = _send_feishu(url, sec, title, markdown, level, timeout)
+                results[ch] = _send_feishu(url, sec, title, markdown, level, timeout, card=feishu_card)
             elif ch == "dingtalk":
                 results[ch] = _send_dingtalk(url, sec, title, markdown, timeout)
             else:
-                results[ch] = _send_wecom(url, title, markdown, level, timeout)
+                results[ch] = _send_wecom(url, title, markdown, level, timeout, cards=wecom_cards)
         except Exception as e:
             results[ch] = {"ok": False, "reason": str(e)[:180]}
     return results
@@ -683,6 +809,6 @@ def send(title: str, markdown: str, *, level: str = "info",
 
 __all__ = [
     "CHANNELS", "CHANNEL_LABELS", "SECRET_FILE",
-    "mask_url", "mask_secret", "validate_url",
+    "mask_url", "mask_secret", "validate_url", "public_app_url",
     "load_config", "load_settings", "configured_channels", "state", "save_config", "send",
 ]

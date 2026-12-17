@@ -431,6 +431,10 @@
     white-space: nowrap;
   }
   .kpi-val.sm { font-size: 13px; }
+  .kpi-val.up, .kpi-sub.up { color: var(--up); }
+  .kpi-val.down, .kpi-sub.down { color: var(--down); }
+  .kpi-val.warn, .kpi-sub.warn { color: var(--warn); }
+  .kpi-val.muted, .kpi-sub.muted { color: var(--muted); }
   .kpi-sub {
     font-size: 10.5px;
     color: var(--muted);
@@ -1252,6 +1256,13 @@
     return v.toFixed(d);
   }
 
+  function fmtCost(n) {
+    const v = Number(n);
+    if (n == null || n === '' || Number.isNaN(v)) return '—';
+    const s3 = v.toFixed(3);
+    return s3.endsWith('0') ? v.toFixed(2) : s3;
+  }
+
   function fmtPct(n, d = 2) {
     const v = Number(n);
     if (n == null || n === '' || Number.isNaN(v)) return '—';
@@ -1811,9 +1822,18 @@
     if (state.pfMode === 'holdings') {
       const sum = (state.pnl && state.pnl.summary) || {};
       const hist = (state.pnl && state.pnl.history) || [];
+      const pnlItems = (state.pnl && state.pnl.summary && state.pnl.summary.items) || [];
+      const pnlMap = Object.fromEntries(pnlItems.map((it) => [it.code, it]));
+      const stopDistOf = (r, sp) => {
+        if (r.stop_dyn && r.stop_dyn.distance_pct != null && !Number.isNaN(Number(r.stop_dyn.distance_pct))) {
+          return Number(r.stop_dyn.distance_pct);
+        }
+        return (r.price && sp && Number(r.price) > 0) ? ((Number(r.price) - Number(sp)) / Number(r.price) * 100) : null;
+      };
       const nearStop = holds.filter((r) => {
         const sp = (r.stop_dyn && r.stop_dyn.stop) || r.stop;
-        return r.price && sp && (r.price <= sp * 1.03);
+        const d = stopDistOf(r, sp);
+        return d != null && d <= 3;
       }).length;
 
       $('pfKpi').innerHTML = `
@@ -1878,8 +1898,18 @@
       }
       $('pfList').innerHTML = holds.map((r) => {
         const sp = (r.stop_dyn && r.stop_dyn.stop) || r.stop;
-        const distStop = r.price && sp ? ((r.price / sp - 1) * 100) : null;
+        const distStop = stopDistOf(r, sp);
         const st = r.sub_confirmed || r.sub || (r.stage ? 'S' + r.stage : '');
+        const pItem = pnlMap[r.code];
+        const totalPnl = (pItem && pItem.total_pnl != null)
+          ? Number(pItem.total_pnl)
+          : ((r.price != null && r.cost != null && r.quantity != null && Number(r.quantity) > 0)
+              ? (Number(r.price) - Number(r.cost)) * Number(r.quantity)
+              : null);
+        const rightHTML = totalPnl != null
+          ? `<span class="${chgCls(totalPnl)}" style="font-weight:600">${esc(fmtMoney(totalPnl))}</span>
+             <span class="${chgCls(r.pnl)}" style="min-width:52px;font-weight:500">${esc(fmtPct(r.pnl))}</span>`
+          : `<span class="${chgCls(r.pnl)}" style="font-weight:600">${esc(fmtPct(r.pnl))}</span>`;
         return `<div class="list-row" data-open="/?hold=${encodeURIComponent(r.code)}">
           <div class="row-main">
             <div class="row-left">
@@ -1887,13 +1917,12 @@
               <span class="row-code num">${esc(r.code)}</span>
               <span class="badge ${stageCls(r.stage, st)}">${esc(st || '—')}</span>
             </div>
-            <div class="row-right num">
-              <span style="font-weight:600">${esc(fmtNum(r.price, 2))}</span>
-              <span class="${chgCls(r.chg)}" style="min-width:50px">${esc(fmtPct(r.chg))}</span>
+            <div class="row-right num" title="当前持仓总盈亏 / 盈亏率">
+              ${rightHTML}
             </div>
           </div>
           <div class="row-sub num">
-            <span>浮盈 <span class="${chgCls(r.pnl)}">${esc(fmtPct(r.pnl))}</span>${r.cost ? ' · 成本 ' + fmtNum(r.cost, 2) : ''}</span>
+            <span>现价 ${esc(fmtNum(r.price, 2))} <span class="${chgCls(r.chg)}">${esc(fmtPct(r.chg))}</span>${r.cost ? ' · 成本 ' + esc(fmtCost(r.cost)) : ''}</span>
             <span class="${distStop != null && distStop <= 3 ? 'warn' : ''}">${sp ? '止损 ' + fmtNum(sp, 2) + ' (' + fmtPct(distStop, 1) + ')' : '无止损'}</span>
           </div>
         </div>`;

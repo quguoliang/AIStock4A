@@ -69,20 +69,28 @@ SYSTEM_CHAT = SYSTEM + """
 涉及数字时明确区分：哪些是证据包里的当天数字，哪些是行业一般区间，两者不得混用。"""
 
 
+def _with_env_defaults(cfg: dict) -> dict:
+    if not cfg.get("max_tokens"):
+        raw_mt = (os.environ.get("LLM_MAX_TOKENS") or "").strip()
+        if raw_mt.isdigit() and int(raw_mt) > 0:
+            cfg = {**cfg, "max_tokens": int(raw_mt)}
+    return cfg
+
+
 def config() -> dict | None:
     """OpenAI 兼容配置：data/.secrets/llm.json 或环境变量"""
     try:
         d = json.load(open(SECRET, encoding="utf-8"))
         if d.get("api_key") and d.get("base_url") and d.get("model"):
-            return d
+            return _with_env_defaults(d)
     except Exception:
         pass
     if os.environ.get("LLM_API_KEY") and os.environ.get("LLM_MODEL"):
-        return {
+        return _with_env_defaults({
             "base_url": os.environ.get("LLM_BASE_URL", "https://api.deepseek.com/v1"),
             "api_key": os.environ["LLM_API_KEY"],
             "model": os.environ["LLM_MODEL"],
-        }
+        })
     return None
 
 

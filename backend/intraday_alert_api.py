@@ -115,7 +115,73 @@ def alert_test(request: Request, response: Response, payload: dict = Body(defaul
         f"- **仓位策略**：总资金 `{cap_yuan:,.0f}` 元 · S4 {s4_lbl} · 单笔风险 `{cfg_st['risk_per_trade_pct']:g}%`\n\n"
         f"> 以上为通道连通性测试消息，仅供参考，不构成投资建议。"
     )
-    results = notify.send(title, body, level="info", channels=ch_list)
+    app_url = notify.public_app_url()
+    test_card: dict[str, Any] = {
+        "card_type": "text_notice",
+        "source": {"desc": f"通道测试 · {ts[11:16]}", "desc_color": 3},
+        "main_title": {"title": "AIStock4A 提醒已就绪", "desc": "后续买卖点将以宽卡片样式推送"},
+        "emphasis_content": {"title": "连接成功", "desc": f"总资金 ¥{cap_yuan:,.0f}"},
+        "horizontal_content_list": [
+            {"keyname": "发送时间", "value": ts},
+            {"keyname": "全市场", "value": f"{cfg_st['market_min_grade']}档 · {mode_lbl}"},
+            {"keyname": "单笔风险", "value": f"{cfg_st['risk_per_trade_pct']:g}%"},
+            {"keyname": "弱市策略", "value": s4_lbl},
+            {"keyname": "尾盘小结", "value": "14:40 无买点时推送"},
+        ],
+        "card_action": {"type": 1, "url": (app_url + "/") if app_url else "https://work.weixin.qq.com"},
+    }
+    if app_url:
+        test_card["jump_list"] = [{"type": 1, "url": app_url + "/", "title": "打开 AIStock4A"}]
+    fs_elements: list[dict] = [
+        {
+            "tag": "column_set", "flex_mode": "none", "background_style": "grey",
+            "horizontal_spacing": "8px",
+            "columns": [
+                {"tag": "column", "width": "weighted", "weight": 1, "padding": "8px 10px", "elements": [
+                    {"tag": "markdown", "content": f"<font color='grey'>总资金</font>\n**¥{cap_yuan:,.0f}**"}
+                ]},
+                {"tag": "column", "width": "weighted", "weight": 1, "padding": "8px 10px", "elements": [
+                    {"tag": "markdown", "content": f"<font color='grey'>单笔风险</font>\n**{cfg_st['risk_per_trade_pct']:g}%**"}
+                ]},
+                {"tag": "column", "width": "weighted", "weight": 1, "padding": "8px 10px", "elements": [
+                    {"tag": "markdown", "content": f"<font color='grey'>弱市策略</font>\n**{s4_lbl.split('（')[0]}**"}
+                ]},
+            ],
+        },
+        {"tag": "markdown", "content": (
+            f"<font color='grey'>发送时间：</font>{ts}\n"
+            f"<font color='grey'>全市场池：</font>{cfg_st['market_min_grade']}档 · {mode_lbl}\n"
+            f"<font color='grey'>尾盘小结：</font>14:40 无买点时推送"
+        )},
+        {"tag": "hr"},
+    ]
+    fs_note = {"tag": "markdown", "content": "<font color='grey'>通道测试消息，仅供参考。</font>"}
+    if app_url:
+        fs_elements.append({
+            "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "8px",
+            "columns": [
+                {"tag": "column", "width": "weighted", "weight": 4, "vertical_align": "center", "elements": [fs_note]},
+                {"tag": "column", "width": "weighted", "weight": 2, "vertical_align": "center", "elements": [{
+                    "tag": "button", "text": {"tag": "plain_text", "content": "打开面板"},
+                    "type": "default", "size": "small",
+                    "behaviors": [{"type": "open_url", "default_url": app_url + "/"}],
+                }]},
+            ],
+        })
+    else:
+        fs_elements.append(fs_note)
+    feishu_test: dict = {
+        "schema": "2.0",
+        "config": {"wide_screen_mode": True, "width_mode": "fill"},
+        "header": {
+            "title": {"tag": "plain_text", "content": "AIStock4A 提醒已就绪"},
+            "subtitle": {"tag": "plain_text", "content": "后续买卖点将以单卡宽屏样式推送"},
+            "text_tag_list": [{"tag": "text_tag", "text": {"tag": "plain_text", "content": "连接成功"}, "color": "green"}],
+            "template": "green",
+        },
+        "body": {"padding": "12px", "vertical_spacing": "10px", "elements": fs_elements},
+    }
+    results = notify.send(title, body, level="info", channels=ch_list, wecom_cards=[test_card], feishu_card=feishu_test)
     ok_all = bool(results) and all(v.get("ok") for v in results.values())
     any_ok = any(v.get("ok") for v in results.values())
     return _ok(response, {

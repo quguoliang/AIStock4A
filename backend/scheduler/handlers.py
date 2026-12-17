@@ -307,7 +307,7 @@ def h_rumor_collect(params: dict, ctx: dict) -> dict:
     if g:
         return g
     return _subprocess("jobs.rumor_collect", [],
-                       {**ctx, "timeout": int(params.get("timeout") or 240)})
+                       {**ctx, "timeout": int(params.get("timeout") or 360)})
 
 
 def h_rumor_digest(params: dict, ctx: dict) -> dict:

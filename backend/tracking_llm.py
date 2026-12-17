@@ -289,7 +289,8 @@ def call_llm(messages: list[dict], lid: str, cfg: dict | None = None,
         "max_tokens": int(cfg.get("max_tokens", 2400)),
     }
     if lid in ("search", "dep"):
-        body["tools"] = [{"type": "deepseek_web_search"}]
+        import websearch_client
+        body["tools"] = [{"type": websearch_client.search_tool_type()}]
     req = _req(cfg, body)
     import urllib.request
     try:

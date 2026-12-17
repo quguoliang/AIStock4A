@@ -36,7 +36,7 @@ SYSTEM = """你是 A 股盘面复盘助手，任务是把给定的【证据包�
 
 
 def chat(cfg: dict, messages: list[dict], tools: list[dict] | None = None,
-         timeout: int = 60) -> dict:
+         timeout: int = 120) -> dict:
     """OpenAI 兼容 /chat/completions 非流式调用；返回 content + tool_calls。"""
     body: dict = {
         "model": cfg["model"], "messages": messages, "stream": False,

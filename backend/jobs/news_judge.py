@@ -276,7 +276,7 @@ def judge(day: str, items: list[dict], cfg: dict | None = None,
                                                    all_sectors())}]
     run_cfg = {**cfg, "max_tokens": int(cfg.get("max_tokens") or max_tokens)}
     try:
-        reply = chat(run_cfg, message, timeout=60)
+        reply = chat(run_cfg, message, timeout=120)
     except Exception as e:
         return None, {"ok": False, "skip": False,
                       "reason": f"LLM 判断调用失败：{type(e).__name__}: {str(e)[:160]}"}

@@ -34,7 +34,7 @@ import websearch_client  # noqa: E402
 
 CN_TZ = timezone(timedelta(hours=8))
 INBOX = os.path.join(DATA_DIR, "inbox", "rumors")
-TIMEOUT = 180
+TIMEOUT = int(os.environ.get("RUMOR_COLLECT_TIMEOUT") or 300)
 
 # 五类固定口径（与整理 job 共用；写进 prompt 让模型按类归档）
 CATEGORIES = ("macro_policy", "industry", "stock", "fund_flow", "regulator")

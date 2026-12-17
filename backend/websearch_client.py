@@ -23,13 +23,19 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-# 联网工具只在 deepseek-flash 上开放，允许环境变量显式覆盖以适配模型名变更。
+# 联网工具默认按 deepseek-flash + deepseek_web_search，允许环境变量显式覆盖以适配模型与网关差异。
 DEFAULT_MODEL = "deepseek-flash"
+DEFAULT_TOOL_TYPE = "deepseek_web_search"
 
 
 def search_model() -> str:
     import os
     return (os.environ.get("LLM_WEBSEARCH_MODEL") or DEFAULT_MODEL).strip()
+
+
+def search_tool_type() -> str:
+    import os
+    return (os.environ.get("LLM_WEBSEARCH_TOOL_TYPE") or DEFAULT_TOOL_TYPE).strip()
 
 
 def search_config(base: dict | None) -> dict | None:
@@ -59,20 +65,21 @@ def extract_json(text: str) -> dict | None:
 
 
 def call(cfg: dict, prompt: str, timeout: int = 180,
-         tool_type: str = "deepseek_web_search") -> tuple[dict | None, dict]:
+         tool_type: str | None = None) -> tuple[dict | None, dict]:
     """一次服务端联网搜索调用；返回 (patch|None, info)。
 
     info 含 queries / raw_sources / usage / reason，供审计与去重；失败不抛异常，
     由调用方按自身契约决定跳过、降级还是报错。
     """
     url = str(cfg.get("base_url") or "").rstrip("/") + "/chat/completions"
+    effective_tool = (tool_type or search_tool_type()).strip()
     body = {
         "model": str(cfg.get("model") or search_model()),
         "messages": [
             {"role": "system", "content": "你只输出合法 JSON，不要代码块，不要解释文字。"},
             {"role": "user", "content": prompt},
         ],
-        "tools": [{"type": tool_type}],
+        "tools": [{"type": effective_tool}],
         "thinking": {"type": "disabled"},
         "stream": False,
     }
