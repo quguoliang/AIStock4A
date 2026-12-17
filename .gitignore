@@ -64,6 +64,7 @@ _cpw/
 .DS_Store
 Thumbs.db
 
+<<<<<<< HEAD
 # ---- 桌面版打包产物（exe 体积大、seed/payload 由 build 脚本生成，均不入库）----
 dist/
 build/
@@ -71,3 +72,7 @@ packaging/seed/
 packaging/seed_payload.py
 packaging/*.spec
 .desktop-data/
+=======
+# ---- macOS 菜单栏应用构建产物 ----
+macos/build/
+>>>>>>> a31a497 (feat: 新增 macOS 菜单栏应用与快捷面板，并修复后端自启 setsid 报错)

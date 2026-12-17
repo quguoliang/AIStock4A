@@ -1,0 +1,900 @@
+import Cocoa
+import UserNotifications
+import WebKit
+
+private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var delegate: WKScriptMessageHandler?
+    init(delegate: WKScriptMessageHandler) { self.delegate = delegate }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        delegate?.userContentController(userContentController, didReceive: message)
+    }
+}
+
+private final class FloatingPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, UNUserNotificationCenterDelegate {
+    private let prefs = AppPreferences()
+    private lazy var server = ServerManager(prefs: prefs)
+
+    private var statusItem: NSStatusItem!
+    private var appearanceObservation: NSKeyValueObservation?
+    private var panel: FloatingPanel!
+    private var panelContainer: NSView!
+    private var webView: WKWebView!
+    private var globalClickMonitor: Any?
+    private var localKeyMonitor: Any?
+    private var sigTermSource: DispatchSourceSignal?
+    private var sigIntSource: DispatchSourceSignal?
+
+    private let panelDefaultSize = NSSize(width: 476, height: 604)
+    private var isDarkTheme = true
+    private var webLoadedRemote = false
+    private var webReady = false
+    private var pendingTab: String?
+    private var lastFallbackSignature: String?
+    private var lastClosedByGlobalAt: Date = .distantPast
+    private var lastClosedByGlobalPoint: NSPoint = .zero
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Keep only one instance running; ask existing instance to reveal its popover.
+        if let bid = Bundle.main.bundleIdentifier {
+            let others = NSRunningApplication.runningApplications(withBundleIdentifier: bid)
+                .filter { $0 != NSRunningApplication.current }
+            if !others.isEmpty {
+                DistributedNotificationCenter.default().postNotificationName(
+                    AppConstants.showPopoverNotification,
+                    object: nil,
+                    userInfo: nil,
+                    deliverImmediately: true
+                )
+                NSApp.terminate(nil)
+                return
+            }
+        }
+
+        NSApp.setActivationPolicy(.accessory)
+        installSignalHandlers()
+        setupStatusItem()
+        setupWebViewAndPopover()
+        setupNotifications()
+        bindServerCallbacks()
+
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(handleShowPopoverNotification),
+            name: AppConstants.showPopoverNotification,
+            object: nil
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(handleSpaceOrScreenChange),
+            name: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleSpaceOrScreenChange),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
+
+        renderFallbackPage()
+        server.start()
+        updateStatusBar()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        stopEventMonitors()
+        server.stopOwned(wait: true)
+    }
+
+    private func installSignalHandlers() {
+        signal(SIGTERM, SIG_IGN)
+        let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        term.setEventHandler { NSApp.terminate(nil) }
+        term.resume()
+        sigTermSource = term
+
+        signal(SIGINT, SIG_IGN)
+        let intr = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
+        intr.setEventHandler { NSApp.terminate(nil) }
+        intr.resume()
+        sigIntSource = intr
+    }
+
+    // MARK: - Status Bar
+
+    private func setupStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        guard let button = statusItem.button else { return }
+        button.image = makeMenuBarIcon()
+        button.imagePosition = .imageLeading
+        button.target = self
+        button.action = #selector(handleStatusBarClick(_:))
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        appearanceObservation = button.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.updateStatusBar() }
+        }
+    }
+
+    private func makeMenuBarIcon() -> NSImage {
+        let size = NSSize(width: 16, height: 16)
+        let img = NSImage(size: size, flipped: false) { _ in
+            let stroke = NSColor.black
+            stroke.setStroke()
+
+            let frame = NSBezierPath(roundedRect: NSRect(x: 1.25, y: 1.25, width: 13.5, height: 13.5), xRadius: 3.2, yRadius: 3.2)
+            frame.lineWidth = 1.25
+            frame.stroke()
+
+            let line = NSBezierPath()
+            line.lineWidth = 1.65
+            line.lineCapStyle = .round
+            line.lineJoinStyle = .round
+            line.move(to: NSPoint(x: 3.6, y: 5.2))
+            line.line(to: NSPoint(x: 6.7, y: 8.6))
+            line.line(to: NSPoint(x: 9.1, y: 6.7))
+            line.line(to: NSPoint(x: 12.6, y: 10.9))
+            line.stroke()
+
+            return true
+        }
+        img.isTemplate = true
+        return img
+    }
+
+    private func updateStatusBar() {
+        guard let button = statusItem?.button else { return }
+        let isDark = button.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        let attr = NSMutableAttributedString()
+
+        let upColor = isDark
+            ? NSColor(calibratedRed: 1.0, green: 0.37, blue: 0.35, alpha: 1.0)
+            : NSColor(calibratedRed: 0.85, green: 0.18, blue: 0.13, alpha: 1.0)
+        let downColor = isDark
+            ? NSColor(calibratedRed: 0.22, green: 0.84, blue: 0.45, alpha: 1.0)
+            : NSColor(calibratedRed: 0.06, green: 0.54, blue: 0.36, alpha: 1.0)
+        let warnColor = isDark
+            ? NSColor(calibratedRed: 0.98, green: 0.69, blue: 0.22, alpha: 1.0)
+            : NSColor(calibratedRed: 0.78, green: 0.47, blue: 0.0, alpha: 1.0)
+        let mutedColor = isDark
+            ? NSColor.white.withAlphaComponent(0.75)
+            : NSColor.black.withAlphaComponent(0.72)
+
+        switch server.status {
+        case .starting:
+            attr.append(NSAttributedString(string: " 启动中", attributes: [.font: font, .foregroundColor: mutedColor]))
+        case .error, .stopped:
+            attr.append(NSAttributedString(string: " 离线", attributes: [.font: font, .foregroundColor: warnColor]))
+        case .running:
+            if prefs.showIndexInMenuBar, let q = server.liveQuote {
+                let sign = q.chg > 0 ? "+" : ""
+                let text = String(format: " %@%.2f%%", sign, q.chg)
+                let col = q.chg > 0 ? upColor : (q.chg < 0 ? downColor : mutedColor)
+                attr.append(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: col]))
+            }
+            if server.unreadCount > 0 {
+                let badge = server.unreadCount > 9 ? " ●9+" : (server.unreadCount > 1 ? " ●\(server.unreadCount)" : " ●")
+                attr.append(NSAttributedString(string: badge, attributes: [
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .semibold),
+                    .foregroundColor: upColor,
+                    .baselineOffset: 1.0,
+                ]))
+            } else if server.stale || server.isSyncRunning {
+                attr.append(NSAttributedString(string: " ●", attributes: [
+                    .font: NSFont.systemFont(ofSize: 8),
+                    .foregroundColor: warnColor,
+                    .baselineOffset: 1.5,
+                ]))
+            }
+        }
+
+        button.attributedTitle = attr
+
+        var tipParts = ["AIStock4A"]
+        switch server.status {
+        case .running:
+            tipParts.append(server.attachedExternal ? "已接管 :\(server.endpoint.port)" : "运行中 :\(server.endpoint.port)")
+            if let q = server.liveQuote {
+                let sign = q.chg > 0 ? "+" : ""
+                tipParts.append(String(format: "%@ %.2f (%@%.2f%%)", q.name, q.price, sign, q.chg))
+            }
+            if server.unreadCount > 0 { tipParts.append("未读提醒 \(server.unreadCount) 条") }
+            if server.stale { tipParts.append("后端代码已更新，可重启生效") }
+        case .starting:
+            tipParts.append("正在启动后端…")
+        case .error:
+            tipParts.append(server.lastError ?? "服务异常")
+        case .stopped:
+            tipParts.append("已停止")
+        }
+        button.toolTip = tipParts.joined(separator: " · ")
+    }
+
+    @objc private func handleStatusBarClick(_ sender: NSStatusBarButton) {
+        let mouse = NSEvent.mouseLocation
+        guard let event = NSApp.currentEvent else {
+            togglePopover(fromClick: true, clickPoint: mouse)
+            return
+        }
+        if event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
+            closePopover()
+            let menu = buildContextMenu()
+            statusItem.menu = menu
+            statusItem.button?.performClick(nil)
+            statusItem.menu = nil
+        } else {
+            togglePopover(fromClick: true, clickPoint: mouse)
+        }
+    }
+
+    private func buildContextMenu() -> NSMenu {
+        let menu = NSMenu()
+        let statusLabel: String
+        switch server.status {
+        case .running:
+            statusLabel = server.attachedExternal
+                ? "AIStock4A · 已接管 (:\(server.endpoint.port))"
+                : "AIStock4A · 运行中 (:\(server.endpoint.port))"
+        case .starting: statusLabel = "AIStock4A · 启动中…"
+        case .error: statusLabel = "AIStock4A · 服务异常"
+        case .stopped: statusLabel = "AIStock4A · 已停止"
+        }
+        let head = NSMenuItem(title: statusLabel, action: nil, keyEquivalent: "")
+        head.isEnabled = false
+        menu.addItem(head)
+        menu.addItem(.separator())
+
+        menu.addItem(makeItem("打开完整应用", action: #selector(menuOpenWeb)))
+        menu.addItem(makeItem("显示快捷面板", action: #selector(menuShowPopover)))
+        menu.addItem(.separator())
+
+        menu.addItem(makeItem("刷新数据", action: #selector(menuRefresh)))
+        let syncItem = makeItem(server.isSyncRunning ? "数据同步进行中…" : "快速同步行情", action: #selector(menuQuickSync))
+        syncItem.isEnabled = (server.status == .running && !server.isSyncRunning)
+        menu.addItem(syncItem)
+
+        let restartItem = makeItem("重启后台服务", action: #selector(menuRestart))
+        restartItem.isEnabled = !server.attachedExternal
+        menu.addItem(restartItem)
+        menu.addItem(.separator())
+
+        let launchItem = makeItem("开机自动启动", action: #selector(menuToggleLaunch))
+        launchItem.state = LaunchAgentManager.isEnabled ? .on : .off
+        menu.addItem(launchItem)
+
+        let sleepItem = makeItem("锁屏保活（防空闲睡眠）", action: #selector(menuToggleSleep))
+        sleepItem.state = prefs.preventIdleSleep ? .on : .off
+        menu.addItem(sleepItem)
+
+        let notifItem = makeItem("桌面弹窗通知", action: #selector(menuToggleNotif))
+        notifItem.state = prefs.desktopNotifications ? .on : .off
+        menu.addItem(notifItem)
+
+        let idxItem = makeItem("菜单栏显示上证涨跌幅", action: #selector(menuToggleIdxBar))
+        idxItem.state = prefs.showIndexInMenuBar ? .on : .off
+        menu.addItem(idxItem)
+        menu.addItem(.separator())
+
+        menu.addItem(makeItem("查看运行日志", action: #selector(menuOpenLog)))
+        menu.addItem(makeItem("打开项目目录", action: #selector(menuOpenRepo)))
+        menu.addItem(makeItem("重新指定项目目录…", action: #selector(menuChooseRepo)))
+        menu.addItem(.separator())
+
+        let quitTitle = server.attachedExternal ? "退出图标（保留外部服务）" : "退出 AIStock4A"
+        menu.addItem(makeItem(quitTitle, action: #selector(menuQuit)))
+        return menu
+    }
+
+    private func makeItem(_ title: String, action: Selector) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        return item
+    }
+
+    @objc private func menuOpenWeb() { openExternalPath("/") }
+    @objc private func menuShowPopover() { showPopover(fromClick: false, clickPoint: nil) }
+    @objc private func menuRefresh() {
+        server.pollNow(forceQuote: true)
+        if webReady { evalJS("window.__onPopoverOpen && window.__onPopoverOpen();") }
+    }
+    @objc private func menuQuickSync() {
+        server.triggerQuickSync(mode: "quick") { [weak self] started, reason in
+            if !started && !reason.isEmpty {
+                self?.postLocalNotification(title: "AIStock4A", body: reason, path: "/")
+            }
+        }
+    }
+    @objc private func menuRestart() {
+        webLoadedRemote = false
+        webReady = false
+        renderFallbackPage()
+        server.restart()
+    }
+    @objc private func menuToggleLaunch() { applyPref(key: "launchAtLogin", value: !LaunchAgentManager.isEnabled) }
+    @objc private func menuToggleSleep() { applyPref(key: "preventIdleSleep", value: !prefs.preventIdleSleep) }
+    @objc private func menuToggleNotif() { applyPref(key: "desktopNotifications", value: !prefs.desktopNotifications) }
+    @objc private func menuToggleIdxBar() { applyPref(key: "showIndexInMenuBar", value: !prefs.showIndexInMenuBar) }
+    @objc private func menuOpenLog() { openLogFile() }
+    @objc private func menuOpenRepo() { openRepoFolder() }
+    @objc private func menuChooseRepo() { chooseRepoFolder() }
+    @objc private func menuQuit() { NSApp.terminate(nil) }
+
+    // MARK: - Floating Panel & WebView
+
+    private func setupWebViewAndPopover() {
+        let contentController = WKUserContentController()
+        contentController.add(WeakScriptMessageHandler(delegate: self), name: "aistock")
+
+        let config = WKWebViewConfiguration()
+        config.userContentController = contentController
+        config.websiteDataStore = .default()
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+
+        let initRect = NSRect(origin: .zero, size: panelDefaultSize)
+        webView = WKWebView(frame: initRect, configuration: config)
+        webView.navigationDelegate = self
+        webView.autoresizingMask = [.width, .height]
+        webView.setValue(false, forKey: "drawsBackground")
+
+        panelContainer = NSView(frame: initRect)
+        panelContainer.wantsLayer = true
+        panelContainer.layer?.cornerRadius = 12
+        panelContainer.layer?.masksToBounds = true
+        panelContainer.layer?.borderWidth = 1
+        panelContainer.addSubview(webView)
+        applyPanelChrome()
+
+        panel = FloatingPanel(
+            contentRect: initRect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.isMovableByWindowBackground = false
+        panel.isReleasedWhenClosed = false
+        panel.animationBehavior = .none
+        panel.contentView = panelContainer
+    }
+
+    private func applyPanelChrome() {
+        guard let layer = panelContainer?.layer else { return }
+        if isDarkTheme {
+            layer.backgroundColor = NSColor(calibratedRed: 0.11, green: 0.114, blue: 0.129, alpha: 1.0).cgColor
+            layer.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
+        } else {
+            layer.backgroundColor = NSColor(calibratedRed: 0.957, green: 0.949, blue: 0.933, alpha: 1.0).cgColor
+            layer.borderColor = NSColor.black.withAlphaComponent(0.12).cgColor
+        }
+    }
+
+    @objc private func handleShowPopoverNotification() {
+        DispatchQueue.main.async { [weak self] in self?.showPopover(fromClick: false, clickPoint: nil) }
+    }
+
+    @objc private func handleSpaceOrScreenChange() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, self.panel.isVisible else { return }
+            self.closePopover()
+        }
+    }
+
+    private func statusButtonScreenRect() -> NSRect? {
+        guard let button = statusItem?.button, let win = button.window else { return nil }
+        let inWindow = button.convert(button.bounds, to: nil)
+        let inScreen = win.convertToScreen(inWindow)
+        return inScreen.width > 1 ? inScreen : nil
+    }
+
+    private func isPointNearStatusButton(_ point: NSPoint) -> Bool {
+        guard let rect = statusButtonScreenRect() else { return false }
+        return rect.insetBy(dx: -6, dy: -6).contains(point)
+    }
+
+    private func computePanelFrame(fromClick: Bool, clickPoint: NSPoint?) -> NSRect {
+        let mouse = clickPoint ?? NSEvent.mouseLocation
+        let buttonRect = statusButtonScreenRect()
+
+        let screen: NSScreen?
+        if fromClick {
+            screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
+                ?? statusItem?.button?.window?.screen
+                ?? NSScreen.main
+                ?? NSScreen.screens.first
+        } else {
+            screen = statusItem?.button?.window?.screen
+                ?? NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
+                ?? NSScreen.main
+                ?? NSScreen.screens.first
+        }
+
+        let screenFrame = screen?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let visible = screen?.visibleFrame ?? screenFrame
+        let gap: CGFloat = 6
+        let margin: CGFloat = 10
+        let menuThickness = max(NSStatusBar.system.thickness, screenFrame.maxY - visible.maxY)
+        let fallbackTopY = min(visible.maxY, screenFrame.maxY - max(menuThickness, 24)) - gap
+
+        let anchorX: CGFloat
+        let topY: CGFloat
+        if fromClick {
+            if let rect = buttonRect, rect.intersects(screenFrame), rect.insetBy(dx: -24, dy: -24).contains(mouse) {
+                anchorX = rect.midX
+                topY = min(rect.minY, visible.maxY) - gap
+            } else {
+                // Guard against stale/proxied NSStatusBarWindow frames (e.g. menu bar managers or macOS regressions).
+                anchorX = mouse.x
+                topY = fallbackTopY
+            }
+        } else if let rect = buttonRect, rect.intersects(screenFrame) {
+            anchorX = rect.midX
+            topY = min(rect.minY, visible.maxY) - gap
+        } else {
+            anchorX = visible.maxX - margin - panelDefaultSize.width / 2
+            topY = fallbackTopY
+        }
+
+        let width = min(panelDefaultSize.width, max(360, visible.width - margin * 2))
+        let height = min(panelDefaultSize.height, max(360, topY - (visible.minY + margin)))
+        let x = round(max(visible.minX + margin, min(anchorX - width / 2, visible.maxX - width - margin)))
+        let y = round(topY - height)
+        return NSRect(x: x, y: y, width: width, height: height)
+    }
+
+    private func togglePopover(fromClick: Bool, clickPoint: NSPoint?) {
+        if panel.isVisible {
+            closePopover()
+            return
+        }
+        if fromClick, let pt = clickPoint {
+            let elapsed = Date().timeIntervalSince(lastClosedByGlobalAt)
+            let dist = hypot(pt.x - lastClosedByGlobalPoint.x, pt.y - lastClosedByGlobalPoint.y)
+            if elapsed < 0.35 && dist < 8 {
+                return
+            }
+        }
+        showPopover(fromClick: fromClick, clickPoint: clickPoint)
+    }
+
+    private func showPopover(fromClick: Bool = false, clickPoint: NSPoint? = nil) {
+        refreshNotificationAuth()
+        let frame = computePanelFrame(fromClick: fromClick, clickPoint: clickPoint)
+        panel.setFrame(frame, display: true)
+        panel.invalidateShadow()
+
+        if !panel.isVisible {
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            panel.makeKey()
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.10
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().alphaValue = 1
+            }
+            statusItem?.button?.highlight(true)
+            startEventMonitors()
+        } else {
+            panel.alphaValue = 1
+            panel.makeKey()
+        }
+
+        if server.status == .running {
+            if !webLoadedRemote {
+                loadRemotePopover()
+            } else if webReady {
+                pushNativeState()
+                evalJS("window.__onPopoverOpen && window.__onPopoverOpen();")
+                if let tab = pendingTab {
+                    pendingTab = nil
+                    switchWebTab(tab)
+                }
+            }
+        } else {
+            renderFallbackPage()
+        }
+    }
+
+    private func closePopover() {
+        if panel.isVisible {
+            panel.orderOut(nil)
+            panel.alphaValue = 1
+        }
+        statusItem?.button?.highlight(false)
+        server.setViewingAlertsTab(false)
+        stopEventMonitors()
+    }
+
+    private func startEventMonitors() {
+        stopEventMonitors()
+        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            guard let self = self, self.panel.isVisible else { return }
+            let pt = NSEvent.mouseLocation
+            if self.isPointNearStatusButton(pt) { return }
+            self.lastClosedByGlobalAt = Date()
+            self.lastClosedByGlobalPoint = pt
+            self.closePopover()
+        }
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            if event.keyCode == 53, self?.panel.isVisible == true { // Esc
+                self?.closePopover()
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func stopEventMonitors() {
+        if let m = globalClickMonitor {
+            NSEvent.removeMonitor(m)
+            globalClickMonitor = nil
+        }
+        if let m = localKeyMonitor {
+            NSEvent.removeMonitor(m)
+            localKeyMonitor = nil
+        }
+    }
+
+    private func loadRemotePopover() {
+        let token = Int(Date().timeIntervalSince1970)
+        guard let url = URL(string: "\(server.endpoint.baseURLString)/static/popover.html?v=\(token)") else { return }
+        webLoadedRemote = true
+        webReady = false
+        lastFallbackSignature = nil
+        let req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 10)
+        webView.load(req)
+    }
+
+    private func renderFallbackPage() {
+        let isErr = (server.status == .error || server.status == .stopped)
+        let title = isErr ? "AIStock4A 启动失败" : "正在启动 AIStock4A…"
+        let detail = isErr
+            ? (server.lastError ?? "无法连接到本地服务。")
+            : "正在后台拉起本地服务（\(server.endpoint.baseURLString)），就绪后将自动加载面板。"
+        let tail = isErr ? server.readLogTail(maxBytes: 1800) : ""
+        let sig = "\(server.status.rawValue)|\(detail)|\(tail.count)"
+        if lastFallbackSignature == sig && !webLoadedRemote { return }
+        lastFallbackSignature = sig
+
+        let html = """
+        <!DOCTYPE html>
+        <html lang="zh-CN"><head><meta charset="utf-8"><style>
+        *{box-sizing:border-box;margin:0;padding:0}
+        body{height:100vh;background:#1c1d21;color:#eef0f4;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:28px;text-align:center}
+        .logo{width:46px;height:46px;border-radius:12px;background:#141821;border:1px solid rgba(255,255,255,.12);display:grid;place-items:center;margin-bottom:14px}
+        .spin{width:18px;height:18px;border:2px solid rgba(255,255,255,.16);border-top-color:#6c8cff;border-radius:50%;animation:s .8s linear infinite;margin:0 auto 12px}
+        @keyframes s{to{transform:rotate(360deg)}}
+        h2{font-size:15px;font-weight:600;margin-bottom:6px}
+        p{font-size:12px;color:#8a919e;line-height:1.5;max-width:360px}
+        pre{margin-top:14px;width:100%;max-height:180px;overflow:auto;text-align:left;background:#141519;border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:10px;font-size:10.5px;line-height:1.45;color:#c5cbd6;white-space:pre-wrap;word-break:break-all;font-family:ui-monospace,Menlo,monospace}
+        .btns{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:16px}
+        button{height:28px;padding:0 12px;border-radius:7px;border:1px solid rgba(255,255,255,.12);background:#262932;color:#eef0f4;font-size:12px;cursor:pointer}
+        button.primary{background:rgba(108,140,255,.18);border-color:rgba(108,140,255,.4);color:#8aa4ff}
+        button.danger{color:#f05252}
+        </style></head><body>
+        <div class="logo"><svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M3 16.5L9 10.5L13 14.5L21 6.5" stroke="#ef4444" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        \(isErr ? "" : "<div class=\"spin\"></div>")
+        <h2>\(escapeHTML(title))</h2>
+        <p>\(escapeHTML(detail))</p>
+        \(tail.isEmpty ? "" : "<pre>\(escapeHTML(tail))</pre>")
+        <div class="btns">
+          \(isErr ? "<button class=\"primary\" onclick=\"send('startServer')\">重试启动</button>" : "")
+          <button onclick="send('openLog')">查看日志</button>
+          <button onclick="send('chooseRepo')">指定项目目录</button>
+          <button class="danger" onclick="send('quitApp')">退出</button>
+        </div>
+        <script>
+        function send(a){window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.aistock&&window.webkit.messageHandlers.aistock.postMessage({action:a});}
+        </script></body></html>
+        """
+        webView.loadHTMLString(html, baseURL: nil)
+    }
+
+    private func escapeHTML(_ s: String) -> String {
+        s.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code == NSURLErrorCancelled { return }
+        webLoadedRemote = false
+        webReady = false
+        renderFallbackPage()
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.cancel)
+            return
+        }
+        if url.absoluteString == "about:blank" {
+            decisionHandler(.allow)
+            return
+        }
+        if let host = url.host, (host == "127.0.0.1" || host == "localhost" || host == server.endpoint.connectHost),
+           url.port == server.endpoint.port,
+           url.path.hasPrefix("/static/popover.html") {
+            decisionHandler(.allow)
+            return
+        }
+        if url.scheme == "http" || url.scheme == "https" {
+            NSWorkspace.shared.open(url)
+            closePopover()
+        }
+        decisionHandler(.cancel)
+    }
+
+    // MARK: - JS Bridge
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "aistock",
+              let body = message.body as? [String: Any],
+              let action = body["action"] as? String else { return }
+
+        switch action {
+        case "ready":
+            webReady = true
+            pushNativeState()
+            if let tab = pendingTab {
+                pendingTab = nil
+                switchWebTab(tab)
+            }
+        case "openExternal":
+            if let path = body["path"] as? String {
+                openExternalPath(path)
+            } else if let urlStr = body["url"] as? String {
+                openExternalURL(urlStr)
+            }
+        case "restartServer":
+            menuRestart()
+        case "startServer":
+            webLoadedRemote = false
+            webReady = false
+            server.start()
+            renderFallbackPage()
+        case "quitApp", "detachAndQuit":
+            NSApp.terminate(nil)
+        case "openLog":
+            openLogFile()
+        case "openRepo":
+            openRepoFolder()
+        case "chooseRepo":
+            chooseRepoFolder()
+        case "refreshNative":
+            server.pollNow(forceQuote: true)
+        case "clearUnread":
+            server.clearUnread()
+        case "setTab":
+            let tab = (body["tab"] as? String) ?? ""
+            server.setViewingAlertsTab(tab == "alerts" && panel.isVisible)
+        case "setTheme":
+            let theme = (body["theme"] as? String) ?? "dark"
+            isDarkTheme = (theme != "light")
+            applyPanelChrome()
+        case "setPref":
+            if let key = body["key"] as? String, let val = body["value"] as? Bool {
+                applyPref(key: key, value: val)
+            }
+        case "testNotification":
+            postLocalNotification(
+                title: "AIStock4A 测试通知",
+                body: "桌面弹窗通知已就绪；盘中触发新买卖点时会自动提醒，点击可直达浏览器。",
+                path: "/?tab=focus",
+                force: true
+            )
+        case "openNotificationSettings":
+            if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                NSWorkspace.shared.open(url)
+            }
+        default:
+            break
+        }
+    }
+
+    private func applyPref(key: String, value: Bool) {
+        switch key {
+        case "launchAtLogin":
+            _ = LaunchAgentManager.setEnabled(value)
+        case "preventIdleSleep":
+            prefs.preventIdleSleep = value
+            server.updateSleepAssertion()
+        case "desktopNotifications":
+            prefs.desktopNotifications = value
+            if value { requestNotificationAuthorization() }
+        case "showIndexInMenuBar":
+            prefs.showIndexInMenuBar = value
+            if value && server.liveQuote == nil {
+                server.pollNow(forceQuote: true)
+            }
+        default:
+            break
+        }
+        updateStatusBar()
+        pushNativeState()
+    }
+
+    private func pushNativeState() {
+        guard webReady,
+              let data = try? JSONSerialization.data(withJSONObject: server.statePayload()),
+              let json = String(data: data, encoding: .utf8) else { return }
+        evalJS("window.__onNativeState && window.__onNativeState(\(json));")
+    }
+
+    private func switchWebTab(_ tab: String) {
+        guard ["market", "alerts", "portfolio", "news", "service"].contains(tab) else { return }
+        evalJS("window.__onSwitchTab && window.__onSwitchTab('\(tab)');")
+    }
+
+    private func evalJS(_ script: String) {
+        webView.evaluateJavaScript(script, completionHandler: nil)
+    }
+
+    // MARK: - Server Callbacks
+
+    private func bindServerCallbacks() {
+        server.onStateChange = { [weak self] in
+            guard let self = self else { return }
+            self.updateStatusBar()
+            if self.webReady && self.server.status == .running {
+                self.pushNativeState()
+            } else if !self.webLoadedRemote {
+                self.renderFallbackPage()
+            } else if self.server.status == .error || self.server.status == .starting {
+                self.pushNativeState()
+            }
+        }
+        server.onServerReady = { [weak self] in
+            guard let self = self else { return }
+            if !self.webLoadedRemote {
+                self.loadRemotePopover()
+            } else {
+                self.pushNativeState()
+            }
+        }
+        server.onNewAlerts = { [weak self] items in
+            guard let self = self, self.prefs.desktopNotifications else { return }
+            for item in items.prefix(3) {
+                let sideTag = item.side == "buy" ? "买点" : (item.side == "sell" ? "卖点/止损" : "提醒")
+                let gradeTag = item.grade.isEmpty ? "" : "[\(item.grade)档] "
+                let title = "AIStock4A · \(sideTag) \(gradeTag)\(item.name)"
+                let detail = item.label.isEmpty ? item.reason : item.label
+                let body = item.priceText == "—" ? detail : "现价 \(item.priceText) · \(detail)"
+                self.postLocalNotification(title: title, body: body, path: item.targetPath)
+            }
+            if items.count > 3 {
+                self.postLocalNotification(
+                    title: "AIStock4A · 新增 \(items.count) 条盘中提醒",
+                    body: "点击打开完整关注页面查看全部信号。",
+                    path: "/?tab=focus"
+                )
+            }
+        }
+    }
+
+    // MARK: - Notifications
+
+    private func setupNotifications() {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        if prefs.desktopNotifications {
+            requestNotificationAuthorization()
+        } else {
+            refreshNotificationAuth()
+        }
+    }
+
+    private func requestNotificationAuthorization() {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { [weak self] _, _ in
+            self?.refreshNotificationAuth()
+        }
+    }
+
+    private func refreshNotificationAuth() {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
+            let str: String
+            switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral: str = "authorized"
+            case .denied: str = "denied"
+            default: str = "notDetermined"
+            }
+            DispatchQueue.main.async { self?.server.setNotificationAuth(str) }
+        }
+    }
+
+    private func postLocalNotification(title: String, body: String, path: String, force: Bool = false) {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        if !force && !prefs.desktopNotifications { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        content.userInfo = ["path": path]
+        let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound, .list])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        server.clearUnread()
+        if let path = response.notification.request.content.userInfo["path"] as? String {
+            openExternalPath(path)
+        } else {
+            openExternalPath("/")
+        }
+        completionHandler()
+    }
+
+    // MARK: - External Actions
+
+    private func openExternalPath(_ path: String) {
+        guard path.hasPrefix("/") else { return }
+        openExternalURL(server.endpoint.baseURLString + path)
+    }
+
+    private func openExternalURL(_ urlString: String) {
+        guard let url = URL(string: urlString),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else { return }
+        NSWorkspace.shared.open(url)
+        closePopover()
+    }
+
+    private func openLogFile() {
+        guard let url = server.logFileURL else { return }
+        if !FileManager.default.fileExists(atPath: url.path) {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+        }
+        NSWorkspace.shared.open(url)
+        closePopover()
+    }
+
+    private func openRepoFolder() {
+        guard let rp = server.repoPath else { return }
+        NSWorkspace.shared.open(URL(fileURLWithPath: rp))
+        closePopover()
+    }
+
+    private func chooseRepoFolder() {
+        closePopover()
+        let panel = NSOpenPanel()
+        panel.title = "选择 AIStock4A 项目根目录"
+        panel.message = "请选择包含 backend/main.py 的目录"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK, let url = panel.url {
+            let mainPy = url.appendingPathComponent("backend/main.py").path
+            if FileManager.default.fileExists(atPath: mainPy) {
+                webLoadedRemote = false
+                webReady = false
+                server.setRepoPath(url.path)
+            } else {
+                let alert = NSAlert()
+                alert.messageText = "目录无效"
+                alert.informativeText = "所选目录中未找到 backend/main.py。"
+                alert.alertStyle = .warning
+                alert.runModal()
+            }
+        }
+    }
+}
