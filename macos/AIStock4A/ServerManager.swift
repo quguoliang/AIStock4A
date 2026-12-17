@@ -4,6 +4,7 @@ import Foundation
 enum ServerStatus: String {
     case starting
     case running
+    case authRequired
     case error
     case stopped
 }
@@ -56,6 +57,10 @@ final class ServerManager {
     private(set) var repoPath: String?
     private(set) var status: ServerStatus = .starting
     private(set) var attachedExternal = false
+    private(set) var isRemote = false
+    private(set) var serverAuthEnabled = false
+    private(set) var serverAuthRequired = false
+    private(set) var authSession: AuthSession?
     private(set) var ownedPid: pid_t?
     private(set) var lastError: String?
     private(set) var stale = false
@@ -68,6 +73,7 @@ final class ServerManager {
 
     var onStateChange: (() -> Void)?
     var onServerReady: (() -> Void)?
+    var onAuthChange: (() -> Void)?
     var onNewAlerts: (([IntradayAlertItem]) -> Void)?
 
     private var process: Process?
@@ -76,6 +82,8 @@ final class ServerManager {
     private var intentionallyStopping = false
     private var startAttemptActive = false
     private var consecutiveHealthFailures = 0
+    private var isRefreshingAuth = false
+    private var refreshWaiters: [(Bool) -> Void] = []
 
     private var pollTimer: Timer?
     private var lastQuotePollAt: Date = .distantPast
@@ -85,17 +93,26 @@ final class ServerManager {
 
     private let session: URLSession = {
         let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = 4.0
-        cfg.timeoutIntervalForResource = 6.0
+        cfg.timeoutIntervalForRequest = 6.0
+        cfg.timeoutIntervalForResource = 12.0
         cfg.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         return URLSession(configuration: cfg)
     }()
 
     init(prefs: AppPreferences) {
         self.prefs = prefs
-        self.repoPath = prefs.resolveRepoPath()
-        if let rp = self.repoPath {
-            self.endpoint = EnvReader.readEndpoint(repoPath: rp)
+        if let raw = prefs.resolvedRemoteURL, let remote = ServerEndpoint.parseRemote(raw) {
+            self.endpoint = remote
+            self.isRemote = true
+            self.attachedExternal = true
+            self.repoPath = nil
+            self.authSession = AuthTokenStore.load(for: remote.baseURLString)
+        } else {
+            self.repoPath = prefs.resolveRepoPath()
+            if let rp = self.repoPath {
+                self.endpoint = EnvReader.readEndpoint(repoPath: rp)
+            }
+            self.authSession = AuthTokenStore.load(for: self.endpoint.baseURLString)
         }
         installSystemObservers()
     }
@@ -129,23 +146,58 @@ final class ServerManager {
     }
 
     func setRepoPath(_ path: String) {
+        prefs.remoteServerURL = ""
         prefs.repoPathOverride = path
         repoPath = prefs.resolveRepoPath()
         restart()
     }
 
+    func setRemoteServerURL(_ raw: String?) {
+        assert(Thread.isMainThread)
+        pollTimer?.invalidate()
+        pollTimer = nil
+        startAttemptActive = false
+        stopOwned(wait: true)
+        liveQuote = nil
+        unreadCount = 0
+        isSyncRunning = false
+        stale = false
+        staleFile = nil
+        serverAuthEnabled = false
+        serverAuthRequired = false
+        authSession = nil
+        isRefreshingAuth = false
+        let waiters = refreshWaiters
+        refreshWaiters = []
+        waiters.forEach { $0(false) }
+
+        let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        prefs.remoteServerURL = trimmed
+        status = .stopped
+        onAuthChange?()
+        onStateChange?()
+        start()
+    }
+
     func updateSleepAssertion() {
-        let shouldKeepAwake = prefs.preventIdleSleep && (status == .running || status == .starting)
+        let shouldKeepAwake = !isRemote && prefs.preventIdleSleep && (status == .running || status == .starting)
         sleepInhibitor.setEnabled(shouldKeepAwake)
     }
 
     func statePayload() -> [String: Any] {
         var dict: [String: Any] = [
+            "scheme": endpoint.scheme,
             "host": endpoint.connectHost,
             "port": endpoint.port,
             "baseUrl": endpoint.baseURLString,
+            "serverLabel": endpoint.displayLabel,
+            "isRemote": isRemote,
             "status": status.rawValue,
             "attachedExternal": attachedExternal,
+            "authEnabled": serverAuthEnabled,
+            "authRequired": serverAuthRequired,
+            "authUser": authSession?.username ?? "",
+            "remoteServerURL": prefs.resolvedRemoteURL ?? "",
             "repoPath": repoPath ?? "",
             "appVersion": AppConstants.appVersion,
             "launchAtLogin": LaunchAgentManager.isEnabled,
@@ -171,6 +223,51 @@ final class ServerManager {
         if startAttemptActive { return }
         if status == .running, process?.isRunning == true || attachedExternal { return }
 
+        if let raw = prefs.resolvedRemoteURL {
+            guard let remote = ServerEndpoint.parseRemote(raw) else {
+                isRemote = true
+                attachedExternal = true
+                repoPath = nil
+                status = .error
+                lastError = "远程服务器地址格式无效：\(raw)"
+                updateSleepAssertion()
+                onStateChange?()
+                return
+            }
+            isRemote = true
+            attachedExternal = true
+            repoPath = nil
+            endpoint = remote
+            authSession = AuthTokenStore.load(for: remote.baseURLString)
+            status = .starting
+            lastError = nil
+            consecutiveHealthFailures = 0
+            startAttemptActive = true
+            generation += 1
+            let gen = generation
+            updateSleepAssertion()
+            onAuthChange?()
+            onStateChange?()
+
+            checkHealthWithError(timeout: 5.0) { [weak self] ok, info, err in
+                DispatchQueue.main.async {
+                    guard let self = self, self.generation == gen else { return }
+                    if ok {
+                        self.applyHealth(info)
+                        self.finishConnectAfterHealth(generation: gen)
+                    } else {
+                        self.startAttemptActive = false
+                        self.status = .error
+                        self.lastError = Self.formatNetworkError(err, baseURL: remote.baseURLString)
+                        self.updateSleepAssertion()
+                        self.onStateChange?()
+                    }
+                }
+            }
+            return
+        }
+
+        isRemote = false
         repoPath = prefs.resolveRepoPath()
         guard let rp = repoPath else {
             status = .error
@@ -181,6 +278,7 @@ final class ServerManager {
         }
 
         endpoint = EnvReader.readEndpoint(repoPath: rp)
+        authSession = AuthTokenStore.load(for: endpoint.baseURLString)
         status = .starting
         lastError = nil
         attachedExternal = false
@@ -189,6 +287,7 @@ final class ServerManager {
         generation += 1
         let gen = generation
         updateSleepAssertion()
+        onAuthChange?()
         onStateChange?()
 
         // First probe whether the configured port already hosts a healthy AIStock4A backend.
@@ -196,10 +295,9 @@ final class ServerManager {
             DispatchQueue.main.async {
                 guard let self = self, self.generation == gen else { return }
                 if ok {
-                    self.startAttemptActive = false
                     self.attachedExternal = true
                     self.applyHealth(info)
-                    self.markReady()
+                    self.finishConnectAfterHealth(generation: gen)
                 } else {
                     self.spawnBackend(repoPath: rp, generation: gen)
                 }
@@ -207,8 +305,254 @@ final class ServerManager {
         }
     }
 
+    private func finishConnectAfterHealth(generation gen: Int) {
+        guard self.generation == gen else { return }
+        if !serverAuthRequired {
+            startAttemptActive = false
+            markReady()
+            return
+        }
+        guard let sess = authSession, !sess.accessToken.isEmpty else {
+            startAttemptActive = false
+            transitionToAuthRequired()
+            return
+        }
+        guard let url = URL(string: endpoint.baseURLString + "/api/auth/me") else {
+            startAttemptActive = false
+            transitionToAuthRequired()
+            return
+        }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 5.0)
+        req.httpMethod = "GET"
+        req.setValue("Bearer \(sess.accessToken)", forHTTPHeaderField: "Authorization")
+        session.dataTask(with: req) { [weak self] _, resp, err in
+            DispatchQueue.main.async {
+                guard let self = self, self.generation == gen else { return }
+                if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) {
+                    self.startAttemptActive = false
+                    self.markReady()
+                } else if let http = resp as? HTTPURLResponse, http.statusCode == 401 {
+                    self.refreshAccessToken { ok in
+                        guard self.generation == gen else { return }
+                        self.startAttemptActive = false
+                        if ok {
+                            self.markReady()
+                        } else {
+                            self.clearStoredSession()
+                            self.transitionToAuthRequired()
+                        }
+                    }
+                } else {
+                    self.startAttemptActive = false
+                    self.status = .error
+                    self.lastError = Self.formatNetworkError(err, baseURL: self.endpoint.baseURLString)
+                    self.updateSleepAssertion()
+                    self.onStateChange?()
+                }
+            }
+        }.resume()
+    }
+
+    private func transitionToAuthRequired() {
+        pollTimer?.invalidate()
+        pollTimer = nil
+        startAttemptActive = false
+        liveQuote = nil
+        unreadCount = 0
+        isSyncRunning = false
+        status = .authRequired
+        lastError = nil
+        updateSleepAssertion()
+        onAuthChange?()
+        onStateChange?()
+    }
+
+    private func clearStoredSession() {
+        AuthTokenStore.clear(for: endpoint.baseURLString)
+        authSession = nil
+    }
+
+    func login(username: String, password: String, completion: @escaping (Bool, String?) -> Void) {
+        assert(Thread.isMainThread)
+        let u = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !u.isEmpty, !password.isEmpty else {
+            completion(false, "请填写用户名和密码")
+            return
+        }
+        guard let url = URL(string: endpoint.baseURLString + "/api/auth/login"),
+              let body = try? JSONSerialization.data(withJSONObject: ["username": u, "password": password]) else {
+            completion(false, "服务器地址无效")
+            return
+        }
+        let targetBase = endpoint.baseURLString
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 10.0)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+        session.dataTask(with: req) { [weak self] data, resp, err in
+            DispatchQueue.main.async {
+                guard let self = self, self.endpoint.baseURLString == targetBase else { return }
+                if let err = err {
+                    completion(false, Self.formatNetworkError(err, baseURL: targetBase))
+                    return
+                }
+                let obj = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                      let obj = obj,
+                      let sess = Self.parseAuthSession(obj, fallbackRefresh: "", fallbackUser: u) else {
+                    let detail = (obj?["detail"] as? String) ?? (obj?["message"] as? String)
+                    let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                    completion(false, detail ?? "登录失败（HTTP \(code)）")
+                    return
+                }
+                self.authSession = sess
+                AuthTokenStore.save(sess, for: targetBase)
+                self.generation += 1
+                self.startAttemptActive = false
+                self.onAuthChange?()
+                self.markReady()
+                completion(true, nil)
+            }
+        }.resume()
+    }
+
+    func logout(notifyServer: Bool = true) {
+        assert(Thread.isMainThread)
+        if notifyServer, let tok = authSession?.accessToken,
+           let url = URL(string: endpoint.baseURLString + "/api/auth/logout") {
+            var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 4.0)
+            req.httpMethod = "POST"
+            req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
+            session.dataTask(with: req) { _, _, _ in }.resume()
+        }
+        clearStoredSession()
+        liveQuote = nil
+        unreadCount = 0
+        isSyncRunning = false
+        generation += 1
+        if serverAuthRequired {
+            transitionToAuthRequired()
+        } else {
+            onAuthChange?()
+            onStateChange?()
+        }
+    }
+
+    func handleWebAuthRequired() {
+        assert(Thread.isMainThread)
+        guard status != .authRequired else { return }
+        clearStoredSession()
+        if serverAuthRequired {
+            generation += 1
+            transitionToAuthRequired()
+        } else {
+            onAuthChange?()
+            onStateChange?()
+        }
+    }
+
+    func updateAuthFromWeb(accessToken: String, refreshToken: String, username: String, role: String) {
+        assert(Thread.isMainThread)
+        guard !accessToken.isEmpty else { return }
+        let sess = AuthSession(
+            accessToken: accessToken,
+            refreshToken: refreshToken.isEmpty ? (authSession?.refreshToken ?? "") : refreshToken,
+            username: username.isEmpty ? (authSession?.username ?? "") : username,
+            role: role.isEmpty ? (authSession?.role ?? "admin") : role
+        )
+        authSession = sess
+        AuthTokenStore.save(sess, for: endpoint.baseURLString)
+        onStateChange?()
+    }
+
+    private func refreshAccessToken(completion: @escaping (Bool) -> Void) {
+        assert(Thread.isMainThread)
+        if isRefreshingAuth {
+            refreshWaiters.append(completion)
+            return
+        }
+        guard let rt = authSession?.refreshToken, !rt.isEmpty,
+              let url = URL(string: endpoint.baseURLString + "/api/auth/refresh"),
+              let body = try? JSONSerialization.data(withJSONObject: ["refresh_token": rt]) else {
+            completion(false)
+            return
+        }
+        let targetBase = endpoint.baseURLString
+        let gen = generation
+        let prevUser = authSession?.username ?? ""
+        isRefreshingAuth = true
+        refreshWaiters.append(completion)
+
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 8.0)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+        session.dataTask(with: req) { [weak self] data, resp, _ in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                let waiters = self.refreshWaiters
+                self.refreshWaiters = []
+                self.isRefreshingAuth = false
+
+                guard self.generation == gen, self.endpoint.baseURLString == targetBase,
+                      let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                      let data = data,
+                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let sess = Self.parseAuthSession(obj, fallbackRefresh: rt, fallbackUser: prevUser) else {
+                    waiters.forEach { $0(false) }
+                    return
+                }
+                self.authSession = sess
+                AuthTokenStore.save(sess, for: targetBase)
+                self.onAuthChange?()
+                self.onStateChange?()
+                waiters.forEach { $0(true) }
+            }
+        }.resume()
+    }
+
+    private static func parseAuthSession(_ obj: [String: Any], fallbackRefresh: String, fallbackUser: String) -> AuthSession? {
+        guard let access = obj["access_token"] as? String, !access.isEmpty else { return nil }
+        let refresh = (obj["refresh_token"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? fallbackRefresh
+        let userDict = obj["user"] as? [String: Any]
+        let username = (userDict?["username"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? fallbackUser
+        let role = (userDict?["role"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "admin"
+        return AuthSession(accessToken: access, refreshToken: refresh, username: username, role: role)
+    }
+
+    private static func formatNetworkError(_ err: Error?, baseURL: String) -> String {
+        if let ns = err as NSError?, ns.domain == NSURLErrorDomain {
+            switch ns.code {
+            case NSURLErrorSecureConnectionFailed,
+                 NSURLErrorServerCertificateHasBadDate,
+                 NSURLErrorServerCertificateUntrusted,
+                 NSURLErrorServerCertificateHasUnknownRoot,
+                 NSURLErrorServerCertificateNotYetValid:
+                return "HTTPS 证书不受信任（\(baseURL)）。请先将自签 CA 根证书导入 macOS「钥匙串访问」并设为始终信任。"
+            case NSURLErrorAppTransportSecurityRequiresSecureConnection:
+                return "系统禁止明文 HTTP 连接（\(baseURL)），请改用 https:// 地址。"
+            case NSURLErrorTimedOut:
+                return "连接远程服务器超时（\(baseURL)），请检查网络或云端防火墙端口。"
+            case NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost, NSURLErrorNetworkConnectionLost, NSURLErrorNotConnectedToInternet:
+                return "无法连接远程服务器（\(baseURL)），请确认地址、端口和服务已启动。"
+            default:
+                break
+            }
+        }
+        return "无法连接远程服务器（\(baseURL)），请检查服务状态或网络。"
+    }
+
     func restart() {
         assert(Thread.isMainThread)
+        if isRemote {
+            pollTimer?.invalidate()
+            pollTimer = nil
+            startAttemptActive = false
+            status = .stopped
+            onStateChange?()
+            start()
+            return
+        }
         if attachedExternal { return }
         pollTimer?.invalidate()
         pollTimer = nil
@@ -385,9 +729,8 @@ final class ServerManager {
                 DispatchQueue.main.async {
                     guard self.generation == gen else { return }
                     if ok {
-                        self.startAttemptActive = false
                         self.applyHealth(info)
-                        self.markReady()
+                        self.finishConnectAfterHealth(generation: gen)
                     } else {
                         self.waitForHealth(generation: gen, remaining: remaining - 1)
                     }
@@ -455,14 +798,19 @@ final class ServerManager {
     }
 
     private func pollTick() {
+        if status == .authRequired { return }
         let gen = generation
-        checkHealth(timeout: 2.5) { [weak self] ok, info in
+        checkHealth(timeout: isRemote ? 4.0 : 2.5) { [weak self] ok, info in
             DispatchQueue.main.async {
-                guard let self = self, self.generation == gen else { return }
+                guard let self = self, self.generation == gen, self.status != .authRequired else { return }
                 if ok {
                     let wasDown = (self.status != .running)
                     self.consecutiveHealthFailures = 0
                     self.applyHealth(info)
+                    if self.serverAuthRequired && self.authSession == nil {
+                        self.transitionToAuthRequired()
+                        return
+                    }
                     if wasDown {
                         self.status = .running
                         self.lastError = nil
@@ -475,9 +823,13 @@ final class ServerManager {
                     self.consecutiveHealthFailures += 1
                     if self.consecutiveHealthFailures >= 3 && self.status == .running {
                         self.status = .error
-                        self.lastError = self.attachedExternal
-                            ? "外部服务已断开连接（:\(self.endpoint.port)）。"
-                            : "无法连接本地后端（:\(self.endpoint.port)）。"
+                        if self.isRemote {
+                            self.lastError = "无法连接远程服务器（\(self.endpoint.displayLabel)）。"
+                        } else {
+                            self.lastError = self.attachedExternal
+                                ? "外部服务已断开连接（:\(self.endpoint.port)）。"
+                                : "无法连接本地后端（:\(self.endpoint.port)）。"
+                        }
                         self.onStateChange?()
                     }
                 }
@@ -522,18 +874,58 @@ final class ServerManager {
         guard let info = info else { return }
         stale = (info["stale"] as? Bool) ?? false
         staleFile = info["code_file"] as? String
+        if let enabled = info["auth_enabled"] as? Bool {
+            serverAuthEnabled = enabled
+        }
+        if let required = info["auth_required"] as? Bool {
+            serverAuthRequired = required
+        }
     }
 
     // MARK: - HTTP Helpers
 
-    private func fetchJSON(path: String, timeout: TimeInterval = 4.0, completion: @escaping ([String: Any]?) -> Void) {
-        guard let url = URL(string: endpoint.baseURLString + path) else {
+    private func fetchJSON(path: String, timeout: TimeInterval = 5.0, allowRetry: Bool = true, completion: @escaping ([String: Any]?) -> Void) {
+        let targetBase = endpoint.baseURLString
+        let gen = generation
+        guard let url = URL(string: targetBase + path) else {
             completion(nil)
             return
         }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: timeout)
         req.httpMethod = "GET"
-        session.dataTask(with: req) { data, resp, _ in
+        if path != "/api/health", let tok = authSession?.accessToken, !tok.isEmpty {
+            req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
+        }
+        session.dataTask(with: req) { [weak self] data, resp, _ in
+            guard let self = self else { completion(nil); return }
+            if let http = resp as? HTTPURLResponse, http.statusCode == 401, path != "/api/health" {
+                if allowRetry {
+                    DispatchQueue.main.async {
+                        guard self.generation == gen, self.endpoint.baseURLString == targetBase else {
+                            completion(nil)
+                            return
+                        }
+                        self.refreshAccessToken { ok in
+                            if ok {
+                                self.fetchJSON(path: path, timeout: timeout, allowRetry: false, completion: completion)
+                            } else {
+                                if self.serverAuthRequired {
+                                    self.handleWebAuthRequired()
+                                }
+                                completion(nil)
+                            }
+                        }
+                    }
+                } else {
+                    DispatchQueue.main.async {
+                        if self.generation == gen && self.serverAuthRequired {
+                            self.handleWebAuthRequired()
+                        }
+                    }
+                    completion(nil)
+                }
+                return
+            }
             guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
                   let data = data,
                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -544,15 +936,29 @@ final class ServerManager {
         }.resume()
     }
 
-    private func checkHealth(timeout: TimeInterval, completion: @escaping (Bool, [String: Any]?) -> Void) {
-        fetchJSON(path: "/api/health", timeout: timeout) { obj in
-            guard let obj = obj,
-                  let data = obj["data"] as? [String: Any],
-                  (data["ok"] as? Bool) == true else {
-                completion(false, nil)
+    private func checkHealthWithError(timeout: TimeInterval, completion: @escaping (Bool, [String: Any]?, Error?) -> Void) {
+        guard let url = URL(string: endpoint.baseURLString + "/api/health") else {
+            completion(false, nil, nil)
+            return
+        }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: timeout)
+        req.httpMethod = "GET"
+        session.dataTask(with: req) { data, resp, err in
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let data = data,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let inner = obj["data"] as? [String: Any],
+                  (inner["ok"] as? Bool) == true else {
+                completion(false, nil, err)
                 return
             }
-            completion(true, data)
+            completion(true, inner, nil)
+        }.resume()
+    }
+
+    private func checkHealth(timeout: TimeInterval, completion: @escaping (Bool, [String: Any]?) -> Void) {
+        checkHealthWithError(timeout: timeout) { ok, info, _ in
+            completion(ok, info)
         }
     }
 
@@ -692,21 +1098,40 @@ final class ServerManager {
         onNewAlerts?(fresh)
     }
 
-    func triggerQuickSync(mode: String = "quick", completion: ((Bool, String) -> Void)? = nil) {
+    func triggerQuickSync(mode: String = "quick", allowRetry: Bool = true, completion: ((Bool, String) -> Void)? = nil) {
         guard ["quick", "rebuild", "eod", "full"].contains(mode),
               let url = URL(string: endpoint.baseURLString + "/api/sync/run"),
               let body = try? JSONSerialization.data(withJSONObject: ["mode": mode]) else {
             completion?(false, "参数无效")
             return
         }
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 5.0)
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 8.0)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let tok = authSession?.accessToken, !tok.isEmpty {
+            req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
+        }
         req.httpBody = body
         session.dataTask(with: req) { [weak self] data, resp, err in
             DispatchQueue.main.async {
                 if let err = err {
                     completion?(false, err.localizedDescription)
+                    return
+                }
+                if let http = resp as? HTTPURLResponse, http.statusCode == 401 {
+                    if allowRetry, let self = self {
+                        self.refreshAccessToken { ok in
+                            if ok {
+                                self.triggerQuickSync(mode: mode, allowRetry: false, completion: completion)
+                            } else {
+                                if self.serverAuthRequired { self.handleWebAuthRequired() }
+                                completion?(false, "请先登录")
+                            }
+                        }
+                    } else {
+                        if self?.serverAuthRequired == true { self?.handleWebAuthRequired() }
+                        completion?(false, "请先登录")
+                    }
                     return
                 }
                 guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),

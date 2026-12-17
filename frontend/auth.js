@@ -1,19 +1,21 @@
-/* 认证组件：token 管理 + 按需登录/注册弹窗（零依赖，无构建）。
+/* 认证组件：token 管理 + 全局 /api/* 鉴权拦截 + 401 自动续期 + 登录弹窗（零依赖，无构建）。
  *
- * 设计口径（按需求）：
- *   - 没有全局登录拦截：大盘/板块/关注/擒龙等所有页面照常浏览，不弹登录；
- *   - 只在触碰「持仓」数据时要求登录：点持仓菜单、点股票池里标了「持仓」的标的；
- *   - 未登录时弹登录/注册框，登录后自动重放刚才被拦下的动作。
+ * 两种后端档位：
+ *   - AUTH_REQUIRED=0（宽松，默认）：按需登录，仅持仓等操作主动调用 requireLogin()；
+ *   - AUTH_REQUIRED=1（强制，远程部署）：访问受保护接口前自动探测 /api/health，未登录时
+ *     弹出不可关闭的登录框并挂起并发请求，登录后自动重放；access_token 过期时自动用
+ *     refresh_token 静默续期并重试一次；allow_register=false 时隐藏注册标签。
  *
  * 暴露 window.AStockAuth：
- *   token() / setTokens(d) / clear() / isLogin()
- *   authHeaders()             → {} 或 {Authorization: Bearer ...}
- *   requireLogin(fn)          → 已登录直接 fn()；否则弹窗，登录成功后 fn()
- *   show(mode)                → 手动打开弹窗（mode='login'|'register'）
+ *   token() / refreshToken() / setTokens(d) / clear() / isLogin()
+ *   isEnabled() / isRequired() / allowRegister() / checkEnabled()
+ *   user() / authHeaders() / api() / refresh() / logout() / syncFromNative(d)
+ *   requireLogin(fn) / show(mode) / close()
  */
 (function () {
   'use strict';
   var KEY = 'astock_auth_v2';
+  var rawFetch = window.fetch ? window.fetch.bind(window) : null;
   var _data = null;
   try { _data = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { _data = null; }
 
@@ -23,8 +25,23 @@
       else localStorage.removeItem(KEY);
     } catch (e) { /* 隐私模式禁用 localStorage：退化为内存态 */ }
   }
-  var _enabled = null;   // null=尚未探测, false=后端关闭登录模块, true=已开启
+
+  function isNativeWebView() {
+    return !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.aistock);
+  }
+  function notifyNative(action, extra) {
+    if (!isNativeWebView()) return;
+    try {
+      var payload = Object.assign({ action: action }, extra || {});
+      window.webkit.messageHandlers.aistock.postMessage(payload);
+    } catch (e) {}
+  }
+
+  var _enabled = null;       // null=尚未探测, false=后端关闭登录模块, true=已开启
+  var _required = false;     // true=全站强制鉴权（AUTH_REQUIRED=1）
+  var _allowRegister = false;
   var _probe = null;
+
   function apiBase() {
     try {
       var q = new URLSearchParams(location.search).get('api');
@@ -34,30 +51,42 @@
       return (u.protocol === 'http:' || u.protocol === 'https:') ? u.origin : '';
     } catch (e) { return ''; }
   }
+
   function checkEnabled() {
     if (_enabled !== null) return Promise.resolve(_enabled);
+    if (!rawFetch) { _enabled = true; return Promise.resolve(true); }
     if (!_probe) {
-      _probe = fetch(apiBase() + '/api/health', { cache: 'no-store' })
+      _probe = rawFetch(apiBase() + '/api/health', { cache: 'no-store' })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (p) {
-          var flag = p && p.data ? p.data.auth_enabled : undefined;
-          _enabled = (flag === false) ? false : true;
+          var d = (p && p.data) || {};
+          _enabled = (d.auth_enabled === false) ? false : true;
+          _required = (_enabled && d.auth_required === true);
+          _allowRegister = (_enabled && d.allow_register === true);
           return _enabled;
         })
-        .catch(function () { _enabled = true; return true; });
+        .catch(function () {
+          _probe = null;
+          _enabled = true;
+          return true;
+        });
     }
     return _probe;
   }
   checkEnabled();
 
   function token() { return _data && _data.access_token ? _data.access_token : ''; }
+  function refreshToken() { return _data && _data.refresh_token ? _data.refresh_token : ''; }
   function isEnabled() { return _enabled !== false; }
+  function isRequired() { return _required === true; }
+  function allowRegister() { return _allowRegister === true; }
   function isLogin() { return _enabled === false || !!token(); }
   function setTokens(d) {
+    if (!d || !d.access_token) { clear(); return; }
     _data = {
       access_token: d.access_token,
-      refresh_token: d.refresh_token,
-      user: d.user || null,
+      refresh_token: d.refresh_token || (_data && _data.refresh_token) || '',
+      user: d.user || (_data && _data.user) || null,
       saved_at: Date.now()
     };
     save();
@@ -66,12 +95,46 @@
   function authHeaders() { return (_enabled === false || !token()) ? {} : { 'Authorization': 'Bearer ' + token() }; }
   function user() { return _data && _data.user ? _data.user : null; }
 
-  // ---------- API（直连当前源，带 token）----------
+  // ---------- 令牌静默续期（并发去重）----------
+  var _refreshPromise = null;
+  function refreshSession(failedToken) {
+    if (failedToken && token() && token() !== failedToken) {
+      return Promise.resolve(true);
+    }
+    var rt = refreshToken();
+    if (!rt || !rawFetch) return Promise.resolve(false);
+    if (_refreshPromise) return _refreshPromise;
+    _refreshPromise = rawFetch(apiBase() + '/api/auth/refresh', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: rt })
+    }).then(function (r) {
+      return r.json().catch(function () { return null; }).then(function (d) {
+        if (!r.ok || !d || !d.access_token) return false;
+        setTokens(d);
+        notifyNative('authUpdated', {
+          access_token: d.access_token,
+          refresh_token: d.refresh_token || '',
+          user: d.user || null
+        });
+        return true;
+      });
+    }).catch(function () {
+      return false;
+    }).finally(function () {
+      _refreshPromise = null;
+    });
+    return _refreshPromise;
+  }
+
+  // ---------- 认证接口直连（绕过 401 拦截器，避免错误密码递归弹窗）----------
   function api(path, method, body) {
     var headers = { 'Content-Type': 'application/json' };
     var h = authHeaders();
     for (var k in h) headers[k] = h[k];
-    return fetch(path, {
+    var url = /^https?:\/\//i.test(path) ? path : (apiBase() + path);
+    return rawFetch(url, {
       method: method || 'GET', cache: 'no-store', headers: headers,
       body: body ? JSON.stringify(body) : undefined
     }).then(function (r) {
@@ -80,8 +143,6 @@
           var e = new Error((p && (p.detail || p.message)) || ('HTTP ' + r.status));
           e.status = r.status; throw e;
         }
-        // 业务接口统一包 {code,data}，但 /api/auth/* 是扁平返回（登录/注册直接给 token）。
-        // 有 data 字段取 data，否则返回整个响应，兼容两套口径。
         if (!p) return null;
         return Object.prototype.hasOwnProperty.call(p, 'data') ? p.data : p;
       });
@@ -89,20 +150,34 @@
   }
 
   // ---------- 弹窗 ----------
-  var _pending = null;   // 登录成功后要重放的动作
+  var _pending = null;
   var _modal = null;
+  var _loginPromise = null;
+  var _loginResolve = null;
+
+  function resolveLoginWaiters() {
+    var fn = _loginResolve;
+    _loginResolve = null;
+    _loginPromise = null;
+    if (fn) fn(true);
+  }
+
+  function whenBodyReady(cb) {
+    if (document.body) { cb(); return; }
+    document.addEventListener('DOMContentLoaded', cb, { once: true });
+  }
 
   function ensureModal() {
-    if (_modal && document.body.contains(_modal)) return _modal;
+    if (_modal && document.body && document.body.contains(_modal)) return _modal;
     var wrap = document.createElement('div');
     wrap.className = 'auth-mask';
     wrap.innerHTML = ''
       + '<style>' + css() + '</style>'
-      + '<div class="auth-box" role="dialog" aria-modal="true" aria-label="登录或注册">'
+      + '<div class="auth-box" role="dialog" aria-modal="true" aria-label="登录">'
       + '  <button class="auth-x" type="button" aria-label="关闭">×</button>'
-      + '  <h4 class="auth-title" id="authTitle">登录后查看持仓</h4>'
-      + '  <div class="auth-desc" id="authDesc">持仓与自动交易属于个人数据，需要登录才能查看</div>'
-      + '  <div class="auth-tabs" role="tablist">'
+      + '  <h4 class="auth-title" id="authTitle">登录 AIStock4A</h4>'
+      + '  <div class="auth-desc" id="authDesc">请输入账号和密码继续访问</div>'
+      + '  <div class="auth-tabs" id="authTabs" role="tablist">'
       + '    <button type="button" data-m="login" class="active" role="tab" aria-selected="true">登录</button>'
       + '    <button type="button" data-m="register" role="tab" aria-selected="false">注册</button>'
       + '  </div>'
@@ -112,7 +187,7 @@
       + '    <div class="auth-msg" id="authMsg"></div>'
       + '    <button type="submit" class="auth-submit" id="authSubmit">登录</button>'
       + '  </form>'
-      + '  <div class="auth-foot" id="authFoot">注册默认由管理员开放；无账号请联系管理员</div>'
+      + '  <div class="auth-foot" id="authFoot">单用户模式 · 请使用管理员账号登录</div>'
       + '</div>';
     document.body.appendChild(wrap);
     _modal = wrap;
@@ -128,34 +203,44 @@
     return wrap;
   }
 
-  // ESC 关闭（仅弹窗显示时生效，不干扰页面其他快捷键）
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && _modal && _modal.classList.contains('show')) close();
   });
 
   var _mode = 'login';
+  function canDismiss() {
+    return !(_required && !token());
+  }
+
   function switchMode(m) {
+    if (m === 'register' && !_allowRegister) m = 'login';
     _mode = m;
     var w = ensureModal();
+    var tabs = w.querySelector('#authTabs');
+    tabs.style.display = _allowRegister ? 'flex' : 'none';
+    w.querySelector('.auth-x').style.display = canDismiss() ? '' : 'none';
     w.querySelectorAll('.auth-tabs button').forEach(function (b) {
       var on = b.dataset.m === m;
       b.classList.toggle('active', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
     w.querySelector('#authSubmit').textContent = (m === 'login' ? '登录' : '注册并登录');
-    w.querySelector('#authTitle').textContent = (m === 'login' ? '登录后查看持仓' : '创建你的账号');
+    w.querySelector('#authTitle').textContent = (m === 'login'
+      ? (_required ? '登录 AIStock4A' : '登录后查看持仓')
+      : '创建你的账号');
     w.querySelector('#authDesc').textContent = (m === 'login'
-      ? '持仓与自动交易属于个人数据，需要登录才能查看'
+      ? (_required ? '当前服务已开启访问鉴权，请登录后继续使用' : '持仓与自动交易属于个人数据，需要登录才能查看')
       : '注册后即可保存自己的持仓、跟踪方案与自动交易设置');
     w.querySelector('#authPass').placeholder = (m === 'login' ? '请输入密码' : '至少 8 位');
     w.querySelector('#authPass').autocomplete = (m === 'login' ? 'current-password' : 'new-password');
     w.querySelector('#authFoot').textContent = (m === 'login'
-      ? '注册默认由管理员开放；无账号请联系管理员'
+      ? (_allowRegister ? '无账号可切换上方标签注册' : '单用户模式 · 请使用管理员账号登录')
       : '新注册账号为普通用户，仅能查看自己的数据');
     msg('');
   }
 
   function msg(text, isErr) {
+    if (!_modal && !document.body) return;
     var el = ensureModal().querySelector('#authMsg');
     el.textContent = text || '';
     el.className = 'auth-msg' + (text ? (isErr ? ' err' : ' ok') : '');
@@ -167,13 +252,28 @@
       checkEnabled().then(function (on) { if (on) show(mode); });
       return;
     }
-    var w = ensureModal();
-    switchMode(mode || 'login');
-    w.classList.add('show');
-    setTimeout(function () { w.querySelector('#authUser').focus(); }, 30);
+    whenBodyReady(function () {
+      var w = ensureModal();
+      switchMode(mode || 'login');
+      w.classList.add('show');
+      setTimeout(function () {
+        var inp = w.querySelector('#authUser');
+        if (inp) inp.focus();
+      }, 30);
+    });
   }
-  function close() {
+  function close(force) {
+    if (!force && !canDismiss()) return;
     if (_modal) _modal.classList.remove('show');
+  }
+
+  function waitForLogin() {
+    if (token()) return Promise.resolve(true);
+    if (!_loginPromise) {
+      _loginPromise = new Promise(function (resolve) { _loginResolve = resolve; });
+      show('login');
+    }
+    return _loginPromise;
   }
 
   function submit() {
@@ -188,10 +288,16 @@
         { username: u, password: p })
       .then(function (d) {
         setTokens(d);
+        notifyNative('authUpdated', {
+          access_token: d.access_token,
+          refresh_token: d.refresh_token || '',
+          user: d.user || null
+        });
         btn.disabled = false; btn.textContent = label;
         msg('登录成功', false);
-        close();
-        // 通知宿主页面：登录态变化，需要按新 owner 重新拉取持仓/盈亏/自选等私有数据。
+        w.querySelector('#authPass').value = '';
+        close(true);
+        resolveLoginWaiters();
         try { window.dispatchEvent(new CustomEvent('astock-auth-changed')); } catch (e) {}
         var fn = _pending; _pending = null;
         if (fn) setTimeout(fn, 0);
@@ -216,46 +322,180 @@
     show('login');
   }
 
-  // 复用页面既有设计语言：变量/圆角/阴影/组件尺寸全部对齐 .modal + .tabs + .mf input，
-  // 深浅主题（html[data-theme]）由 CSS 变量自动跟随，不再自己写死配色。
+  function syncFromNative(d) {
+    if (d && d.access_token) {
+      setTokens(d);
+      close(true);
+      resolveLoginWaiters();
+    } else {
+      clear();
+    }
+    try { window.dispatchEvent(new CustomEvent('astock-auth-changed')); } catch (e) {}
+  }
+
+  function logout() {
+    var p = (token() && rawFetch)
+      ? rawFetch(apiBase() + '/api/auth/logout', { method: 'POST', cache: 'no-store', headers: authHeaders() }).catch(function () {})
+      : Promise.resolve();
+    return p.finally(function () {
+      clear();
+      try { window.dispatchEvent(new CustomEvent('astock-auth-changed')); } catch (e) {}
+      if (isNativeWebView()) notifyNative('authRequired');
+      else if (_required) waitForLogin();
+    });
+  }
+
+  // ---------- 全局 fetch 拦截：统一附加 Bearer 并支持 401 自动续期 ----------
+  function isProtectedRequest(input) {
+    try {
+      var urlStr = (typeof input === 'string')
+        ? input
+        : (input && typeof input.url === 'string' ? input.url : String(input));
+      var u = new URL(urlStr, location.href);
+      var ab = apiBase();
+      if (u.origin !== location.origin && (!ab || u.origin !== ab)) return false;
+      var p = u.pathname;
+      if (p === '/api/health' || p === '/api/auth/login' || p === '/api/auth/register' || p === '/api/auth/refresh') {
+        return false;
+      }
+      return p.indexOf('/api/') === 0 || p.indexOf('/static/ops-config') === 0;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function buildFetchArgs(input, init, bearer, forceBearer) {
+    var isReq = (typeof Request !== 'undefined' && input instanceof Request);
+    var headers = new Headers(init && init.headers ? init.headers : (isReq ? input.headers : undefined));
+    if (bearer && (forceBearer || !headers.has('authorization'))) {
+      headers.set('authorization', 'Bearer ' + bearer);
+    }
+    if (isReq) {
+      var merged = Object.assign({}, init || {}, { headers: headers });
+      return [new Request(input, merged), undefined];
+    }
+    return [input, Object.assign({}, init || {}, { headers: headers })];
+  }
+
+  function makeUnauthorizedResponse() {
+    if (typeof Response !== 'undefined') {
+      return new Response(JSON.stringify({ detail: '未登录或凭据已失效，请先登录' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    return { ok: false, status: 401, json: function () { return Promise.resolve({ detail: '未登录' }); } };
+  }
+
+  if (rawFetch && !window.fetch.__astockAuthWrapped) {
+    var wrappedFetch = async function (input, init) {
+      if (!isProtectedRequest(input)) {
+        return rawFetch(input, init);
+      }
+      if (_enabled === null) {
+        await checkEnabled();
+      }
+      if (_enabled === false) {
+        return rawFetch(input, init);
+      }
+
+      if (_required && !token()) {
+        if (refreshToken()) {
+          await refreshSession('');
+        }
+        if (!token()) {
+          if (isNativeWebView()) {
+            notifyNative('authRequired');
+            return makeUnauthorizedResponse();
+          }
+          await waitForLogin();
+        }
+      }
+
+      var isReq = (typeof Request !== 'undefined' && input instanceof Request);
+      var cloneForRetry = null;
+      if (isReq) {
+        try { cloneForRetry = input.clone(); } catch (e) { cloneForRetry = null; }
+      }
+
+      var usedToken = token();
+      var args = buildFetchArgs(input, init, usedToken, false);
+      var resp = await rawFetch(args[0], args[1]);
+      if (resp.status !== 401) return resp;
+
+      if (refreshToken()) {
+        var refreshed = await refreshSession(usedToken);
+        if (refreshed && token()) {
+          var retrySource = isReq ? (cloneForRetry ? cloneForRetry.clone() : null) : input;
+          if (retrySource !== null) {
+            var retryArgs = buildFetchArgs(retrySource, init, token(), true);
+            resp = await rawFetch(retryArgs[0], retryArgs[1]);
+            if (resp.status !== 401) return resp;
+          }
+        }
+      }
+
+      if (usedToken && token() === usedToken) {
+        clear();
+      }
+      if (_required) {
+        if (isNativeWebView()) {
+          notifyNative('authRequired');
+          return resp;
+        }
+        await waitForLogin();
+        var loginRetrySource = isReq ? cloneForRetry : input;
+        if (loginRetrySource !== null) {
+          var loginArgs = buildFetchArgs(loginRetrySource, init, token(), true);
+          return rawFetch(loginArgs[0], loginArgs[1]);
+        }
+      }
+      return resp;
+    };
+    wrappedFetch.__astockAuthWrapped = true;
+    window.fetch = wrappedFetch;
+  }
+
   function css() {
     return ''
       + '.auth-mask{position:fixed;inset:0;background:rgba(6,9,14,.72);display:none;align-items:center;'
-      +   'justify-content:center;z-index:99999;backdrop-filter:blur(2px)}'
+      +   'justify-content:center;z-index:99999;backdrop-filter:blur(3px)}'
       + '.auth-mask.show{display:flex}'
-      + '.auth-box{background:var(--panel);border:1px solid var(--line);border-radius:12px;'
-      +   'padding:20px 22px;width:min(430px,92vw);max-width:92vw;box-shadow:0 18px 60px rgba(0,0,0,.55);'
-      +   'color:var(--text);position:relative;font-family:inherit}'
+      + '.auth-box{background:var(--panel,var(--card,#1e2026));border:1px solid var(--line,rgba(255,255,255,.12));'
+      +   'border-radius:12px;padding:20px 22px;width:min(400px,92vw);max-width:92vw;'
+      +   'box-shadow:0 18px 60px rgba(0,0,0,.55);color:var(--text,#eef0f4);position:relative;font-family:inherit}'
       + '.auth-x{position:absolute;top:12px;right:12px;width:24px;height:24px;line-height:22px;padding:0;'
-      +   'border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:var(--muted);'
+      +   'border-radius:6px;border:1px solid var(--line,rgba(255,255,255,.12));'
+      +   'background:var(--panel2,var(--card-2,#262932));color:var(--muted,#8a919e);'
       +   'font-size:15px;cursor:pointer;text-align:center}'
-      + '.auth-x:hover{color:var(--text);border-color:var(--accent)}'
+      + '.auth-x:hover{color:var(--text,#eef0f4);border-color:var(--accent,#6c8cff)}'
       + '.auth-title{margin:0 0 4px;font-size:15px;padding-right:26px;font-weight:600;line-height:1.4}'
-      + '.auth-desc{font-size:12px;color:var(--muted);margin-bottom:14px;line-height:1.6}'
+      + '.auth-desc{font-size:12px;color:var(--muted,#8a919e);margin-bottom:14px;line-height:1.6}'
       + '.auth-tabs{display:flex;gap:6px;margin-bottom:14px}'
-      + '.auth-tabs button{flex:1;background:transparent;border:1px solid transparent;color:var(--muted);'
+      + '.auth-tabs button{flex:1;background:transparent;border:1px solid transparent;color:var(--muted,#8a919e);'
       +   'padding:7px 18px;border-radius:8px;cursor:pointer;font-size:14px}'
-      + '.auth-tabs button:hover{color:var(--text);background:var(--panel2)}'
-      + '.auth-tabs button.active{color:#fff;background:var(--accent);border-color:transparent;'
+      + '.auth-tabs button:hover{color:var(--text,#eef0f4);background:var(--panel2,var(--card-2,#262932))}'
+      + '.auth-tabs button.active{color:#fff;background:var(--accent,#6c8cff);border-color:transparent;'
       +   'box-shadow:0 2px 10px rgba(77,141,255,.35)}'
-      + '.auth-field{display:flex;flex-direction:column;gap:5px;margin-bottom:11px;font-size:12px;color:var(--muted)}'
-      + '.auth-box input{background:var(--panel2);border:1px solid var(--line);color:var(--text);'
-      +   'border-radius:8px;padding:8px 10px;font-size:13px;outline:none;width:100%;box-sizing:border-box}'
-      + '.auth-box input::placeholder{color:var(--muted);opacity:.75}'
-      + '.auth-box input:focus{border-color:var(--accent)}'
-      + '.auth-msg{min-height:16px;font-size:12px;margin:2px 0 6px;color:var(--muted)}'
+      + '.auth-field{display:flex;flex-direction:column;gap:5px;margin-bottom:11px;font-size:12px;color:var(--muted,#8a919e)}'
+      + '.auth-box input{background:var(--panel2,var(--card-2,#262932));border:1px solid var(--line,rgba(255,255,255,.12));'
+      +   'color:var(--text,#eef0f4);border-radius:8px;padding:8px 10px;font-size:13px;outline:none;width:100%;box-sizing:border-box}'
+      + '.auth-box input::placeholder{color:var(--muted,#8a919e);opacity:.75}'
+      + '.auth-box input:focus{border-color:var(--accent,#6c8cff)}'
+      + '.auth-msg{min-height:16px;font-size:12px;margin:2px 0 6px;color:var(--muted,#8a919e)}'
       + '.auth-msg.err{color:var(--up,#e74c3c)}.auth-msg.ok{color:var(--down,#2ecc71)}'
       + '.auth-submit{width:100%;padding:9px 18px;border-radius:8px;font-size:14px;cursor:pointer;'
-      +   'background:var(--accent);border:1px solid transparent;color:#fff;font-weight:600}'
+      +   'background:var(--accent,#6c8cff);border:1px solid transparent;color:#fff;font-weight:600}'
       + '.auth-submit:hover:not(:disabled){filter:brightness(1.12)}'
       + '.auth-submit:disabled{opacity:.6;cursor:wait}'
-      + '.auth-foot{margin-top:14px;text-align:center;font-size:11px;color:var(--muted)}';
+      + '.auth-foot{margin-top:14px;text-align:center;font-size:11px;color:var(--muted,#8a919e)}';
   }
 
   window.AStockAuth = {
-    token: token, setTokens: setTokens, clear: clear, isLogin: isLogin,
-    isEnabled: isEnabled, checkEnabled: checkEnabled,
-    user: user, authHeaders: authHeaders, api: api,
+    token: token, refreshToken: refreshToken, setTokens: setTokens, clear: clear,
+    isLogin: isLogin, isEnabled: isEnabled, isRequired: isRequired, allowRegister: allowRegister,
+    checkEnabled: checkEnabled, user: user, authHeaders: authHeaders, api: api,
+    refresh: refreshSession, logout: logout, syncFromNative: syncFromNative,
     requireLogin: requireLogin, show: show, close: close
   };
 })();

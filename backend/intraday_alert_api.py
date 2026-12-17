@@ -27,12 +27,8 @@ def _ok(response: Response, data: Any) -> dict[str, Any]:
 
 
 def _require_local(request: Request) -> None:
-    bind_host = (os.environ.get("HOST") or "127.0.0.1").strip().lower()
-    if bind_host not in _LOCAL_HOSTS:
-        raise HTTPException(403, f"HOST={bind_host} 非本机监听地址，已禁止远程修改或测试 Webhook")
-    client_host = (request.client.host if request.client else "") or ""
-    if client_host not in _LOCAL_HOSTS:
-        raise HTTPException(403, "提醒配置接口只允许本机访问（127.0.0.1 / localhost）")
+    from auth_api import require_local_or_admin
+    require_local_or_admin(request, "提醒配置接口")
 
 
 @router.get("/status")
@@ -149,12 +145,11 @@ def alert_scan(request: Request, response: Response, payload: dict = Body(defaul
 def mount(app) -> bool:
     """挂载路由，并在应用 startup/shutdown 时启停盘中提醒守护线程（兼容已有 lifespan）。"""
     from engines import intraday_alert
-    cfg_enabled = (os.environ.get("CONFIG_API_ENABLED") or "1").strip().lower() not in ("0", "false", "no", "off")
-    bind_host = (os.environ.get("HOST") or "127.0.0.1").strip().lower()
-    if cfg_enabled and bind_host in _LOCAL_HOSTS:
+    from auth_api import can_mount_local_or_admin
+    ok, why = can_mount_local_or_admin(app)
+    if ok:
         app.include_router(router)
     else:
-        why = "CONFIG_API_ENABLED=0" if not cfg_enabled else f"HOST={bind_host} 非本机地址"
         print(f"[intraday-alert] {why}，仅保留后台守护线程，未挂载配置与状态路由")
     mon = intraday_alert.get_monitor()
 

@@ -17,6 +17,8 @@ owner 只从 token 解析，请求体/查询参数里的 owner 一律忽略 —�
 from __future__ import annotations
 
 import os
+import threading
+import time
 from typing import Any
 
 from fastapi import APIRouter, Body, FastAPI, HTTPException, Request, Response
@@ -28,12 +30,19 @@ from auth import (AuthConfig, AuthError, UserStore, current_owner, current_user,
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# 未登录也允许的路由：登录本身、健康检查、静态页、运维快照、文档。
+# 未登录也允许的路由：登录、注册、令牌刷新、健康检查与首页外壳。
+# 强制鉴权模式下，/api/upstream/status、OpenAPI 文档与 /static/ops-config* 一律需登录。
 _PUBLIC_EXACT = {
-    "/api/auth/login", "/api/auth/register", "/api/health", "/api/upstream/status", "/",
-    "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc",
+    "/api/auth/login", "/api/auth/register", "/api/auth/refresh", "/api/health", "/",
 }
 _PUBLIC_PREFIX = ("/static",)
+_DOCS_PATHS = {"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
+_LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "0:0:0:0:0:0:0:1"}
+
+_LOGIN_WINDOW_SEC = 300.0
+_LOGIN_MAX_FAILS = 15
+_login_fails: dict[str, list[float]] = {}
+_login_lock = threading.Lock()
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -118,6 +127,105 @@ def _issue(user: dict, cfg: AuthConfig) -> dict:
     }
 
 
+def _env_flag(name: str, default: bool) -> bool:
+    raw = (os.environ.get(name) or "").strip().lower()
+    if not raw:
+        return default
+    return raw not in ("0", "false", "no", "off")
+
+
+def _client_ip(request: Request | None) -> str:
+    if request is None:
+        return "unknown"
+    direct = (request.client.host if request.client else "") or ""
+    if direct in _LOCAL_HOSTS:
+        real_ip = (request.headers.get("x-real-ip") or "").strip()
+        if real_ip:
+            return real_ip
+        xff = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        if xff:
+            return xff
+    return direct or "unknown"
+
+
+def _check_login_rate(ip: str) -> None:
+    now = time.monotonic()
+    cutoff = now - _LOGIN_WINDOW_SEC
+    with _login_lock:
+        if len(_login_fails) > 4096:
+            stale = [k for k, ts in _login_fails.items() if not ts or ts[-1] <= cutoff]
+            for k in stale:
+                _login_fails.pop(k, None)
+        recent = [t for t in _login_fails.get(ip, ()) if t > cutoff]
+        if recent:
+            _login_fails[ip] = recent
+        else:
+            _login_fails.pop(ip, None)
+        if len(recent) >= _LOGIN_MAX_FAILS:
+            raise HTTPException(status_code=429, detail="登录失败次数过多，请 5 分钟后再试")
+
+
+def _record_login_result(ip: str, ok: bool) -> None:
+    now = time.monotonic()
+    cutoff = now - _LOGIN_WINDOW_SEC
+    with _login_lock:
+        if ok:
+            _login_fails.pop(ip, None)
+            return
+        recent = [t for t in _login_fails.get(ip, ()) if t > cutoff]
+        recent.append(now)
+        _login_fails[ip] = recent
+
+
+def auth_required_active(app: Any) -> bool:
+    acfg = getattr(getattr(app, "state", None), "auth_config", None)
+    return bool(acfg and getattr(acfg, "enabled", False) and getattr(acfg, "required", False))
+
+
+def can_mount_local_or_admin(app: Any, allow_remote_flag: str | None = None) -> tuple[bool, str]:
+    """判断敏感运维路由（config / sync / intraday-alert）是否允许挂载。
+
+    - AUTH_REQUIRED=1：认证模块已就绪即挂载，改为在请求级校验管理员 JWT（不受 HOST=0.0.0.0 限制）。
+    - AUTH_REQUIRED=0：沿用旧口径，仅当 HOST 为本机地址时挂载。
+    """
+    if not _env_flag("CONFIG_API_ENABLED", True):
+        return False, "CONFIG_API_ENABLED=0"
+    req_env = _env_flag("AUTH_ENABLED", True) and _env_flag("AUTH_REQUIRED", False)
+    if req_env:
+        if not auth_required_active(app):
+            return False, "AUTH_REQUIRED=1 但认证模块未就绪"
+        if allow_remote_flag and not _env_flag(allow_remote_flag, True):
+            return False, f"{allow_remote_flag}=0"
+        return True, "admin"
+    bind_host = (os.environ.get("HOST") or "127.0.0.1").strip().lower()
+    if bind_host in _LOCAL_HOSTS:
+        return True, "local"
+    return False, f"HOST={bind_host} 非本机地址"
+
+
+def require_local_or_admin(request: Request, label: str = "此接口",
+                           allow_remote_flag: str | None = None) -> None:
+    """请求级守卫：强制鉴权模式下要求已登录 admin（忽略反向代理 127.0.0.1 来源），否则仅限本机直连。"""
+    req_env = _env_flag("AUTH_ENABLED", True) and _env_flag("AUTH_REQUIRED", False)
+    if req_env or auth_required_active(request.app):
+        if not auth_required_active(request.app):
+            raise HTTPException(status_code=503, detail="认证模块未就绪，已拒绝访问")
+        if allow_remote_flag and not _env_flag(allow_remote_flag, True):
+            raise HTTPException(status_code=403, detail=f"{label}已禁止远程访问（{allow_remote_flag}=0）")
+        user = getattr(request.state, "user", None)
+        if not user:
+            raise HTTPException(status_code=401, detail="未登录或凭据已失效，请先登录")
+        if user.get("role") != "admin":
+            raise HTTPException(status_code=403, detail=f"{label}仅超级管理员可访问")
+        return
+    bind_host = (os.environ.get("HOST") or "127.0.0.1").strip().lower()
+    if bind_host not in _LOCAL_HOSTS:
+        raise HTTPException(status_code=403, detail=f"HOST={bind_host} 非本机监听地址，已禁止远程访问")
+    direct = (request.client.host if request.client else "") or ""
+    if direct not in _LOCAL_HOSTS:
+        raise HTTPException(status_code=403, detail=f"{label}只允许本机访问（127.0.0.1 / localhost）")
+
+
 def _require_admin(request: Request) -> dict:
     user = getattr(request.state, "user", None)
     if not user or user.get("role") != "admin":
@@ -129,10 +237,14 @@ def _require_admin(request: Request) -> dict:
 @router.post("/login")
 def login(payload: dict = Body(...), request: Request = None) -> dict:
     cfg, _ = _ctx()
+    ip = _client_ip(request)
+    _check_login_rate(ip)
     store = _store_from_request(request)
     user = store.authenticate(payload.get("username") or "", payload.get("password") or "")
     if not user:
+        _record_login_result(ip, False)
         raise HTTPException(status_code=401, detail="用户名或密码错误")
+    _record_login_result(ip, True)
     return _issue(user, cfg)
 
 
@@ -289,12 +401,14 @@ def install(app: FastAPI, cfg: AuthConfig | None = None,
         request.state.user = user
         try:
             path = request.url.path
-            # 全站强制档：所有 /api/*（白名单外）都要登录
-            must_auth = cfg.required and path_needs_auth(path) and not user
-            # 精准防护（默认开）：宽松档下，改动持仓的写接口仍必须登录。
-            # 这样匿名能看行情和持仓（按需登录体验不变），但删/改/加持仓一律拦下。
-            if not user and cfg.write_guard and needs_write_auth(request.method, path):
-                must_auth = True
+            must_auth = False
+            if request.method != "OPTIONS":
+                # 全站强制档：所有 /api/*（白名单外）、文档与运维快照都要登录
+                must_auth = cfg.required and path_needs_auth(path) and not user
+                # 精准防护（默认开）：宽松档下，改动持仓的写接口仍必须登录。
+                # 这样匿名能看行情和持仓（按需登录体验不变），但删/改/加持仓一律拦下。
+                if not user and cfg.write_guard and needs_write_auth(request.method, path):
+                    must_auth = True
             if must_auth:
                 return JSONResponse({"detail": "未登录或凭据已失效，请先登录"},
                                     status_code=401)
@@ -308,7 +422,9 @@ def install(app: FastAPI, cfg: AuthConfig | None = None,
 
 
 def path_needs_auth(path: str) -> bool:
-    """强制档下需要鉴权的路径：所有 /api/*，白名单除外；静态页始终放行。"""
+    """强制档下需要鉴权的路径：所有 /api/*（白名单除外）、API 文档与运维快照。"""
+    if path in _DOCS_PATHS or path.startswith("/static/ops-config"):
+        return True
     if not path.startswith("/api/"):
         return False
     return not _is_public(path)
@@ -322,4 +438,7 @@ def mount(app: FastAPI) -> tuple[AuthConfig, UserStore] | None:
     return install(app, cfg)
 
 
-__all__ = ["mount", "install", "AuthConfig", "UserStore", "router"]
+__all__ = [
+    "mount", "install", "AuthConfig", "UserStore", "router",
+    "auth_required_active", "can_mount_local_or_admin", "require_local_or_admin",
+]

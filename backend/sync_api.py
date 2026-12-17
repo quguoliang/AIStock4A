@@ -307,12 +307,8 @@ def _ok(response: Response, data: Any) -> dict[str, Any]:
 
 
 def _require_local(request: Request) -> None:
-    bind_host = (os.environ.get("HOST") or "127.0.0.1").strip().lower()
-    if bind_host not in _LOCAL_HOSTS:
-        raise HTTPException(403, f"HOST={bind_host} 非本机监听地址，已禁止远程触发数据同步")
-    client_host = (request.client.host if request.client else "") or ""
-    if client_host not in _LOCAL_HOSTS:
-        raise HTTPException(403, "数据同步接口只允许本机访问（127.0.0.1 / localhost）")
+    from auth_api import require_local_or_admin
+    require_local_or_admin(request, "数据同步接口")
 
 
 @router.get("/status")
@@ -348,10 +344,9 @@ def sync_cancel(request: Request, response: Response):
 
 def mount(app) -> bool:
     """挂载本地数据同步路由，并在应用退出时回收运行中的子进程组。"""
-    cfg_enabled = (os.environ.get("CONFIG_API_ENABLED") or "1").strip().lower() not in ("0", "false", "no", "off")
-    bind_host = (os.environ.get("HOST") or "127.0.0.1").strip().lower()
-    if not (cfg_enabled and bind_host in _LOCAL_HOSTS):
-        why = "CONFIG_API_ENABLED=0" if not cfg_enabled else f"HOST={bind_host} 非本机地址"
+    from auth_api import can_mount_local_or_admin
+    ok, why = can_mount_local_or_admin(app)
+    if not ok:
         print(f"[sync] {why}，未挂载本地数据同步路由")
         return False
 

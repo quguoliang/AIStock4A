@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private var isDarkTheme = true
     private var webLoadedRemote = false
     private var webReady = false
+    private var showingServerConfig = false
     private var pendingTab: String?
     private var lastFallbackSignature: String?
     private var lastClosedByGlobalAt: Date = .distantPast
@@ -167,7 +168,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
         switch server.status {
         case .starting:
-            attr.append(NSAttributedString(string: " 启动中", attributes: [.font: font, .foregroundColor: mutedColor]))
+            attr.append(NSAttributedString(string: server.isRemote ? " 连接中" : " 启动中", attributes: [.font: font, .foregroundColor: mutedColor]))
+        case .authRequired:
+            attr.append(NSAttributedString(string: " 未登录", attributes: [.font: font, .foregroundColor: warnColor]))
         case .error, .stopped:
             attr.append(NSAttributedString(string: " 离线", attributes: [.font: font, .foregroundColor: warnColor]))
         case .running:
@@ -198,7 +201,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         var tipParts = ["AIStock4A"]
         switch server.status {
         case .running:
-            tipParts.append(server.attachedExternal ? "已接管 :\(server.endpoint.port)" : "运行中 :\(server.endpoint.port)")
+            if server.isRemote {
+                tipParts.append("远程 \(server.endpoint.displayLabel)")
+            } else {
+                tipParts.append(server.attachedExternal ? "已接管 :\(server.endpoint.port)" : "运行中 :\(server.endpoint.port)")
+            }
             if let q = server.liveQuote {
                 let sign = q.chg > 0 ? "+" : ""
                 tipParts.append(String(format: "%@ %.2f (%@%.2f%%)", q.name, q.price, sign, q.chg))
@@ -206,7 +213,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             if server.unreadCount > 0 { tipParts.append("未读提醒 \(server.unreadCount) 条") }
             if server.stale { tipParts.append("后端代码已更新，可重启生效") }
         case .starting:
-            tipParts.append("正在启动后端…")
+            tipParts.append(server.isRemote ? "正在连接远程服务…" : "正在启动后端…")
+        case .authRequired:
+            tipParts.append("需要登录 (\(server.endpoint.displayLabel))")
         case .error:
             tipParts.append(server.lastError ?? "服务异常")
         case .stopped:
@@ -237,10 +246,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         let statusLabel: String
         switch server.status {
         case .running:
-            statusLabel = server.attachedExternal
-                ? "AIStock4A · 已接管 (:\(server.endpoint.port))"
-                : "AIStock4A · 运行中 (:\(server.endpoint.port))"
-        case .starting: statusLabel = "AIStock4A · 启动中…"
+            if server.isRemote {
+                statusLabel = "AIStock4A · 远程 (\(server.endpoint.displayLabel))"
+            } else {
+                statusLabel = server.attachedExternal
+                    ? "AIStock4A · 已接管 (:\(server.endpoint.port))"
+                    : "AIStock4A · 运行中 (:\(server.endpoint.port))"
+            }
+        case .starting: statusLabel = server.isRemote ? "AIStock4A · 连接中…" : "AIStock4A · 启动中…"
+        case .authRequired: statusLabel = "AIStock4A · 未登录 (\(server.endpoint.displayLabel))"
         case .error: statusLabel = "AIStock4A · 服务异常"
         case .stopped: statusLabel = "AIStock4A · 已停止"
         }
@@ -258,18 +272,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         syncItem.isEnabled = (server.status == .running && !server.isSyncRunning)
         menu.addItem(syncItem)
 
-        let restartItem = makeItem("重启后台服务", action: #selector(menuRestart))
-        restartItem.isEnabled = !server.attachedExternal
-        menu.addItem(restartItem)
+        if server.isRemote {
+            menu.addItem(makeItem("重新连接远程服务", action: #selector(menuRestart)))
+        } else {
+            let restartItem = makeItem("重启后台服务", action: #selector(menuRestart))
+            restartItem.isEnabled = !server.attachedExternal
+            menu.addItem(restartItem)
+        }
         menu.addItem(.separator())
 
         let launchItem = makeItem("开机自动启动", action: #selector(menuToggleLaunch))
         launchItem.state = LaunchAgentManager.isEnabled ? .on : .off
         menu.addItem(launchItem)
 
-        let sleepItem = makeItem("锁屏保活（防空闲睡眠）", action: #selector(menuToggleSleep))
-        sleepItem.state = prefs.preventIdleSleep ? .on : .off
-        menu.addItem(sleepItem)
+        if !server.isRemote {
+            let sleepItem = makeItem("锁屏保活（防空闲睡眠）", action: #selector(menuToggleSleep))
+            sleepItem.state = prefs.preventIdleSleep ? .on : .off
+            menu.addItem(sleepItem)
+        }
 
         let notifItem = makeItem("桌面弹窗通知", action: #selector(menuToggleNotif))
         notifItem.state = prefs.desktopNotifications ? .on : .off
@@ -280,12 +300,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         menu.addItem(idxItem)
         menu.addItem(.separator())
 
-        menu.addItem(makeItem("查看运行日志", action: #selector(menuOpenLog)))
-        menu.addItem(makeItem("打开项目目录", action: #selector(menuOpenRepo)))
-        menu.addItem(makeItem("重新指定项目目录…", action: #selector(menuChooseRepo)))
+        menu.addItem(makeItem("配置远程服务器…", action: #selector(menuOpenServerConfig)))
+        if let user = server.authSession?.username, !user.isEmpty {
+            menu.addItem(makeItem("退出登录（\(user)）", action: #selector(menuLogout)))
+        }
+        if !server.isRemote {
+            menu.addItem(makeItem("查看运行日志", action: #selector(menuOpenLog)))
+            menu.addItem(makeItem("打开项目目录", action: #selector(menuOpenRepo)))
+            menu.addItem(makeItem("重新指定项目目录…", action: #selector(menuChooseRepo)))
+        }
         menu.addItem(.separator())
 
-        let quitTitle = server.attachedExternal ? "退出图标（保留外部服务）" : "退出 AIStock4A"
+        let quitTitle = (!server.isRemote && server.attachedExternal) ? "退出图标（保留外部服务）" : "退出 AIStock4A"
         menu.addItem(makeItem(quitTitle, action: #selector(menuQuit)))
         return menu
     }
@@ -322,6 +348,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     @objc private func menuOpenLog() { openLogFile() }
     @objc private func menuOpenRepo() { openRepoFolder() }
     @objc private func menuChooseRepo() { chooseRepoFolder() }
+    @objc private func menuOpenServerConfig() {
+        showingServerConfig = true
+        webLoadedRemote = false
+        webReady = false
+        lastFallbackSignature = nil
+        showPopover(fromClick: false, clickPoint: nil)
+        renderFallbackPage()
+    }
+    @objc private func menuLogout() {
+        showingServerConfig = false
+        webLoadedRemote = false
+        webReady = false
+        lastFallbackSignature = nil
+        server.logout()
+        renderFallbackPage()
+    }
     @objc private func menuQuit() { NSApp.terminate(nil) }
 
     // MARK: - Floating Panel & WebView
@@ -472,6 +514,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         panel.setFrame(frame, display: true)
         panel.invalidateShadow()
 
+        let needsInputFocus = showingServerConfig || server.status == .authRequired
+        if needsInputFocus {
+            NSApp.activate(ignoringOtherApps: true)
+        }
         if !panel.isVisible {
             panel.alphaValue = 0
             panel.orderFrontRegardless()
@@ -488,7 +534,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             panel.makeKey()
         }
 
-        if server.status == .running {
+        if showingServerConfig {
+            renderFallbackPage()
+        } else if server.status == .running {
             if !webLoadedRemote {
                 loadRemotePopover()
             } else if webReady {
@@ -525,9 +573,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             self.closePopover()
         }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            if event.keyCode == 53, self?.panel.isVisible == true { // Esc
-                self?.closePopover()
+            guard let self = self, self.panel.isVisible else { return event }
+            if event.keyCode == 53 { // Esc
+                self.closePopover()
                 return nil
+            }
+            if event.modifierFlags.contains(.command),
+               let chars = event.charactersIgnoringModifiers?.lowercased() {
+                switch chars {
+                case "v": if NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: nil) { return nil }
+                case "c": if NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil) { return nil }
+                case "x": if NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: nil) { return nil }
+                case "a": if NSApp.sendAction(#selector(NSResponder.selectAll(_:)), to: nil, from: nil) { return nil }
+                default: break
+                }
             }
             return event
         }
@@ -544,30 +603,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
     }
 
+    private func installAuthUserScript() {
+        let controller = webView.configuration.userContentController
+        controller.removeAllUserScripts()
+        guard let jsonStr = server.authSession?.webStorageJSONString,
+              let encoded = try? JSONSerialization.data(withJSONObject: [jsonStr]),
+              let literal = String(data: encoded, encoding: .utf8) else {
+            let clearScript = WKUserScript(
+                source: "try{localStorage.removeItem('astock_auth_v2');}catch(e){}",
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: true
+            )
+            controller.addUserScript(clearScript)
+            return
+        }
+        let source = "try{localStorage.setItem('astock_auth_v2', (\(literal))[0]);}catch(e){}"
+        controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+
     private func loadRemotePopover() {
         let token = Int(Date().timeIntervalSince1970)
         guard let url = URL(string: "\(server.endpoint.baseURLString)/static/popover.html?v=\(token)") else { return }
+        installAuthUserScript()
+        showingServerConfig = false
         webLoadedRemote = true
         webReady = false
         lastFallbackSignature = nil
-        let req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 10)
+        let req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 12)
         webView.load(req)
     }
 
     private func renderFallbackPage() {
-        let isErr = (server.status == .error || server.status == .stopped)
-        let title = isErr ? "AIStock4A 启动失败" : "正在启动 AIStock4A…"
-        let detail = isErr
-            ? (server.lastError ?? "无法连接到本地服务。")
-            : "正在后台拉起本地服务（\(server.endpoint.baseURLString)），就绪后将自动加载面板。"
-        let tail = isErr ? server.readLogTail(maxBytes: 1800) : ""
-        let sig = "\(server.status.rawValue)|\(detail)|\(tail.count)"
-        if lastFallbackSignature == sig && !webLoadedRemote { return }
-        lastFallbackSignature = sig
-
-        let html = """
-        <!DOCTYPE html>
-        <html lang="zh-CN"><head><meta charset="utf-8"><style>
+        let baseCSS = """
         *{box-sizing:border-box;margin:0;padding:0}
         body{height:100vh;background:#1c1d21;color:#eef0f4;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:28px;text-align:center}
         .logo{width:46px;height:46px;border-radius:12px;background:#141821;border:1px solid rgba(255,255,255,.12);display:grid;place-items:center;margin-bottom:14px}
@@ -576,24 +643,141 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         h2{font-size:15px;font-weight:600;margin-bottom:6px}
         p{font-size:12px;color:#8a919e;line-height:1.5;max-width:360px}
         pre{margin-top:14px;width:100%;max-height:180px;overflow:auto;text-align:left;background:#141519;border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:10px;font-size:10.5px;line-height:1.45;color:#c5cbd6;white-space:pre-wrap;word-break:break-all;font-family:ui-monospace,Menlo,monospace}
-        .btns{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:16px}
-        button{height:28px;padding:0 12px;border-radius:7px;border:1px solid rgba(255,255,255,.12);background:#262932;color:#eef0f4;font-size:12px;cursor:pointer}
-        button.primary{background:rgba(108,140,255,.18);border-color:rgba(108,140,255,.4);color:#8aa4ff}
+        .form{width:100%;max-width:300px;margin-top:14px;text-align:left;display:flex;flex-direction:column;gap:9px}
+        label{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:#8a919e}
+        input{height:34px;padding:0 10px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:#141519;color:#eef0f4;font-size:12.5px;outline:none;width:100%}
+        input:focus{border-color:#6c8cff}
+        .err{min-height:16px;font-size:11.5px;color:#f05252;line-height:1.4;text-align:left}
+        .btns{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:14px}
+        button{height:30px;padding:0 12px;border-radius:7px;border:1px solid rgba(255,255,255,.12);background:#262932;color:#eef0f4;font-size:12px;cursor:pointer}
+        button.primary{background:rgba(108,140,255,.22);border-color:rgba(108,140,255,.48);color:#9eb4ff;font-weight:500}
+        button.full{width:100%;height:34px}
+        button:disabled{opacity:.6;cursor:wait}
         button.danger{color:#f05252}
-        </style></head><body>
-        <div class="logo"><svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M3 16.5L9 10.5L13 14.5L21 6.5" stroke="#ef4444" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-        \(isErr ? "" : "<div class=\"spin\"></div>")
-        <h2>\(escapeHTML(title))</h2>
-        <p>\(escapeHTML(detail))</p>
-        \(tail.isEmpty ? "" : "<pre>\(escapeHTML(tail))</pre>")
-        <div class="btns">
-          \(isErr ? "<button class=\"primary\" onclick=\"send('startServer')\">重试启动</button>" : "")
-          <button onclick="send('openLog')">查看日志</button>
-          <button onclick="send('chooseRepo')">指定项目目录</button>
-          <button class="danger" onclick="send('quitApp')">退出</button>
-        </div>
+        """
+        let logoSVG = "<div class=\"logo\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\"><path d=\"M3 16.5L9 10.5L13 14.5L21 6.5\" stroke=\"#ef4444\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></div>"
+
+        let modeTag: String
+        let bodyHTML: String
+        let extraJS: String
+
+        if showingServerConfig {
+            let currentURL = prefs.resolvedRemoteURL ?? ""
+            modeTag = "cfg|\(currentURL)"
+            bodyHTML = """
+            \(logoSVG)
+            <h2>配置服务器地址</h2>
+            <p>填写云端 HTTPS 地址（如 https://1.2.3.4:18443）。使用自签证书前请先在「钥匙串访问」信任根证书；留空则切回本地模式。</p>
+            <form class="form" id="cfgForm">
+              <label>远程服务器 URL
+                <input id="srvUrl" type="text" placeholder="https://公网IP:18443" value="\(escapeHTML(currentURL))" autocomplete="off" spellcheck="false" />
+              </label>
+              <div class="err" id="srvErr"></div>
+              <button type="submit" class="primary full">保存并连接</button>
+            </form>
+            <div class="btns">
+              \(server.isRemote ? "<button onclick=\"send('saveServerConfig',{url:''})\">切回本地模式</button>" : "")
+              <button onclick="send('cancelServerConfig')">取消</button>
+            </div>
+            """
+            extraJS = """
+            setTimeout(function(){var el=document.getElementById('srvUrl');if(el){el.focus();el.select();}},40);
+            document.getElementById('cfgForm').addEventListener('submit',function(e){
+              e.preventDefault();
+              var v=(document.getElementById('srvUrl').value||'').trim();
+              document.getElementById('srvErr').textContent='';
+              send('saveServerConfig',{url:v});
+            });
+            window.__onServerConfigError=function(m){document.getElementById('srvErr').textContent=m||'地址格式无效';};
+            """
+        } else if server.status == .authRequired {
+            modeTag = "auth|\(server.endpoint.baseURLString)"
+            bodyHTML = """
+            \(logoSVG)
+            <h2>登录 AIStock4A</h2>
+            <p>\(escapeHTML(server.isRemote ? "远程服务：\(server.endpoint.displayLabel)" : "本地服务：\(server.endpoint.displayLabel)"))</p>
+            <form class="form" id="loginForm">
+              <label>用户名
+                <input id="loginUser" type="text" value="admin" placeholder="用户名" autocomplete="username" required />
+              </label>
+              <label>密码
+                <input id="loginPass" type="password" placeholder="请输入密码" autocomplete="current-password" required />
+              </label>
+              <div class="err" id="loginErr"></div>
+              <button type="submit" class="primary full" id="loginBtn">登录</button>
+            </form>
+            <div class="btns">
+              <button onclick="send('openServerConfig')">更换服务器</button>
+              <button class="danger" onclick="send('quitApp')">退出</button>
+            </div>
+            """
+            extraJS = """
+            setTimeout(function(){var el=document.getElementById('loginPass');if(el)el.focus();},40);
+            document.getElementById('loginForm').addEventListener('submit',function(e){
+              e.preventDefault();
+              var u=(document.getElementById('loginUser').value||'').trim();
+              var p=document.getElementById('loginPass').value||'';
+              var btn=document.getElementById('loginBtn');
+              document.getElementById('loginErr').textContent='';
+              btn.disabled=true;btn.textContent='登录中…';
+              send('login',{username:u,password:p});
+            });
+            window.__onLoginError=function(m){
+              var btn=document.getElementById('loginBtn');
+              if(btn){btn.disabled=false;btn.textContent='登录';}
+              var err=document.getElementById('loginErr');
+              if(err)err.textContent=m||'登录失败，请重试';
+            };
+            """
+        } else {
+            let isErr = (server.status == .error || server.status == .stopped)
+            let title: String
+            let detail: String
+            if isErr {
+                title = server.isRemote ? "无法连接远程服务" : "AIStock4A 启动失败"
+                detail = server.lastError ?? (server.isRemote ? "无法连接到 \(server.endpoint.baseURLString)。" : "无法连接到本地服务。")
+            } else {
+                title = server.isRemote ? "正在连接 AIStock4A…" : "正在启动 AIStock4A…"
+                detail = server.isRemote
+                    ? "正在连接远程服务（\(server.endpoint.baseURLString)），就绪后将自动加载面板。"
+                    : "正在后台拉起本地服务（\(server.endpoint.baseURLString)），就绪后将自动加载面板。"
+            }
+            let tail = (isErr && !server.isRemote) ? server.readLogTail(maxBytes: 1800) : ""
+            modeTag = "\(server.status.rawValue)|\(server.isRemote)|\(server.endpoint.baseURLString)|\(detail)|\(tail.count)"
+            let localBtns = server.isRemote ? "" : """
+              <button onclick="send('openLog')">查看日志</button>
+              <button onclick="send('chooseRepo')">指定项目目录</button>
+            """
+            let retryLabel = server.isRemote ? "重试连接" : "重试启动"
+            bodyHTML = """
+            \(logoSVG)
+            \(isErr ? "" : "<div class=\"spin\"></div>")
+            <h2>\(escapeHTML(title))</h2>
+            <p>\(escapeHTML(detail))</p>
+            \(tail.isEmpty ? "" : "<pre>\(escapeHTML(tail))</pre>")
+            <div class="btns">
+              \(isErr ? "<button class=\"primary\" onclick=\"send('startServer')\">\(retryLabel)</button>" : "")
+              <button onclick="send('openServerConfig')">配置服务器</button>
+              \(localBtns)
+              <button class="danger" onclick="send('quitApp')">退出</button>
+            </div>
+            """
+            extraJS = ""
+        }
+
+        if lastFallbackSignature == modeTag && !webLoadedRemote { return }
+        lastFallbackSignature = modeTag
+
+        let html = """
+        <!DOCTYPE html>
+        <html lang="zh-CN"><head><meta charset="utf-8"><style>\(baseCSS)</style></head><body>
+        \(bodyHTML)
         <script>
-        function send(a){window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.aistock&&window.webkit.messageHandlers.aistock.postMessage({action:a});}
+        function send(a,extra){
+          var msg=Object.assign({action:a},extra||{});
+          window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.aistock&&window.webkit.messageHandlers.aistock.postMessage(msg);
+        }
+        \(extraJS)
         </script></body></html>
         """
         webView.loadHTMLString(html, baseURL: nil)
@@ -622,8 +806,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             decisionHandler(.allow)
             return
         }
-        if let host = url.host, (host == "127.0.0.1" || host == "localhost" || host == server.endpoint.connectHost),
-           url.port == server.endpoint.port,
+        if let scheme = url.scheme?.lowercased(), scheme == server.endpoint.scheme,
+           let host = url.host?.lowercased(),
+           (host == server.endpoint.connectHost.lowercased() || (!server.isRemote && (host == "127.0.0.1" || host == "localhost"))),
+           (url.port ?? (scheme == "https" ? 443 : 80)) == server.endpoint.port,
            url.path.hasPrefix("/static/popover.html") {
             decisionHandler(.allow)
             return
@@ -659,10 +845,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         case "restartServer":
             menuRestart()
         case "startServer":
+            showingServerConfig = false
             webLoadedRemote = false
             webReady = false
+            lastFallbackSignature = nil
             server.start()
             renderFallbackPage()
+        case "openServerConfig":
+            menuOpenServerConfig()
+        case "cancelServerConfig":
+            showingServerConfig = false
+            lastFallbackSignature = nil
+            if server.status == .running {
+                loadRemotePopover()
+            } else {
+                renderFallbackPage()
+            }
+        case "saveServerConfig":
+            let raw = (body["url"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !raw.isEmpty && ServerEndpoint.parseRemote(raw) == nil {
+                if let d = try? JSONSerialization.data(withJSONObject: ["地址格式无效，请输入如 https://1.2.3.4:18443"]),
+                   let lit = String(data: d, encoding: .utf8) {
+                    evalJS("window.__onServerConfigError && window.__onServerConfigError((\(lit))[0]);")
+                }
+                return
+            }
+            showingServerConfig = false
+            webLoadedRemote = false
+            webReady = false
+            lastFallbackSignature = nil
+            server.setRemoteServerURL(raw)
+            renderFallbackPage()
+        case "login":
+            let u = (body["username"] as? String) ?? ""
+            let p = (body["password"] as? String) ?? ""
+            server.login(username: u, password: p) { [weak self] ok, errMsg in
+                guard let self = self, !ok else { return }
+                let msg = errMsg ?? "登录失败"
+                if let d = try? JSONSerialization.data(withJSONObject: [msg]),
+                   let lit = String(data: d, encoding: .utf8) {
+                    self.evalJS("window.__onLoginError && window.__onLoginError((\(lit))[0]);")
+                }
+            }
+        case "logout":
+            menuLogout()
+        case "authRequired":
+            server.handleWebAuthRequired()
+        case "authUpdated":
+            if let at = body["access_token"] as? String, !at.isEmpty {
+                let rt = (body["refresh_token"] as? String) ?? ""
+                let userDict = body["user"] as? [String: Any]
+                let un = (userDict?["username"] as? String) ?? ""
+                let role = (userDict?["role"] as? String) ?? ""
+                server.updateAuthFromWeb(accessToken: at, refreshToken: rt, username: un, role: role)
+                installAuthUserScript()
+            }
         case "quitApp", "detachAndQuit":
             NSApp.terminate(nil)
         case "openLog":
@@ -746,6 +983,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         server.onStateChange = { [weak self] in
             guard let self = self else { return }
             self.updateStatusBar()
+            if self.showingServerConfig { return }
+            if self.server.status == .authRequired {
+                self.webLoadedRemote = false
+                self.webReady = false
+                self.renderFallbackPage()
+                return
+            }
             if self.webReady && self.server.status == .running {
                 self.pushNativeState()
             } else if !self.webLoadedRemote {
@@ -754,8 +998,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
                 self.pushNativeState()
             }
         }
-        server.onServerReady = { [weak self] in
+        server.onAuthChange = { [weak self] in
             guard let self = self else { return }
+            self.installAuthUserScript()
+            guard self.webReady else { return }
+            if let jsonStr = self.server.authSession?.webStorageJSONString,
+               let encoded = try? JSONSerialization.data(withJSONObject: [jsonStr]),
+               let lit = String(data: encoded, encoding: .utf8) {
+                self.evalJS("window.__onNativeAuth && window.__onNativeAuth(JSON.parse((\(lit))[0]));")
+            } else {
+                self.evalJS("window.__onNativeAuth && window.__onNativeAuth(null);")
+            }
+        }
+        server.onServerReady = { [weak self] in
+            guard let self = self, !self.showingServerConfig else { return }
             if !self.webLoadedRemote {
                 self.loadRemotePopover()
             } else {

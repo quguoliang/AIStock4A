@@ -146,10 +146,15 @@ def _meta() -> dict:
 @app.get("/api/health")
 def health():
     acfg = getattr(app.state, "auth_config", None)
+    enabled = bool(acfg and getattr(acfg, "enabled", False))
+    required = bool(enabled and getattr(acfg, "required", False))
+    allow_reg = (os.environ.get("AUTH_ALLOW_REGISTER") or "").strip().lower() in ("1", "true", "yes", "on")
     return {"code": 0, "data": {
         "ok": True,
         "snapshot": os.path.exists(SNAP),
-        "auth_enabled": bool(acfg and getattr(acfg, "enabled", False)),
+        "auth_enabled": enabled,
+        "auth_required": required,
+        "allow_register": bool(enabled and allow_reg),
         **_code_state(),
     }}
 
@@ -2149,19 +2154,8 @@ if os.path.isdir(FRONTEND):
     app.mount("/static", StaticFiles(directory=FRONTEND), name="static")
 
 
-# ---------------------------------------------------------------- Key 自助配置
-# 只有 POST 端点：影子差分按 openapi 的 GET 路由集合比对（见 tools/diff_apis.py），
-# 纯 POST 不进那份清单，所以默认开启也不打破 32:32。HOST 非本机时 mount() 会
-# 自行拒绝，避免写密钥的接口暴露到公网。设 CONFIG_API_ENABLED=0 可整体关闭。
-if (os.getenv("CONFIG_API_ENABLED") or "1").strip().lower() not in ("0", "false", "no", "off"):
-    try:
-        import config_api
-        config_api.mount(app)
-    except Exception as _ce:                     # noqa: BLE001
-        print(f"[config] 挂载失败，服务照常运行：{type(_ce).__name__}: {_ce}")
-
-
 # ---------------------------------------------------------------- 阶段1：认证与多用户底座
+# 先于 config_api / intraday_alert_api / sync_api 挂载，确保 app.state.auth_config 就绪。
 # 默认宽松（AUTH_REQUIRED=0）：无 token 落 owner=default，现有前端零改动照常用。
 # 挂载失败只降级认证，不影响 Web 服务；AUTH_ENABLED=0 可完全关闭（影子差分用）。
 if (os.getenv("AUTH_ENABLED") or "1").strip().lower() not in ("0", "false", "no", "off"):
@@ -2170,6 +2164,18 @@ if (os.getenv("AUTH_ENABLED") or "1").strip().lower() not in ("0", "false", "no"
         auth_api.mount(app)
     except Exception as _ae:                       # noqa: BLE001
         print(f"[auth] 挂载失败，服务照常运行：{type(_ae).__name__}: {_ae}")
+
+
+# ---------------------------------------------------------------- Key 自助配置
+# 只有 POST 端点：影子差分按 openapi 的 GET 路由集合比对（见 tools/diff_apis.py），
+# 纯 POST 不进那份清单，所以默认开启也不打破 32:32。未开启 AUTH_REQUIRED=1 且 HOST 非本机时
+# mount() 会自行拒绝，避免写密钥的接口暴露到公网。设 CONFIG_API_ENABLED=0 可整体关闭。
+if (os.getenv("CONFIG_API_ENABLED") or "1").strip().lower() not in ("0", "false", "no", "off"):
+    try:
+        import config_api
+        config_api.mount(app)
+    except Exception as _ce:                     # noqa: BLE001
+        print(f"[config] 挂载失败，服务照常运行：{type(_ce).__name__}: {_ce}")
 
 
 try:

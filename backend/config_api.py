@@ -241,9 +241,8 @@ def v_default(key: str) -> str:
 
 
 def _check_local(request: Request) -> None:
-    host = (request.client.host if request.client else "") or ""
-    if host not in _LOCAL_HOSTS:
-        raise HTTPException(403, "配置接口只允许本机访问（127.0.0.1 / localhost）")
+    from auth_api import require_local_or_admin
+    require_local_or_admin(request, "配置接口", allow_remote_flag="CONFIG_API_ALLOW_REMOTE")
 
 
 def _extra_hosts(env_key: str) -> set[str]:
@@ -449,14 +448,11 @@ def test(request: Request, payload: dict | None = Body(default=None)):
 
 
 def mount(app) -> bool:
-    """默认开启；HOST 不是本机地址时拒绝挂载，避免写密钥接口暴露到公网。"""
-    host = (os.environ.get("HOST") or "127.0.0.1").strip().lower()
-    enabled = (os.environ.get("CONFIG_API_ENABLED") or "1").strip().lower()
-    if enabled in ("0", "false", "no", "off"):
-        print("[config] CONFIG_API_ENABLED=0，Key 自助配置未挂载")
-        return False
-    if host not in _LOCAL_HOSTS:
-        print(f"[config] HOST={host} 不是本机地址，为安全起见拒绝挂载 Key 配置接口")
+    """默认开启；AUTH_REQUIRED=1 时允许远程（校验 admin JWT，可用 CONFIG_API_ALLOW_REMOTE=0 关闭），否则仅本机。"""
+    from auth_api import can_mount_local_or_admin
+    ok, why = can_mount_local_or_admin(app, allow_remote_flag="CONFIG_API_ALLOW_REMOTE")
+    if not ok:
+        print(f"[config] {why}，Key 自助配置未挂载")
         return False
     app.include_router(router)
     return True

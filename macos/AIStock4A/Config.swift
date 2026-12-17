@@ -11,16 +11,136 @@ enum AppConstants {
 }
 
 struct ServerEndpoint: Equatable {
+    let scheme: String
     let bindHost: String
     let connectHost: String
     let port: Int
+    let isRemote: Bool
+
+    init(scheme: String = "http", bindHost: String, connectHost: String, port: Int, isRemote: Bool = false) {
+        self.scheme = scheme
+        self.bindHost = bindHost
+        self.connectHost = connectHost
+        self.port = port
+        self.isRemote = isRemote
+    }
+
+    var isDefaultPort: Bool {
+        (scheme == "http" && port == 80) || (scheme == "https" && port == 443)
+    }
 
     var baseURLString: String {
-        "http://\(connectHost):\(port)"
+        let hostPart = (connectHost.contains(":") && !connectHost.hasPrefix("[")) ? "[\(connectHost)]" : connectHost
+        if isDefaultPort {
+            return "\(scheme)://\(hostPart)"
+        }
+        return "\(scheme)://\(hostPart):\(port)"
+    }
+
+    var displayLabel: String {
+        if !isRemote { return ":\(port)" }
+        return isDefaultPort ? connectHost : "\(connectHost):\(port)"
     }
 
     var baseURL: URL {
         URL(string: baseURLString)!
+    }
+
+    static func parseRemote(_ raw: String) -> ServerEndpoint? {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasSuffix("/") { trimmed.removeLast() }
+        guard !trimmed.isEmpty else { return nil }
+        if !trimmed.contains("://") {
+            trimmed = "https://\(trimmed)"
+        }
+        guard let comps = URLComponents(string: trimmed),
+              let rawScheme = comps.scheme?.lowercased(),
+              (rawScheme == "https" || rawScheme == "http"),
+              let host = comps.host, !host.isEmpty else {
+            return nil
+        }
+        let port = comps.port ?? (rawScheme == "https" ? 443 : 80)
+        guard (1...65535).contains(port) else { return nil }
+        return ServerEndpoint(scheme: rawScheme, bindHost: host, connectHost: host, port: port, isRemote: true)
+    }
+}
+
+struct AuthSession: Codable, Equatable {
+    let accessToken: String
+    let refreshToken: String
+    let username: String
+    let role: String
+
+    var webStorageJSONString: String? {
+        var obj: [String: Any] = [
+            "access_token": accessToken,
+            "refresh_token": refreshToken,
+            "saved_at": Int(Date().timeIntervalSince1970 * 1000),
+        ]
+        if !username.isEmpty {
+            obj["user"] = [
+                "username": username,
+                "role": role.isEmpty ? "admin" : role,
+            ]
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: obj) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}
+
+/// Persists per-server auth tokens in `~/Library/Application Support/AIStock4A/auth.json` (0600)
+/// so ad-hoc signed rebuilds do not trigger repeated legacy macOS Keychain prompts.
+enum AuthTokenStore {
+    private static var fileURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
+        return base.appendingPathComponent("AIStock4A", isDirectory: true).appendingPathComponent("auth.json")
+    }
+
+    private static func readAll() -> [String: AuthSession] {
+        guard let data = try? Data(contentsOf: fileURL),
+              let map = try? JSONDecoder().decode([String: AuthSession].self, from: data) else {
+            return [:]
+        }
+        return map
+    }
+
+    private static func writeAll(_ map: [String: AuthSession]) {
+        let fm = FileManager.default
+        let url = fileURL
+        let dir = url.deletingLastPathComponent()
+        do {
+            if !fm.fileExists(atPath: dir.path) {
+                try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            }
+            if map.isEmpty {
+                if fm.fileExists(atPath: url.path) {
+                    try fm.removeItem(at: url)
+                }
+                return
+            }
+            let data = try JSONEncoder().encode(map)
+            try data.write(to: url, options: .atomic)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        } catch {
+            // Non-fatal: session remains in memory for current run.
+        }
+    }
+
+    static func load(for baseURL: String) -> AuthSession? {
+        readAll()[baseURL]
+    }
+
+    static func save(_ session: AuthSession, for baseURL: String) {
+        var map = readAll()
+        map[baseURL] = session
+        writeAll(map)
+    }
+
+    static func clear(for baseURL: String) {
+        var map = readAll()
+        guard map.removeValue(forKey: baseURL) != nil else { return }
+        writeAll(map)
     }
 }
 
@@ -90,6 +210,7 @@ final class AppPreferences {
         static let preventIdleSleep = "preventIdleSleep"
         static let showIndexInMenuBar = "showIndexInMenuBar"
         static let repoPathOverride = "repoPathOverride"
+        static let remoteServerURL = "remoteServerURL"
         static let hasSeededAlerts = "hasSeededAlerts"
         static let seenAlertDate = "seenAlertDate"
         static let seenAlertKeys = "seenAlertKeys"
@@ -128,6 +249,29 @@ final class AppPreferences {
                 defaults.removeObject(forKey: Key.repoPathOverride)
             }
         }
+    }
+
+    /// Stored remote URL override. `nil` falls back to Info.plist `AIStockRemoteURL`; `""` forces local mode.
+    var remoteServerURL: String? {
+        get { defaults.object(forKey: Key.remoteServerURL) as? String }
+        set {
+            if let v = newValue {
+                defaults.set(v, forKey: Key.remoteServerURL)
+            } else {
+                defaults.removeObject(forKey: Key.remoteServerURL)
+            }
+        }
+    }
+
+    var resolvedRemoteURL: String? {
+        let raw: String?
+        if let override = remoteServerURL {
+            raw = override
+        } else {
+            raw = Bundle.main.object(forInfoDictionaryKey: "AIStockRemoteURL") as? String
+        }
+        let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     var hasSeededAlerts: Bool {

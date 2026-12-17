@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>AIStock4A 菜单栏面板</title>
 <script src="/static/echarts.min.js"></script>
+<script src="/static/auth.js"></script>
 <style>
   :root {
     --bg: #1c1d21;
@@ -1067,7 +1068,7 @@
           </div>
           <label class="switch"><input type="checkbox" id="prefLaunch"><span class="slider"></span></label>
         </div>
-        <div class="pref-row">
+        <div class="pref-row" id="prefSleepRow">
           <div class="pref-info">
             <div class="pref-title">锁屏保活（防空闲睡眠）</div>
             <div class="pref-desc">锁屏/息屏时保持服务与巡检；合盖无外屏仍会休眠</div>
@@ -1131,6 +1132,8 @@
           <button class="mini-btn" style="justify-content:center" data-open="/static/config.html">密钥配置</button>
           <button class="mini-btn native-only" style="justify-content:center" id="btnOpenLog">查看日志</button>
           <button class="mini-btn native-only" style="justify-content:center" id="btnOpenRepo">项目目录</button>
+          <button class="mini-btn native-only hidden" style="justify-content:center" id="btnServerConfig">服务器设置</button>
+          <button class="mini-btn native-only hidden" style="justify-content:center" id="btnLogout">退出登录</button>
         </div>
       </div>
     </section>
@@ -1165,6 +1168,10 @@
       host: location.hostname || '127.0.0.1',
       status: 'running',
       attachedExternal: false,
+      isRemote: false,
+      serverLabel: '',
+      authRequired: false,
+      authUser: '',
       launchAtLogin: false,
       desktopNotifications: true,
       notificationAuth: 'unknown',
@@ -1346,8 +1353,10 @@
     const st = state.native.status || 'running';
 
     dot.className = 'status-dot' + (st === 'starting' ? ' starting' : st === 'error' || st === 'stopped' ? ' error' : '');
-    if (st === 'starting') txt.textContent = '启动中';
+    if (st === 'starting') txt.textContent = state.native.isRemote ? '连接中' : '启动中';
+    else if (st === 'authRequired') txt.textContent = '未登录';
     else if (st === 'error' || st === 'stopped') txt.textContent = '未连接';
+    else if (state.native.isRemote) txt.textContent = '远程';
     else if (state.native.attachedExternal) txt.textContent = '已接管';
     else txt.textContent = '运行中';
 
@@ -1361,7 +1370,9 @@
       pill.classList.remove('hidden');
       pill.onclick = () => {
         if (hasNative) {
-          if (state.native.attachedExternal) {
+          if (state.native.isRemote) {
+            showToast('云端后端代码已更新，请在服务器重启服务');
+          } else if (state.native.attachedExternal) {
             showToast('当前服务由外部终端启动，请在终端重启');
           } else {
             showToast('正在重启服务…');
@@ -1373,7 +1384,8 @@
       pill.classList.add('hidden');
     }
 
-    const parts = [':' + (state.native.port || 8100)];
+    const label = state.native.serverLabel || (':' + (state.native.port || 8100));
+    const parts = [label];
     if (state.lastRefreshAt) parts.push('刷新 ' + state.lastRefreshAt);
     if (state.market && state.market.date) parts.push('数据 ' + state.market.date.slice(5));
     $('footerMeta').textContent = parts.join(' · ');
@@ -1382,8 +1394,14 @@
       document.querySelectorAll('.native-only').forEach((el) => el.classList.add('hidden'));
       $('nativePrefsCard').style.display = 'none';
     } else {
-      $('btnRestart').classList.toggle('hidden', !!state.native.attachedExternal);
-      $('btnQuit').textContent = state.native.attachedExternal ? '退出图标' : '退出';
+      const remote = !!state.native.isRemote;
+      $('btnRestart').classList.toggle('hidden', !!state.native.attachedExternal || remote);
+      $('btnOpenLog').classList.toggle('hidden', remote);
+      $('btnOpenRepo').classList.toggle('hidden', remote);
+      $('prefSleepRow').classList.toggle('hidden', remote);
+      $('btnServerConfig').classList.remove('hidden');
+      $('btnLogout').classList.toggle('hidden', !(state.native.authUser || state.native.authRequired));
+      $('btnQuit').textContent = remote ? '退出' : (state.native.attachedExternal ? '退出图标' : '退出');
     }
   }
 
@@ -1403,7 +1421,9 @@
     $('prefSleep').checked = !!n.preventIdleSleep;
     $('prefNotif').checked = !!n.desktopNotifications;
     $('prefIdxBar').checked = !!n.showIndexInMenuBar;
-    $('repoHint').textContent = n.repoPath ? n.repoPath.split('/').pop() : '';
+    $('repoHint').textContent = n.isRemote
+      ? (n.serverLabel || n.host || '远程')
+      : (n.repoPath ? n.repoPath.split('/').pop() : '');
 
     const nd = $('notifDesc');
     if (n.notificationAuth === 'denied') {
@@ -2007,7 +2027,7 @@
     const stale = !!(h && h.stale);
 
     $('svcKpi').innerHTML = `
-      <div class="kpi-cell"><div class="kpi-label">服务状态</div><div class="kpi-val sm ${isOk ? 'down' : 'up'}">${isOk ? '正常' : '离线'}</div><div class="kpi-sub num">:${esc(state.native.port || 8100)}${state.native.attachedExternal ? ' 接管' : ''}</div></div>
+      <div class="kpi-cell"><div class="kpi-label">服务状态</div><div class="kpi-val sm ${isOk ? 'down' : 'up'}">${isOk ? '正常' : '离线'}</div><div class="kpi-sub num truncate">${esc(state.native.serverLabel || (':' + (state.native.port || 8100)))}${state.native.isRemote ? ' 远程' : (state.native.attachedExternal ? ' 接管' : '')}</div></div>
       <div class="kpi-cell"><div class="kpi-label">运行时长</div><div class="kpi-val sm num">${esc(fmtUptime(h && h.boot_at))}</div><div class="kpi-sub num">${esc(h && h.boot_at ? safeTimeHHMM(h.boot_at) + ' 起' : '—')}</div></div>
       <div class="kpi-cell"><div class="kpi-label">定时调度</div><div class="kpi-val sm ${schedOn ? 'down' : 'muted'}">${j ? (schedOn ? '运行中' : '未运行') : '已关闭'}</div><div class="kpi-sub num">${j ? (j.registered + ' 个任务' + (j.dry_run ? '·演练' : '')) : 'SCHEDULER=0'}</div></div>
       <div class="kpi-cell"><div class="kpi-label">代码版本</div><div class="kpi-val sm ${stale ? 'warn' : ''}">${stale ? '待重启' : '最新'}</div><div class="kpi-sub truncate">${esc(stale ? (h.code_file || '已变更') : (h && h.snapshot ? '快照就绪' : '无快照'))}</div></div>`;
@@ -2366,6 +2386,8 @@
   });
   $('btnOpenLog').addEventListener('click', () => postNative('openLog'));
   $('btnOpenRepo').addEventListener('click', () => postNative('openRepo'));
+  $('btnServerConfig').addEventListener('click', () => postNative('openServerConfig'));
+  $('btnLogout').addEventListener('click', () => postNative('logout'));
   $('btnRestart').addEventListener('click', () => {
     showToast('正在重启后台服务…');
     postNative('restartServer');
@@ -2382,6 +2404,12 @@
     if (state.tab === 'market' && state.market) renderMarket();
     if (state.tab === 'alerts') renderAlerts();
     if (state.tab === 'service') renderService();
+  };
+
+  window.__onNativeAuth = function (payload) {
+    if (window.AStockAuth && window.AStockAuth.syncFromNative) {
+      window.AStockAuth.syncFromNative(payload || null);
+    }
   };
 
   window.__onPopoverOpen = function () {
