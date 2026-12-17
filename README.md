@@ -94,6 +94,16 @@ A 股最大特点就是板块快速轮动，热点一日游非常常见。这个
 同一只股票，基本面、资金、技术面一直在变，买入时的逻辑，过一段时间可能已经失效。跟踪页面对单只标的做跨周期数据比对，把不同时间节点的趋势、资金、估值、催化信息放在一起对照，清晰看到逻辑发生了哪些变化：支撑你持仓的利好有没有兑现、有没有新增隐性利空、趋势结构有没有破坏。用来定期复盘、校验当初买入逻辑是否还成立，及时修正观点、调整交易计划，杜绝抱着旧认知硬扛行情变化，让每一笔持仓决策都有持续更新的依据。
 ![跟踪](docs/images/7.png)
 
+## 近期更新（2026-12-16 ~ 2026-12-17）
+
+近期共完成 **8 次提交**，累计变更 **61 个文件**（`+16,273` / `-297` 行），将系统从「盘后只读看板」扩展为具备**盘中实时预警、多端卡片推送、云端 HTTPS 部署与 macOS 菜单栏客户端**的完整研究助手：
+
+- **同花顺扶摇 API 与盘中突破雷达**：新增同花顺数据源（`backend/datasource/hithink.py`）、盘中突破雷达（`engines/intraday_pivot.py`）、集合竞价监测（`engines/auction_watch.py`）与全市场离线同步，前端补充异动解读与热股榜扩展视图（`frontend/hithink_ui.js`）。
+- **盘中买卖点自动巡检与仓位测算**：新增盘中守护线程（`engines/intraday_alert.py`），覆盖持仓动态止损/破位以及自选与全市场 A 档放量突破（`09:45` 盘中预警 + `14:35` 尾盘确认 + `14:40` 无买点小结）；按「大盘阶段总仓位 × 单票上限 × 以损定仓」测算 A 股整手建议股数，并支持大盘 S4 弱市风控与一键同步自选/持仓（`backend/sync_api.py`）。
+- **企微 / 飞书推送卡片升级与移动端适配**：新增多通道 Webhook 推送（`backend/notify.py`，支持域名白名单与防刷屏），升级企业微信 `template_card` 与飞书 Card JSON 2.0 交互卡片；飞书买点卡片重构为「顶部平铺现价与涨跌 + 两行三列（入场参考 / 止损参考 / 评分）+ 底部突破前高与量比」，并针对移动端优化列宽比例（`4:4:2`）、对齐与防折行排版；同步适配前端移动端界面，修复云端 LLM 调用与实时行情刷新问题。
+- **macOS 菜单栏应用与快捷面板**：新增原生 Swift 菜单栏客户端 `AIStock4A.app`（`macos/AIStock4A/`、`macos/build_app.sh`）与快捷弹窗面板（`frontend/popover.html`），支持本地后端自启管理与状态栏快速查看。
+- **云端 HTTPS 部署与单用户登录鉴权**：新增无域名云端一键部署脚本与增量推送工具（`deploy/cloud/setup_cloud.sh`、`deploy/cloud/push.sh`），自动配置 Nginx 高位端口 HTTPS、私有自签根 CA 与 `systemd` 守护；完善单用户登录鉴权与前后端免登开关联动（`backend/auth_api.py`、`frontend/auth.js`），支持菜单栏客户端远程连接云服务器。
+
 ## 快速开始
 
 ### 方式一：一键启动（Windows）
@@ -171,17 +181,23 @@ cd backend
 ```
 backend/
   main.py            FastAPI 服务（GET 查询 + POST 配置/操作）
-  engines/           纯算法：温斯坦阶段 / 利弗莫尔关键点 / 六档记录法 / 周期聚合 / 图表装配
-  datasource/        取数层：腾讯 / 东财资金流(三层降级) / 证据链 / 板块成员
+  engines/           纯算法与盘中引擎：温斯坦阶段 / 利弗莫尔关键点 / 盘中突破雷达 / 盘中巡检提醒 / 集合竞价
+  datasource/        取数层：腾讯 / 同花顺扶摇 / 东财资金流(三层降级) / 证据链 / 板块成员 / 全市场同步
   jobs/              盘后管道：eod / build_snapshot / fetch_news / news_judge / build_cases / tracking_review
   scheduler/         交易日历 / cron / 双后端调度器 / job_defs / 追补
   contracts/         digest / ai_brief / news_patch 三份 pydantic 契约 + 落盘前校验
   producers/         rule / llm_direct / agent / manual 四档解读产出
   db/                SQLite 存储层（Repository + 运行期接线，STORAGE_READ=db 启用）
+  notify.py          多通道 Webhook 推送器（飞书 Card 2.0 / 企微模板卡片 / 钉钉）
+  auth_api.py        单用户 JWT 登录鉴权接口
+  sync_api.py        自选 / 持仓一键同步接口
+  intraday_alert_api.py  盘中巡检配置、试扫与测试推送接口
   tracking_llm.py    分层取证 + LLM 定期跟踪分析 + 数字契约校验
   data_paths.py      统一数据目录解析（ASTOCK_DATA_DIR）
-  config_api.py      Key 自助配置（仅本机、仅 POST、掩码回显）
-frontend/            index.html 单页 + config/jobs/ops 三个运维页
+  config_api.py      Key 自助配置（掩码回显、安全校验）
+frontend/            index.html 单页（含移动端适配）+ popover 菜单栏快捷页 + config/jobs/ops 运维页
+macos/               macOS 原生 Swift 菜单栏应用（AIStock4A.app）与构建脚本
+deploy/cloud/        无域名云端 HTTPS 自签证书部署（setup_cloud.sh / push.sh / README.md）
 tools/               verify.py 安装自检 / importer.py 导入 / verify_storage.py 对账
                      verify_scheduler.py / verify_producers.py / verify_wiring.py 等验收
 docs/                SYSTEM-DESIGN.md 架构与算法详设 / NEWS-PIPELINE.md 资讯链路 / contracts/ JSON Schema
@@ -200,6 +216,7 @@ contrib/private/     私有实现覆盖层（APP_PROFILE=private 时本地加载
 |---|---|
 | `docs/SYSTEM-DESIGN.md` | 架构、算法详设、数据落盘、设计决策 |
 | `docs/NEWS-PIPELINE.md` | 资讯链路逐环节拆解（含排查指南） |
+| `deploy/cloud/README.md` | 云端 HTTPS 自签证书部署与日常推送指南 |
 | `CONTRIBUTING.md` | 参与贡献须知 |
 | `DISCLAIMER.md` / `NOTICE` | 免责声明与许可 |
 
