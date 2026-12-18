@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 from datetime import datetime
 
-from contracts.validate import validate_brief, validate_patch
+from contracts.validate import validate_external_brief, validate_patch
 from producers.base import (DEFAULT_INBOX, Producer, atomic_write_json, fallback,
                             inbox_path, read_json, scan_inbox)
 
@@ -30,7 +30,7 @@ class AgentProducer(Producer):
         delivered = read_json(path)
         if not delivered:
             return fallback(rule, f"agent_pending：未收到 {os.path.relpath(path, self.root)}")
-        res = validate_brief(delivered, row)
+        res = validate_external_brief(delivered, row, rule)
         if not res.ok:
             return fallback(rule, "contract_rejected：" + res.reason)
         out = res.normalized

@@ -46,20 +46,15 @@ def snapshot_rows() -> list[dict]:
     return rows
 
 
-def snapshot_date() -> str:
-    try:
-        with open(os.path.join(SNAP, "market.json"), encoding="utf-8") as f:
-            d = json.load(f).get("date")
-        if d:
-            return d
-    except Exception:
-        pass
-    return datetime.now().strftime("%Y-%m-%d")
-
-
 def main() -> dict:
+    import integrity
+    market, _ = integrity.overview(SNAP)
     rows = snapshot_rows()
-    rec = pnl.record(rows, date=snapshot_date())
+    day = market.get("date")
+    if integrity.trade_block(SNAP, day) or any(
+            r.get("as_of") != day or r.get("batch_id") != market["batch_id"] for r in rows):
+        raise RuntimeError("行情过期、缺失或持仓批次不符，暂停盈亏记账")
+    rec = pnl.record(rows, date=day)
     print(f"[持仓盈亏] {rec['date']} 今日 {rec['day_pnl']:+,.2f} 元 · "
           f"持仓 {rec['total_pnl']:+,.2f} 元 · "
           f"累计 {rec['all_total']:+,.2f} 元（含已实现 {rec['realized_pnl']:+,.2f}）· "

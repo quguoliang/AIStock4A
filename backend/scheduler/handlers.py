@@ -242,11 +242,15 @@ def h_sector_kline_retry(params: dict, ctx: dict) -> dict:
     # 2026-12-07 实证的假象。零增量（上游还没出数）时无需重建。
     tail = (result.get("stdout_tail") or "")
     wrote = ("本次补齐" in tail) or ("写入" in tail and "klines.json 未改动" not in tail)
-    if result.get("returncode") == 0 and wrote:
+    if (result.get("returncode") in (0, 1)
+            and (wrote or "[申万] 同日行情" in tail)):
         try:
-            result["snapshot"] = _subprocess("jobs.build_snapshot", [],
+            result["snapshot"] = _subprocess("jobs.build_snapshot", ["--sectors-only"],
                                              {**ctx, "timeout": 600})
-        except Exception as e:                # noqa: BLE001 补数成功不许被快照拖垮
+            if result["snapshot"].get("returncode") != 0:
+                result["error"] = "行业快照补发失败"
+        except Exception as e:
+            result["error"] = "行业快照补发失败"
             result["snapshot"] = {"ok": False, "reason": f"{type(e).__name__}: {e}"[:140]}
     return result
 
@@ -573,6 +577,8 @@ FIXED_JOBS: tuple[dict, ...] = (
     # （已最新板块跳过），无需额外网络预算即可自动捡回断档。
     {"id": "sector_kline_retry", "job_type": "sector_kline_retry", "cron": "30 18 * * 1-5",
      "params": {}, "note": "板块日K延迟补跑（18:30）：捡回 EOD 时段因临时网络故障漏掉的增量，幂等"},
+    {"id": "sector_kline_late", "job_type": "sector_kline_retry", "cron": "30 22 * * 1-5",
+     "params": {}, "catchup": False, "note": "申万日线晚间发布后复核缺失行业"},
     # 行业口径映射表：从 EOD 拆出，周日凌晨 3 点单独跑。原在盘后和抓数一起跑，
     # 496 个行业的成分股翻页是全天最大突发（1000+ 次 clist），是东财限流主因之一。
     # all_days=True 绕开交易日过滤——周日本就不是交易日。

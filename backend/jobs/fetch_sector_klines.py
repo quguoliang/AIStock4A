@@ -1,20 +1,7 @@
-"""补齐申万二级板块（pt*）的日 K 线：静态种子优先，东财 BK 源兜底。
+"""补齐行业日 K，以沪深300末日为目标。
 
-背景：
-  全新安装时，腾讯 pt 行业指数源只回 1 根 K 线，build_snapshot 算不出
-  MA250/阶段序列，板块页整块无图、指标停在 sectors_meta 静态种子的旧值。
-  补齐有两条来源：
-    1) 静态种子 sector_klines_seed.json（随代码入仓，124 板块 312/512 根，末 11-20）
-       —— 服务器只读本地文件、零网络请求，从根本上绕开东财对云主机 IP 的频率限流。
-    2) 东财 push2his secid=90.BKxxxx —— 种子缺某板块或想刷新到更新日期时才抓。
-  默认种子优先：种子命中即合并，绝不联网；只有种子缺失/覆盖不足的板块才走东财。
-
-设计（每日严格增量，2026-11-25 修正停更缺陷）：
-  · 新鲜度基准 = 非 pt 标的（指数/个股）的末日期；pt 末日期 >= 基准 → 跳过。
-  · 落后 1~STALE_DAYS 天 → 轻量增量：只抓东财最近 LIGHT_LIMIT 根按日期并集合并，
-    不查种子（种子末日期更旧，无意义），串行间隔 REQ_SLEEP 秒，避免盘后突发。
-  · 落后 > STALE_DAYS 天或历史不足 MIN_BARS → 全量补齐：种子优先（零网络），
-    种子未覆盖才抓东财 500 根。单板块有效根数 < MIN_BARS 不覆盖。
+  · 只缺当日一根可取收盘快照。多日缺口走历史接口。
+  · 静态种子仅供无基准的首次历史初始化，禁止冒充最新行情。
   · 落后 > ALERT_LAG_DAYS 天时打印 [WARN]，防止再次「悄悄停更」（11-25 事故）。
   · 连续失败 STREAK_LIMIT 次才暂停，成功即清零，支持断点续跑。
   · 全程原子写 klines.json；任一步异常都不会损坏现有文件。
@@ -95,7 +82,9 @@ def _read(path, default=None):
 def load_store() -> dict[str, list[dict]]:
     """读 klines.json → {code: [bar,...]}（已是标准节点格式）；不存在返回空。"""
     from datasource.base import normalize_nodes
-    raw = _read(KLINE_FILE) or {}
+    raw = _read(KLINE_FILE, {} if not os.path.exists(KLINE_FILE) else None)
+    if not isinstance(raw, dict):
+        raise RuntimeError("行情缓存损坏，禁止覆盖")
     store = {}
     for code, v in raw.items():
         nodes = v.get("nodes") if isinstance(v, dict) else v
@@ -108,10 +97,8 @@ def load_store() -> dict[str, list[dict]]:
 def save_store(store: dict) -> None:
     os.makedirs(RAW, exist_ok=True)
     payload = {c: {"nodes": bars} for c, bars in store.items()}
-    tmp = KLINE_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
-    os.replace(tmp, KLINE_FILE)
+    import integrity
+    integrity.publish(KLINE_FILE, payload)
 
 
 def merge_bars(old: list[dict] | None, incoming: list[dict]) -> list[dict]:
@@ -163,7 +150,7 @@ def _trading_gap(a: str, b: str) -> int:
 
 
 def main(argv=None) -> int:
-    argv = list(argv or [])
+    argv = list(sys.argv[1:] if argv is None else argv)
     ap = argparse.ArgumentParser(description="补齐申万二级板块日K（东财BK源）")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--force", action="store_true")
@@ -186,14 +173,20 @@ def main(argv=None) -> int:
     meta = _read(META_FILE) or {}
     mapdoc = _read(MAP_FILE) or _read(MAP_FILE_FALLBACK) or {}
     bk_map = mapdoc.get("map") or {}
-    if not meta or not bk_map:
+    if not meta or (not bk_map and args.source != "auto"):
         log("[FAIL] 缺少 sectors_meta.json 或 sector_bk_map.json 映射种子", fh)
         fh.close()
         return 1
 
     only = {c.strip().lower() for c in args.only.split(",") if c.strip()} or None
     store = load_store()
-    mdate = market_date(store)
+    mdate = (store.get("sh000300") or [{}])[-1].get("date") or market_date(store)
+    benchmark_dates = {r["date"] for r in store.get("sh000300", [])}
+    import integrity
+    if not args.dry_run and not args.shadow and (not benchmark_dates or mdate != integrity.expected_day()):
+        log("[FAIL] 沪深300未对齐最近收盘日，暂停行业更新", fh)
+        fh.close()
+        return 1
 
     # 静态种子：优先实例目录，回落默认入仓目录；读失败/禁用则为空
     seed: dict[str, list[dict]] = {}
@@ -218,17 +211,18 @@ def main(argv=None) -> int:
         if only and pt not in only:
             continue
         bk = bk_map.get(pt)
-        if not bk:
+        if not bk and args.source != "auto":
             skip.append((pt, "无BK映射"))
             continue
         bars = store.get(pt) or []
         lag = _days_between(bars[-1]["date"], mdate) if (mdate and bars) else 0
-        if not args.force and bars and len(bars) >= args.min and lag <= 0:
+        if (not args.force and bars and len(bars) >= max(276, args.min) and lag == 0
+                and [b["date"] for b in bars[-61:]] == sorted(benchmark_dates)[-61:]):
             skip.append((pt, f"已最新({len(bars)}根,{bars[-1]['date']})"))
             continue
         if lag > ALERT_LAG_DAYS:
             stale_alert.append((pt, lag, bars[-1]["date"] if bars else "无"))
-        if args.force or not bars or len(bars) < args.min or lag > STALE_DAYS:
+        if args.force or not bars or len(bars) < max(276, args.min) or lag > STALE_DAYS:
             mode = "全量"
         else:
             mode = "轻量"
@@ -264,7 +258,7 @@ def main(argv=None) -> int:
     snap, snap_day, snap_note = None, None, ""
     today_iso = datetime.now().strftime("%Y-%m-%d")
     gap = _trading_gap(mdate, today_iso) if mdate else 99
-    only_today = (gap == 1)          # 市场末日恰好是上一个交易日 → 只差今天
+    only_today = (mdate == today_iso)  # 大盘已更新到今天，逐行业再检查是否只缺一根
     if args.source != "legacy" and todo:
         if not only_today:
             snap_note = (f"市场末日 {mdate} 距今天 {today_iso} 隔 {gap} 个工作日，"
@@ -306,12 +300,16 @@ def main(argv=None) -> int:
     streak = 0                      # 连续失败计数（仅东财抓取路径）：单个板块偶发失败跳过即可
     STREAK_LIMIT = 5
     for i, (pt, bk, n, mode, lag) in enumerate(todo, 1):
+        if not bk:
+            continue
         src = "种子"
         local_last = (store.get(pt) or [{}])[-1].get("date")
         # clist 只覆盖「当日一根」：本地末日必须正好是市场末日（即只差今天），
         # 落后多天说明中间还有缺口，硬用 clist 会留下断档，必须逐板块抓 kline。
         can_clist = bool(snap_day and snap and only_today and mode == "轻量"
-                         and local_last == mdate and bk in (snap.get("rows") or {}))
+                         and local_last and _trading_gap(local_last, snap_day) == 1
+                         and bk in (snap.get("rows") or {})
+                         and not snap["rows"][bk].get("ohlc_partial"))
 
         if args.shadow:
             srow = ((snap or {}).get("rows") or {}).get(bk) or {}
@@ -363,7 +361,7 @@ def main(argv=None) -> int:
                 pass
             if not fresh:
                 cand = seed.get(pt) or []
-                if cand and (not local_last or cand[-1]["date"] > local_last):
+                if cand and not mdate and not local_last:
                     fresh = cand
         if can_clist:
             srow = snap["rows"][bk]
@@ -402,6 +400,16 @@ def main(argv=None) -> int:
             if src == "东财":
                 time.sleep(min(0.5 * (2 ** (streak - 1)), REQ_SLEEP))
             continue
+        if not integrity.valid_bars(fresh) or (mdate and fresh[-1]["date"] != mdate):
+            log(f"[WARN] {pt} 行情异常或未对齐 {mdate}，拒写", fh)
+            failed += 1
+            continue
+        if local_last and mode == "轻量":
+            needed = {d for d in benchmark_dates if local_last < d <= mdate}
+            if needed.difference(b["date"] for b in fresh):
+                log(f"[WARN] {pt} 增量数据存在交易日缺口，拒写", fh)
+                failed += 1
+                continue
         # 入库前量纲闸门：同日值若与本地相差 25% 以上，说明两源口径不同，
         # 整批拒写。以前是先 merge 再检测、检测完又因「剩<60根」保留原样，
         # 结果只告警不修，断层永久留库（11-17/11-18 的 106 个板块）。
@@ -491,9 +499,24 @@ def main(argv=None) -> int:
         log(f"③ 无板块补齐成功（不足 {short} · 失败 {failed} · 零增量 {zero_gain}），"
             f"klines.json 未改动", fh)
 
+    if args.source == "auto" and not args.shadow and benchmark_dates:
+        from datasource import shenwan
+        days = sorted(benchmark_dates)
+        missing = {c: meta[c]["name"] for c, *_ in todo
+                   if not shenwan.aligned(store.get(c, []), days)}
+        if missing:
+            try:
+                refreshed = shenwan.refresh(RAW, missing, days, lambda msg: log(msg, fh))
+                log(f"[申万] 更新 {refreshed} 个行业，使用独立日线", fh)
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                log(f"[申万] 暂不可用 {type(exc).__name__}", fh)
+            available = sum(bool(shenwan.cached(RAW, c, days)) for c in missing)
+            log(f"[申万] 同日行情 {available}/{len(missing)}，历史缺口不参与阶段计算", fh)
+            fh.close()
+            return 0 if available == len(missing) else 1
     log(f"完成，耗时 {time.time()-t0:.1f}s", fh)
     fh.close()
-    return 0 if (got or not todo) else 1
+    return 0 if got == len(todo) else 1
 
 
 if __name__ == "__main__":

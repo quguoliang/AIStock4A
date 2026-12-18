@@ -172,7 +172,8 @@ class Scheduler:
             self.backend.add(d["id"], d["cron"], self._run, replace=True)
         self.backend.start()
         self._started = True
-        if self.catchup:
+        # 一次性维护重启可跳过启动追补，不影响后续定时任务和看门狗。
+        if self.catchup and not _flag("SCHEDULER_SKIP_STARTUP_CATCHUP", False):
             threading.Thread(target=self.run_catchup, name="astock-catchup",
                              daemon=True).start()
         if self._watchdog_enabled:

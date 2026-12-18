@@ -4,14 +4,14 @@
   1. 持仓（store.load）：
        · stop_exit      现价 ≤ 动态止损线（stops.json：成本底线 / 滚动止盈 / 关键破位）
                         —— 全交易时段触发（含 09:30–09:45 早盘，不依赖量能折算）
-       · stop_warn      止损线 < 现价 ≤ 止损线 × 1.03（距止损 ≤3%）
+       · stop_warn      现价高于持仓动态止损且距离小于现价的 3%
                         —— 09:45 后触发（若当日已触发 stop_exit 则抑制）
        · sell_breakdown 现价 < 前 60 日最低收盘（pivot_low60）且 预估全天量 ≥ 1.3 × MA50
-                        —— 09:45 后盘中预警 + 14:35 尾盘确认各推一次
+                        —— 09:45 后盘中预警 + 14:35 尾盘复核各推一次
   2. 自选（watchstore.load）：
        · buy_breakout   阶段属于 S1末 / S1末临界 / S2*，现价 > 前 60 日最高收盘（next_pivot），
                         且 预估全天量 ≥ 1.3 × MA50
-                        —— 09:45 后盘中预警 + 14:35 尾盘确认各推一次
+                        —— 09:45 后盘中预警 + 14:35 尾盘复核各推一次
 
 防刷屏与持久化：
   · 仅在状态首次进入或从 alert（09:45–14:35）升级为 confirm（14:35–15:00）时发送；
@@ -33,6 +33,8 @@ import tempfile
 import threading
 import time
 import uuid
+
+import integrity
 from datetime import datetime, time as _time, timedelta, timezone
 from typing import Any
 
@@ -654,6 +656,9 @@ def _fetch_quotes(codes: list[str]) -> tuple[dict[str, dict], list[str]]:
             sources.append("tencent")
     except Exception:
         pass
+    now = _now_cn()
+    if _is_open_session(now)[0]:
+        quotes = integrity.fresh_quotes(quotes, now)
     missing = [c for c in uniq if not (quotes.get(c) or {}).get("price")]
     if missing:
         try:
@@ -686,20 +691,20 @@ def _format_event_line(ev: dict[str, Any]) -> str:
         if ev.get("grade"):
             extra += f" | 预估分 `{ev.get('quality')}`（{ev['grade']}档）"
         if ev.get("stop") and not ev.get("sizing"):
-            extra += f" | 参考止损 `{ev['stop']:.2f}`"
+            extra += f" | 突破测算止损 `{ev['stop']:.2f}`"
         parts.append(extra)
     sz = ev.get("sizing")
     if isinstance(sz, dict):
         if sz.get("shares", 0) > 0:
             s_line = (
-                f"  建议仓位：**约 `{sz['shares']}` 股**（约 `{sz['amount']:,}` 元 · 占 `{sz['pct_of_cap']}%`）"
-                f" | 止损 `{sz['stop']:.2f}`（-{sz['stop_pct']}%，约亏 `{sz['max_loss']:,}` 元）"
+                f"  模拟仓位上限：**约 `{sz['shares']}` 股**（约 `{sz['amount']:,}` 元 · 占 `{sz['pct_of_cap']}%`）"
+                f" | 突破测算止损 `{sz['stop']:.2f}`（-{sz['stop_pct']}%，约亏 `{sz['max_loss']:,}` 元）"
             )
             if ev.get("phase") == "alert" and sz.get("half_shares", 0) >= sz.get("min_lot", 100):
-                s_line += f"；盘中可先买 `{sz['half_shares']}` 股试探，14:35 确认补齐"
+                s_line += f"；盘中观察，尚未收盘"
             parts.append(s_line)
         elif sz.get("note"):
-            st_txt = f" | 参考止损 `{sz['stop']:.2f}`" if sz.get("stop") else ""
+            st_txt = f" | 突破测算止损 `{sz['stop']:.2f}`" if sz.get("stop") else ""
             parts.append(f"  建议仓位：`0` 股（{sz['note']}）{st_txt}")
     if ev.get("reason"):
         parts.append(f"  依据：{ev['reason']}")
@@ -786,7 +791,7 @@ def _build_wecom_event_card(ev: dict[str, Any], hhmm: str, *,
         rows: list[dict[str, Any]] = []
         ref_p = ev.get("ref_price")
         if ref_p is not None:
-            rows.append({"keyname": "跌破低点" if is_brk else "止损线", "value": f"{float(ref_p):.2f}"})
+            rows.append({"keyname": "跌破低点" if is_brk else "持仓动态止损", "value": f"{float(ref_p):.2f}"})
         dist = ev.get("dist_pct")
         if dist is not None:
             rows.append({"keyname": "偏离幅度" if is_brk else "距止损", "value": f"{float(dist):+.2f}%"})
@@ -843,7 +848,7 @@ def _build_wecom_event_card(ev: dict[str, Any], hhmm: str, *,
     shares = int(sz.get("shares") or 0) if sz else 0
     amount = int(round(float(sz.get("amount") or 0))) if (sz and shares > 0) else 0
     if sz and shares > 0:
-        hero_title = f"买 {shares:,} 股"
+        hero_title = f"模拟上限 {shares:,} 股"
         hero_desc = f"现价 {price:.2f}（{chg_s}）"
     elif sz:
         hero_title = "暂观望"
@@ -852,15 +857,8 @@ def _build_wecom_event_card(ev: dict[str, Any], hhmm: str, *,
         hero_title = f"{price:.2f}"
         hero_desc = f"涨幅 {chg_s} · 放量突破"
 
-    tip_parts: list[str] = []
-    if sz and shares > 0:
-        half = int(sz.get("half_shares") or 0)
-        min_lot = int(sz.get("min_lot") or 100)
-        if not is_confirm and half >= min_lot and half < shares:
-            tip_parts.append(f"盘中先买 {half} 股试探，14:35 确认补齐")
-        elif is_confirm:
-            tip_parts.append("尾盘确认信号，可按建议仓位执行")
-    elif sz and sz.get("note"):
+    tip_parts = [f"{ev.get('samples', 0)} 次达标，实际量为50日均量 {ev.get('actual_vol_ratio', 0):.2f} 倍。跌回关键位则失效"]
+    if sz and sz.get("note"):
         tip_parts.append(str(sz["note"]))
     if is_s4:
         tip_parts.append("当前大盘偏弱，已自动压低仓位，防假突破" if shares > 0 else "当前大盘偏弱，谨防假突破")
@@ -881,13 +879,13 @@ def _build_wecom_event_card(ev: dict[str, Any], hhmm: str, *,
             sp_pct = sz.get("stop_pct")
             sp_s = f"-{float(sp_pct):g}%，" if sp_pct is not None else ""
             rows.append({
-                "keyname": "参考止损",
+                "keyname": "突破测算止损",
                 "value": f"{stop_v:.2f}（{sp_s}约亏 ¥{int(round(float(sz['max_loss']))):,}）",
             })
         else:
-            rows.append({"keyname": "参考止损", "value": f"{stop_v:.2f}"})
+            rows.append({"keyname": "突破测算止损", "value": f"{stop_v:.2f}"})
     elif ev.get("stop"):
-        rows.append({"keyname": "参考止损", "value": f"{float(ev['stop']):.2f}"})
+        rows.append({"keyname": "突破测算止损", "value": f"{float(ev['stop']):.2f}"})
 
     ref_p = ev.get("ref_price")
     if ref_p is not None:
@@ -965,7 +963,7 @@ def _build_wecom_watch_card(watch_only: list[dict[str, Any]], hhmm: str, *,
         ca, jl = _card_link(app_url, f"/?tab=focus&focus={watch_only[0].get('code') or ''}", "打开面板查看详情")
     else:
         ca, jl = _card_link(app_url, "/?tab=focus", "打开面板查看全部")
-    title = f"另有 {n} 只暂观望" if has_actionable else f"{n} 只触发买点 · 暂观望"
+    title = f"另有 {n} 只暂观望" if has_actionable else f"{n} 只仅观察 · 不开仓"
     desc = f"仅展示前 6 只，共 {n} 只 · 建议 0 股" if n > 6 else "建议 0 股 · 点击底部进面板看详情"
     card: dict[str, Any] = {
         "card_type": "text_notice",
@@ -1094,7 +1092,7 @@ def _fs_stock_block(ev: dict[str, Any], *, is_sell: bool, app_url: str) -> list[
         dist = ev.get("dist_pct")
         if ref_p is not None:
             d_txt = f"<font color='{_fs_chg_color(dist)}'>{float(dist):+.2f}%</font>" if dist is not None else "<font color='grey'>—</font>"
-            cols.append(_fs_col([_fs_md(f"<font color='grey'>{'跌破低点' if is_brk else '止损线'}</font>\n**{float(ref_p):.2f}**\n{d_txt}")], 1))
+            cols.append(_fs_col([_fs_md(f"<font color='grey'>{'跌破低点' if is_brk else '持仓动态止损'}</font>\n**{float(ref_p):.2f}**\n{d_txt}")], 1))
         cost = ev.get("cost")
         qty = ev.get("quantity")
         if cost is not None and float(cost) > 0:
@@ -1141,11 +1139,11 @@ def _fs_stock_block(ev: dict[str, Any], *, is_sell: bool, app_url: str) -> list[
         amount = int(round(float(sz.get("amount") or 0)))
         pct_cap = sz.get("pct_of_cap")
         sub_r = f"¥{amount:,}" + (f" · {float(pct_cap):g}%" if pct_cap is not None else "")
-        right_md = f"<font color='red'>**买 {shares:,} 股**</font>\n<font color='grey'>{sub_r}</font>"
+        right_md = f"<font color='red'>**模拟上限 {shares:,} 股**</font>\n<font color='grey'>{sub_r}</font>"
     elif sz:
         right_md = "<font color='grey'>**暂观望**</font>\n<font color='grey'>建议 0 股</font>"
     else:
-        right_md = f"<font color='red'>**放量突破**</font>\n<font color='grey'>{'尾盘确认' if is_confirm else '盘中预警'}</font>"
+        right_md = f"<font color='red'>**放量突破**</font>\n<font color='grey'>{'尾盘复核' if is_confirm else '盘中预警'}</font>"
 
     blocks.append({
         "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "4px",
@@ -1178,7 +1176,7 @@ def _fs_stock_block(ev: dict[str, Any], *, is_sell: bool, app_url: str) -> list[
 
     cols = [
         _fs_col([_fs_md(f"<font color='grey'>入场参考</font>\n{entry_val}")], 4, padding="8px 8px"),
-        _fs_col([_fs_md(f"<font color='grey'>止损参考</font>\n{stop_val}")], 4, padding="8px 6px"),
+        _fs_col([_fs_md(f"<font color='grey'>突破测算止损</font>\n{stop_val}")], 4, padding="8px 6px"),
         _fs_col([_fs_md(f"<font color='grey'>评分</font>\n{qual_val}", align="right")], 2, padding="8px 8px"),
     ]
     blocks.append({
@@ -1193,7 +1191,7 @@ def _fs_stock_block(ev: dict[str, Any], *, is_sell: bool, app_url: str) -> list[
         meta_texts.append(f"突破前高 {float(ref_p):.2f}{d_s}")
     vr = ev.get("proj_vol_ratio")
     if vr is not None:
-        meta_texts.append(f"量比 {float(vr):.2f}×")
+        meta_texts.append(f"预估量比 {float(vr):.2f}×")
     meta_parts: list[str] = []
     if meta_texts:
         meta_parts.append(f"<font color='grey'>{' · '.join(meta_texts)}</font>")
@@ -1203,13 +1201,7 @@ def _fs_stock_block(ev: dict[str, Any], *, is_sell: bool, app_url: str) -> list[
     if meta_parts:
         blocks.append(_fs_md("  ".join(meta_parts)))
 
-    if sz and shares > 0:
-        half = int(sz.get("half_shares") or 0)
-        min_lot = int(sz.get("min_lot") or 100)
-        if not is_confirm and half >= min_lot and half < shares:
-            blocks.append(_fs_md(f"<font color='orange'>**分批：**</font><font color='grey'>盘中先试探 **{half:,} 股**，14:35 确认补齐</font>"))
-        elif is_confirm:
-            blocks.append(_fs_md("<font color='red'>**尾盘确认：**</font><font color='grey'>信号已确认，可按建议仓位执行</font>"))
+    blocks.append(_fs_md(f"{ev.get('samples', 0)} 次达标，实际量为50日均量 {ev.get('actual_vol_ratio', 0):.2f} 倍。跌回关键位则失效"))
     return blocks
 
 
@@ -1230,17 +1222,18 @@ def _build_feishu_batch_card(bucket: list[dict[str, Any]], hhmm: str, prefix: st
         watch_only = [e for e in bucket if _is_watch_only_buy(e)]
         is_confirm = any(e.get("phase") == "confirm" for e in bucket)
         is_market = (bucket[0].get("group") == "market") if bucket else True
-        hdr_title = f"{'全市场' if is_market else '自选'}{'买点确认' if is_confirm else '买点提醒'}"
+        status = ("尾盘复核" if is_confirm else "突破观察") if primary else "仅观察 · 不开仓"
+        hdr_title = f"{'全市场' if is_market else '自选'} · {status}"
         sub_p = [hhmm]
         if primary:
-            sub_p.append(f"{len(primary)} 只可买")
+            sub_p.append(f"{len(primary)} 只突破观察")
         if watch_only:
             sub_p.append(f"{len(watch_only)} 只暂观望")
         hdr_sub = " · ".join(sub_p)
         hdr_tpl = "red" if primary else "grey"
         hdr_tags = [{
             "tag": "text_tag",
-            "text": {"tag": "plain_text", "content": ("尾盘确认" if is_confirm else "盘中预警") if primary else "暂观望"},
+            "text": {"tag": "plain_text", "content": ("尾盘复核" if is_confirm else "盘中预警") if primary else "暂观望"},
             "color": "red" if primary else "neutral",
         }]
         if is_s4:
@@ -1269,7 +1262,7 @@ def _build_feishu_batch_card(bucket: list[dict[str, Any]], hhmm: str, prefix: st
             u = (app_url.rstrip("/") + (f"/?hold={code}" if is_sell else f"/?tab=focus&focus={code}")) if (app_url and code) else ""
             nm_md = f"**[{nm}]({u})**" if u else f"**{nm}**"
             sz = ev.get("sizing") if isinstance(ev.get("sizing"), dict) else None
-            r_tag = f"<text_tag color='red'>买 {int(sz['shares']):,} 股</text_tag>" if (not is_sell and sz and int(sz.get("shares") or 0) > 0) else ""
+            r_tag = f"<text_tag color='red'>模拟上限 {int(sz['shares']):,} 股</text_tag>" if (not is_sell and sz and int(sz.get("shares") or 0) > 0) else ""
             ex_rows.append({
                 "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "6px",
                 "columns": [
@@ -1284,7 +1277,7 @@ def _build_feishu_batch_card(bucket: list[dict[str, Any]], hhmm: str, prefix: st
             "border": {"color": "grey", "corner_radius": "6px"},
             "vertical_spacing": "6px", "padding": "8px 10px 8px 10px",
             "header": {
-                "title": _fs_md(f"**还有 {len(extra)} 只{'待处理' if is_sell else '可买'}** <font color='grey'>（点击展开）</font>"),
+                "title": _fs_md(f"**还有 {len(extra)} 只{'待处理' if is_sell else '观察中'}** <font color='grey'>（点击展开）</font>"),
                 "vertical_align": "center", "padding": "6px 8px 6px 8px",
                 "icon": {"tag": "standard_icon", "token": "down-small-ccm_outlined", "color": "grey", "size": "16px 16px"},
                 "icon_position": "right", "icon_expanded_angle": 180,
@@ -1306,6 +1299,9 @@ def _build_feishu_batch_card(bucket: list[dict[str, Any]], hhmm: str, prefix: st
             nm_md = f"**[{nm}]({u})**" if u else f"**{nm}**"
             sz = ev.get("sizing") if isinstance(ev.get("sizing"), dict) else {}
             why = _short_skip_reason(sz.get("note"))
+            if ev.get("ref_price") and ev.get("samples"):
+                nm_md += (f"\n关键位 {ev['ref_price']:.2f} · {ev['samples']} 次达标"
+                          f"\n实际量/50日均量 {ev['actual_vol_ratio']:.2f}× · 预估 {ev['proj_vol_ratio']:.2f}×")
             w_rows.append({
                 "tag": "column_set", "flex_mode": "none", "horizontal_spacing": "6px",
                 "columns": [
@@ -1414,15 +1410,17 @@ def _dispatch_batch(events: list[dict[str, Any]], now: datetime, *,
 
     for bucket, prefix, default_lv in (
         (sells, "持仓卖出/止损提醒", "danger"),
-        (watch_buys, "自选买点突破提醒", "buy"),
-        (market_buys, "全市场精选买点提醒", "warn" if is_s4 else "buy"),
+        (watch_buys, "自选突破观察", "buy"),
+        (market_buys, "全市场突破观察", "warn" if is_s4 else "buy"),
     ):
         if not bucket:
             continue
         lv = default_lv
+        if all(_is_watch_only_buy(e) for e in bucket):
+            prefix, lv = "仅观察 · 不开仓", "info"
         if bucket is sells and all(e["kind"] == "stop_warn" for e in bucket):
             lv = "warn"
-        phase_tag = "尾盘确认" if any(e["phase"] == "confirm" for e in bucket) else "盘中预警"
+        phase_tag = "尾盘复核" if any(e["phase"] == "confirm" for e in bucket) else "盘中预警"
         title = f"[AIStock4A] {prefix}（{len(bucket)}只 · {phase_tag} {hhmm}）"
         head = ""
         if bucket is not sells and is_s4:
@@ -1446,6 +1444,38 @@ def _dispatch_batch(events: list[dict[str, Any]], now: datetime, *,
 _RETRY_UNTIL: dict[str, float] = {}
 
 
+def _observe_breakouts(events, old, now, interval, quotes):
+    """只保留本轮仍符合条件的候选。试扫不提交状态，午休、断流或跌回重计。"""
+    state, ready = {}, []
+    for event in events:
+        if event["side"] != "buy":
+            ready.append(event)
+            continue
+        q = quotes.get(event["code"]) or {}
+        tick = integrity.fresh_tick(q, now)
+        if not tick:
+            continue
+        key, ts = event["key"], tick.timestamp()
+        prior = old.get(key)
+        if (not prior or prior["pivot"] != event["ref_price"]
+                or ts - prior["last"] > interval * 1.5 + 30
+                or datetime.fromtimestamp(prior["last"], CN_TZ).hour < 12 <= tick.hour):
+            prior = dict(first=ts, last=ts, samples=1, pivot=event["ref_price"])
+        elif ts > prior["last"]:
+            prior = dict(prior, last=ts, samples=prior["samples"] + 1)
+        else:
+            state[key] = prior
+            continue
+        state[key] = prior
+        span = int(ts - prior["first"])
+        if prior["samples"] >= 3 and span >= 300:
+            event.update(observed_sec=span, samples=prior["samples"], quote_time=tick.isoformat())
+            event["reason"] += (f"；{span//60} 分钟内 {prior['samples']} 次达标，"
+                                f"累计量为50日均量 {event['actual_vol_ratio']:.2f} 倍。跌回关键位则突破失效")
+            ready.append(event)
+    return ready, state
+
+
 def scan_once(*, push: bool = True, force_session: bool = False,
               now: datetime | None = None, allow_hydrate: bool = True,
               include_market: bool = False) -> dict[str, Any]:
@@ -1454,13 +1484,19 @@ def scan_once(*, push: bool = True, force_session: bool = False,
     push=False 时为纯试扫：返回当前命中的候选事件，不发送 Webhook、不修改 sent_keys。
     force_session=True 时允许在非交易时段按 confirm（scale=1.0）口径试看最新快照。
     """
-    n = now or _now_cn()
-    if n.tzinfo is None:
-        n = n.replace(tzinfo=CN_TZ)
-    else:
-        n = n.astimezone(CN_TZ)
+    started = time.monotonic()
+    n = (now or _now_cn())
+    n = n.replace(tzinfo=CN_TZ) if n.tzinfo is None else n.astimezone(CN_TZ)
+
+    def scan_clock():
+        return n + timedelta(seconds=time.monotonic() - started)
+
     today = _today_cn(n)
+    from scheduler.calendar import prev_trading_day, is_trading_day
+    previous = prev_trading_day(n.date()).isoformat()
     is_open, elapsed, phase, phase_label = _is_open_session(n)
+    if push and not is_trading_day(n.date()):
+        return {"ok": True, "skipped": "holiday", "candidates": [], "new_count": 0}
     if not is_open:
         if not force_session:
             return {"ok": True, "skipped": phase, "phase": phase, "phase_label": phase_label,
@@ -1497,9 +1533,9 @@ def scan_once(*, push: bool = True, force_session: bool = False,
                         td = ds
                     break
     cur_stops = stops_mod.load() or {}
-    cur_sd = str(cur_stops.get("date") or "")[:10]
-    if td and cur_sd < td:
+    if td and str(cur_stops.get("date") or "")[:10] < td:
         cur_stops = stops_mod.load(current_trade_date=td) or {}
+    cur_sd = cur_stops.get("date")
     stop_items = cur_stops.get("items") or {}
     # 大小写归一
     stop_items = {str(k).lower(): v for k, v in stop_items.items() if isinstance(v, dict)}
@@ -1523,7 +1559,10 @@ def scan_once(*, push: bool = True, force_session: bool = False,
     )
 
     market_note = ""
-    if include_market and cfg_st["market_mode"] == "off":
+    if is_open and (regime.get("date") != previous or not regime.get("stage")):
+        mute_buys, want_market = True, False
+        market_note = "大盘基准过期或阶段缺失，暂停突破推送"
+    elif include_market and cfg_st["market_mode"] == "off":
         market_note = "全市场买点提醒已关闭"
     elif include_market and mute_buys:
         market_note = "大盘 S4 已设为暂停买点推送，已跳过买点扫描"
@@ -1536,6 +1575,9 @@ def scan_once(*, push: bool = True, force_session: bool = False,
                 "error": "", "regime": regime, "candidates": []}
 
     quotes, sources = _fetch_quotes(all_codes) if all_codes else ({}, [])
+    if is_open:
+        quotes = integrity.fresh_quotes(quotes, scan_clock())
+    event_quotes = dict(quotes)
     hist_obj = load_history(today)
     sent_set = set(hist_obj.get("sent_keys") or [])
     candidates: list[dict[str, Any]] = []
@@ -1556,27 +1598,32 @@ def scan_once(*, push: bool = True, force_session: bool = False,
         if not q or not q.get("price"):
             continue
         qdate = q.get("quote_date")
-        if is_open and qdate and qdate != today:
+        if is_open and qdate != today:
             continue
         price = float(q["price"])
         prev = float(q.get("prev") or 0.0)
         chg = round((price / prev - 1) * 100, 2) if prev > 0 else None
         nm = _name_of(code, q)
 
-        st = stop_items.get(code)
+        st = stop_items.get(code) if cur_sd == previous else None
+        if str(h.get("added_at") or "")[:10] == today and is_open:
+            st = stops_mod.entry_stop(h, today)
         if not st or not _f(st.get("stop")):
             try:
-                st = stops_mod.compute_one(code, h, chart_cache.get(code))
+                chart = chart_cache.get(code)
+                if not chart or (chart.get("dates") or [None])[-1] != previous:
+                    chart = None
+                st = stops_mod.compute_one(code, h, chart)
             except Exception:
                 st = None
         sp = _f((st or {}).get("stop"))
         exit_fired = f"{today}:{code}:stop_exit:once" in sent_set
         if sp and sp > 0:
             # 与 stops.py:150/177 口径保持一致：分母为现价，warn 判定 < WARN_NEAR（默认 3%）
-            dist = round((price - sp) / price * 100, 2) if price > 0 else 0.0
+            status, dist = stops_mod.risk(price, sp)
             rule = str((st or {}).get("rule") or "cost")
             rname = RULE_NAMES.get(rule, rule)
-            if price <= sp:
+            if status == "exit":
                 exit_fired = True
                 candidates.append({
                     "id": uuid.uuid4().hex[:10],
@@ -1585,13 +1632,13 @@ def scan_once(*, push: bool = True, force_session: bool = False,
                     "code": code, "name": nm,
                     "group": "holding", "group_label": "持仓",
                     "side": "sell", "kind": "stop_exit",
-                    "label": f"跌破{rname}止损线",
+                    "label": f"触及{rname}止损线",
                     "phase": phase, "price": round(price, 2), "ref_price": round(sp, 2),
                     "chg": chg, "dist_pct": dist,
                     "cost": h.get("cost"), "quantity": h.get("quantity"),
                     "reason": f"触发 {rname}（{sp:.2f}），按纪律提示离场",
                 })
-            elif dist < warn_near and phase in ("alert", "confirm") and not exit_fired:
+            elif status == "warn" and phase in ("alert", "confirm") and not exit_fired:
                 candidates.append({
                     "id": uuid.uuid4().hex[:10],
                     "key": f"{today}:{code}:stop_warn:once",
@@ -1603,13 +1650,13 @@ def scan_once(*, push: bool = True, force_session: bool = False,
                     "phase": phase, "price": round(price, 2), "ref_price": round(sp, 2),
                     "chg": chg, "dist_pct": dist,
                     "cost": h.get("cost"), "quantity": h.get("quantity"),
-                    "reason": f"距 {rname}（{sp:.2f}）仅 {dist:.2f}%，注意风控",
+                    "reason": f"距持仓动态止损 {rname}（{sp:.2f}）仅 {dist:.2f}%，尚未触线",
                 })
 
         # 放量破位卖点（09:45 后才检查，避免早盘量能折算放大噪音）
         if phase in ("alert", "confirm"):
             base = _get_baseline(code, today, nm, allow_fetch=allow_hydrate, chart_cache=chart_cache)
-            if base and base.get("pivot_low60") and base.get("vol_ma50", 0) > 0:
+            if base and (not is_open or base.get("last_date") == previous) and base.get("pivot_low60") and base.get("vol_ma50", 0) > 0:
                 low60 = float(base["pivot_low60"])
                 vol = _vol_to_lots(
                     code, float(q.get("volume") or 0.0),
@@ -1627,7 +1674,7 @@ def scan_once(*, push: bool = True, force_session: bool = False,
                         "code": code, "name": nm,
                         "group": "holding", "group_label": "持仓",
                         "side": "sell", "kind": "sell_breakdown",
-                        "label": "放量破位（尾盘确认）" if pb == "confirm" else "放量破位预警",
+                        "label": "放量破位（尾盘复核）" if pb == "confirm" else "放量破位预警",
                         "phase": phase, "price": round(price, 2), "ref_price": round(low60, 2),
                         "chg": chg, "dist_pct": dist_l,
                         "cost": h.get("cost"), "quantity": h.get("quantity"),
@@ -1635,18 +1682,20 @@ def scan_once(*, push: bool = True, force_session: bool = False,
                         "reason": f"跌破前 60 日最低收盘 {low60:.2f}，预估量比 {proj_vr:.2f}× ≥ {VOL_K}×",
                     })
 
-    # 2. 自选：放量突破买点（09:45 后预警 + 14:35 尾盘确认）
+    # 2. 自选：放量突破买点（09:45 后预警 + 14:35 尾盘复核）
     if phase in ("alert", "confirm") and not mute_buys:
         for code in watch_map:
             q = quotes.get(code)
             if not q or not q.get("price"):
                 continue
             qdate = q.get("quote_date")
-            if is_open and qdate and qdate != today:
+            if is_open and qdate != today:
                 continue
             nm = _name_of(code, q)
             base = _get_baseline(code, today, nm, allow_fetch=allow_hydrate, chart_cache=chart_cache)
             if not base:
+                continue
+            if is_open and base.get("last_date") != previous:
                 continue
             if base.get("sub") not in WATCH_SUBS:
                 continue
@@ -1683,13 +1732,19 @@ def scan_once(*, push: bool = True, force_session: bool = False,
                     "code": code, "name": nm,
                     "group": "watch", "group_label": "自选",
                     "side": "buy", "kind": "buy_breakout",
-                    "label": f"放量突破 · 尾盘确认（{grade}档）" if pb == "confirm" else f"放量突破预警（{grade}档）",
+                    "label": f"放量突破 · 尾盘复核（{grade}档）" if pb == "confirm" else f"放量突破预警（{grade}档）",
                     "phase": phase, "price": round(price, 2), "ref_price": round(npv, 2),
                     "chg": chg, "dist_pct": dist,
+                    "actual_vol_ratio": round(vol / vm, 3), "baseline_date": previous,
                     "proj_vol_ratio": proj_vr, "quality": quality, "grade": grade,
                     "stop": sizing.get("stop") or ref_stop, "sizing": sizing, "sub": base.get("sub"),
                     "reason": f"{base.get('sub')} 站上前 60 日高 {npv:.2f}，预估量比 {proj_vr:.2f}×",
                 })
+
+    if push:
+        candidates, history = _observe_breakouts(candidates, hist_obj.get("watch_observations", {}),
+                                                 scan_clock(), interval_sec(), quotes)
+        hist_obj["watch_observations"] = history
 
     # 3. 全市场临界突破池（breakout_watch.json）：仅走腾讯批量快照，绝不回落同花顺备源
     market_pool_count = 0
@@ -1719,7 +1774,7 @@ def scan_once(*, push: bool = True, force_session: bool = False,
             if w.get("sub") not in WATCH_SUBS:
                 continue
             ld = str(w.get("last_date") or "")[:10]
-            if is_open and ld and ld >= today:
+            if is_open and ld != previous:
                 continue
             m_rows.append(w)
             if c not in quotes:
@@ -1734,6 +1789,9 @@ def scan_once(*, push: bool = True, force_session: bool = False,
                     sources.append("tencent")
             else:
                 market_note = "全市场腾讯快照暂不可用，已跳过本轮（未消耗同花顺备源）"
+        if is_open:
+            m_quotes = integrity.fresh_quotes(m_quotes, scan_clock())
+        event_quotes.update(m_quotes)
         allowed_grades = {"A"} if cfg_st["market_min_grade"] == "A" else {"A", "B"}
         m_hits: list[dict[str, Any]] = []
         for w in m_rows:
@@ -1743,7 +1801,7 @@ def scan_once(*, push: bool = True, force_session: bool = False,
                 continue
             market_quoted_count += 1
             qdate = q.get("quote_date")
-            if is_open and qdate and qdate != today:
+            if is_open and qdate != today:
                 continue
             npv = _f(w.get("next_pivot"))
             vm_raw = _f(w.get("vol_ma50"))
@@ -1786,15 +1844,20 @@ def scan_once(*, push: bool = True, force_session: bool = False,
                     "code": c, "name": nm,
                     "group": "market", "group_label": f"全市场{grade}档",
                     "side": "buy", "kind": "market_breakout",
-                    "label": f"放量突破 · 尾盘确认（{grade}档）" if pb == "confirm" else f"放量突破预警（{grade}档）",
+                    "label": f"放量突破 · 尾盘复核（{grade}档）" if pb == "confirm" else f"放量突破预警（{grade}档）",
                     "phase": phase, "price": round(price, 2), "ref_price": round(npv, 2),
                     "chg": chg, "dist_pct": dist,
+                    "actual_vol_ratio": round(vol / vm, 3), "baseline_date": previous,
                     "proj_vol_ratio": proj_vr, "quality": quality, "grade": grade,
                     "stop": sizing.get("stop"), "sizing": sizing, "sub": w.get("sub"),
                     "industry": ind, "s2_industry": bool(ind and ind in s2_sector_set),
                     "reason": f"{w.get('sub')} 站上前 60 日高 {npv:.2f}，预估量比 {proj_vr:.2f}×",
                 })
-        # 按预估质量分、量比倒序并套用每日去重上限（已预警过的标的在尾盘确认时不受新额度拦截）
+        if push:
+            m_hits, history = _observe_breakouts(m_hits, hist_obj.get("market_observations", {}),
+                                                  scan_clock(), cfg_st["market_interval_sec"], m_quotes)
+            hist_obj["market_observations"] = history
+        # 按预估质量分、量比倒序并套用每日去重上限（已预警过的标的在尾盘复核时不受新额度拦截）
         m_hits.sort(key=lambda e: (-(e.get("quality") or 0), -(e.get("proj_vol_ratio") or 0), e["code"]))
         used_m_codes: set[str] = set()
         for sk in sent_set:
@@ -1808,6 +1871,9 @@ def scan_once(*, push: bool = True, force_session: bool = False,
                 candidates.append(ev)
                 if ev["code"] not in used_m_codes:
                     added_new_m += 1
+
+    if push:
+        _save_history(hist_obj)
 
     # 过滤已发送与处于失败退避期的事件，并清理过期退避键
     now_ts = time.time()
@@ -1834,6 +1900,18 @@ def scan_once(*, push: bool = True, force_session: bool = False,
                             e["anomaly_keywords"] = [rec["tag"]]
         except Exception:
             pass
+
+    if is_open:
+        checked = scan_clock()
+        valid = integrity.fresh_quotes(event_quotes, checked)
+        for ev in candidates:
+            q = valid.get(ev["code"])
+            if q:
+                tick = integrity.fresh_tick(q, checked)
+                ev.update(quote_time=tick.isoformat(), quote_source=q.get("source"),
+                          quote_age_sec=round((checked - tick).total_seconds(), 1))
+        candidates = [e for e in candidates if e["code"] in valid]
+        new_events = [e for e in new_events if e["code"] in valid and _is_open_session(checked)[0]]
 
     delivered_map: dict[str, dict[str, dict[str, Any]]] = {}
     delivered_ok_count = 0
@@ -1868,8 +1946,10 @@ def scan_once(*, push: bool = True, force_session: bool = False,
 
     error = ""
     if all_codes and len(quotes) == 0:
-        error = "行情拉取全部失败（腾讯/同花顺均无返回）"
-    elif want_market and market_pool_count > 0 and market_quoted_count == 0 and market_note:
+        error = "无有效实时行情（缺失、过期或时间戳异常）"
+    elif want_market and market_quoted_count == 0:
+        error = market_note or "雷达池为空或无有效时间戳，暂停本轮判断"
+    elif is_open and market_note.startswith("大盘基准"):
         error = market_note
     elif push and new_events and delivered_map and delivered_ok_count == 0:
         error = "推送全部失败：" + "；".join(dict.fromkeys(fail_reasons))[:160]

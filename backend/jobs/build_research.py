@@ -61,7 +61,10 @@ def focus_top(n: int = 20) -> list[str]:
         d = json.load(open(SNAP / "focus_pool.json", encoding="utf-8"))
     except Exception:
         return []
-    rows = [x for x in (d.get("items") or []) if x.get("type") == "buy" and x.get("code")]
+    import integrity
+    market = integrity.read(SNAP / "market.json", {})
+    integrity.assess(d, market)
+    rows = [x for x in (d.get("items") or []) if x["current"] and x["lifecycle"] == "active" and x.get("code")]
     rows.sort(key=lambda x: x.get("quality") or 0, reverse=True)
     return [x["code"] for x in rows[:n]]
 

@@ -39,6 +39,7 @@ from datetime import datetime
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from datasource.tencent import TencentSource
+import integrity
 from engines.stage import compute_series, confirmed_sub, STAGE_NAME, _atr
 from engines.pivot import scan, LOOKBACK as PV_LOOKBACK, VOL_WIN, ATR_WIN
 
@@ -55,16 +56,20 @@ BENCH = "sh000300"
 
 def load_bench(src: TencentSource) -> dict[str, float]:
     """沪深300 收盘序列，作为 RS60 的基准"""
-    got = src.fetch_kline([BENCH], limit=KLINE_LIMIT)
-    rows = got.get(BENCH) or []
-    if not rows:
-        print("[warn] 沪深300 基准抓取失败，RS60 将退化为个股 60 日涨幅")
+    local = integrity.read(os.path.join(DATA_DIR, "raw", "klines.json"), {})
+    rows = (local.get(BENCH) or {}).get("nodes", [])
+    day = integrity.read(os.path.join(SNAP, "market.json"), {}).get("date")
+    if not rows or rows[-1]["date"] != day:
+        rows = src.fetch_kline([BENCH], limit=KLINE_LIMIT).get(BENCH) or []
+    if not integrity.valid_bars(rows) or rows[-1]["date"] != day or len(rows) < 61:
+        raise RuntimeError("沪深300基准未对齐，拒绝用个股涨幅代替相对强度")
     return {r["date"]: r["close"] for r in rows}
 
 
 def analyze(rows, bench) -> dict | None:
     """单只股票：算阶段 + 最近一笔关键点信号"""
-    if not rows or len(rows) < 270:
+    if (not rows or len(rows) < 270 or not integrity.valid_bars(rows)
+            or not bench.get(rows[-1]["date"]) or not bench.get(rows[-61]["date"])):
         return None
     series = compute_series(rows, bench, keep=len(rows))
     if not series:
@@ -122,6 +127,7 @@ def analyze(rows, bench) -> dict | None:
         "base_score": base_score,
         "struct_score": round(struct_score, 1),
         "last_date": last["date"],
+        "status": sig.get("status") if sig else None,
         # 最近一笔关键点动作（买点/卖点），超过 40 个交易日就不再提示
         "sig": (sig["type"] if sig and _recent(sig["date"], last["date"], 40) else None),
         "sig_date": (sig["date"] if sig and _recent(sig["date"], last["date"], 40) else None),
@@ -143,14 +149,33 @@ def _recent(d1: str, d2: str, days: int) -> bool:
         return False
 
 
+def closed_cache(old, day):
+    if not day or old.get("as_of") != day or not old.get("analyzed"):
+        return False
+    try:
+        stamp = datetime.fromisoformat(old["generated_at"])
+        if stamp.tzinfo:
+            stamp = stamp.astimezone(integrity.CN_TZ)
+        return stamp.date().isoformat() > day or (stamp.date().isoformat() == day and stamp.hour >= 15)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def build_sector(ptcode: str, meta: dict, src: TencentSource, bench, force=False, as_of=None) -> dict | None:
     out_path = os.path.join(MEMBERS, f"{ptcode}.json")
     # 断点续跑：当日已算过且有效就跳过（补数据时只重跑缺的那几个行业）
+    if not as_of:
+        as_of = min(max(bench, default=""), integrity.expected_day())
+    if not as_of or as_of > integrity.expected_day():
+        return None
     if not force and as_of and os.path.exists(out_path):
         try:
             old = json.load(open(out_path, encoding="utf-8"))
-            if old.get("analyzed", 0) > 0 and old.get("as_of") == as_of:
+            if closed_cache(old, as_of):
                 print(f"  [cached] 已是 {as_of} 的数据，跳过")
+                old.update(sector_stage=meta.get("stage"), sector_sub=meta.get("sub"),
+                           sector_as_of=meta.get("as_of"))
+                integrity.publish(out_path, old)
                 return old
         except Exception:
             pass
@@ -177,7 +202,7 @@ def build_sector(ptcode: str, meta: dict, src: TencentSource, bench, force=False
     codes = [m["code"] for m in members if m["code"] not in set(unsupported)]
     bars: dict[str, list[dict]] = {}
     try:
-        if _md.has_full():
+        if _md.has_full() and as_of and as_of < integrity.today():
             bars.update(_md.read_bars(codes, limit=KLINE_LIMIT, fq="qfq", require_full=True))
     except Exception:
         pass
@@ -211,23 +236,26 @@ def build_sector(ptcode: str, meta: dict, src: TencentSource, bench, force=False
     for m in members:
         if m["code"] in unsupported_set:
             continue
-        r = analyze(bars.get(m["code"]), bench)
-        if not r:
+        r = analyze([b for b in bars.get(m["code"]) or [] if b["date"] <= as_of], bench)
+        if not r or (as_of and r["last_date"] != as_of):
             insufficient.append(m["code"])
             continue
         dist[r["stage"]] += 1
         rows_out.append(dict(m, **r))
 
+    if not rows_out or (as_of and not any(m["last_date"] == as_of for m in rows_out)):
+        return None
     # 默认排序：阶段优先（S2 → S1 → S3 → S4），同阶段按 RS60 降序
     rows_out.sort(key=lambda x: (x["stage"] not in (2, 1), x["stage"], -(x["rs60"] or -999)))
 
     payload = {
         "code": ptcode,
         "name": meta.get("name") or ptcode,
+        "sector_as_of": meta.get("as_of"),
         "sector_stage": meta.get("stage"),
         "sector_sub": meta.get("sub"),
-        "as_of": max((r["date"] for b in bars.values() if b for r in b), default=None),
-        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "as_of": max(m["last_date"] for m in rows_out),
+        "generated_at": datetime.now(integrity.CN_TZ).isoformat(timespec="seconds"),
         "member_source": member_source,
         "total": len(members),
         "analyzed": len(rows_out),
@@ -318,9 +346,12 @@ def main():
               f" · 无历史/不支持 {p['insufficient']} · 分布 {p['dist']}")
 
     os.makedirs(MEMBERS, exist_ok=True)
-    with open(idx_path, "w", encoding="utf-8") as f:
-        json.dump(index, f, ensure_ascii=False, separators=(",", ":"))
+    integrity.publish(idx_path, index)
     print(f"[done] {ok}/{len(targets)} 个行业，用时 {time.time() - t0:.1f}s")
+
+
+    if (args.all and not targets) or ok != len(targets):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

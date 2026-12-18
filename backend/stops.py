@@ -2,7 +2,7 @@
 
 用户口径：动态滚动止盈止损 —— 破位，或跌破成本线 8%，即离场。
 
-三条规则，止损价取三者中"仍低于现价"的最大值（最保守的一条主导）：
+三条规则，止损价取有效候选中的最大值（最保守的一条主导）：
 
   R1 cost_stop  成本底线   = 成本 × (1 - 8%)          —— 亏损硬纪律，永远有效
   R2 trail_stop 滚动止盈   = 持仓期最高收盘 × (1 - 8%) —— 浮盈后止损跟着最高价上移，只上不下
@@ -69,6 +69,33 @@ def _f(v):
 
 
 # ---------------------------------------------------------------- 单只计算
+def risk(price, stop):
+    """按展示精度判定触线，距离的分母为现价，仅在展示时舍入。"""
+    from decimal import Decimal
+    p, s = Decimal(str(price)), Decimal(str(round(stop, 2)))
+    distance = (p - s) * 100 / p
+    status = "exit" if p <= s else "warn" if distance < Decimal(str(WARN_NEAR)) else "hold"
+    return status, float(round(distance, 2))
+
+
+def entry_stop(item, day):
+    """新持仓没有持有期收盘价。仅使用入库前当日已记录的突破位及成本底线。"""
+    r = compute_one(item["code"], item, None)
+    if not r or str(item.get("added_at") or "")[:10] != day:
+        return r
+    history = _load_json(os.path.join(DATA_DIR, "alerts", "intraday-" + day + ".json"), {})
+    events = [e for e in history.get("items", []) if e.get("code") == item["code"]
+              and e.get("side") == "buy" and e.get("time") and e["time"] <= item["added_at"][11:19]
+              and 0 < (_f(e.get("ref_price")) or 0) < (_f(e.get("price")) or 0)]
+    if history.get("date") == day and events:
+        pivot = round(float(max(events, key=lambda e: e["time"])["ref_price"]), 2)
+        r.update(pivot=pivot, pivot_stop=pivot, pivot_date=day, pivot_kind="盘中突破")
+        r["rationale"] = [f"成本底线 {r['cost_stop']:.2f}，入库前盘中突破位 {pivot:.2f}，尚无持仓期收盘"]
+        if pivot > r["stop"]:
+            r.update(stop=pivot, rule="pivot")
+    return r
+
+
 def compute_one(code: str, item: dict, chart: dict | None) -> dict | None:
     """对一只持仓计算动态止损。
 
@@ -79,7 +106,7 @@ def compute_one(code: str, item: dict, chart: dict | None) -> dict | None:
     if not cost:
         return None
     close = _f((item.get("price") if isinstance(item.get("price"), (int, float)) else None))
-    if chart is None:
+    if chart is None or str(item.get("added_at") or "")[:10] > chart["dates"][-1]:
         # 没有K线：只能给成本底线
         return {
             "stop": round(cost * (1 - COST_DD), 2), "rule": "cost",
@@ -107,10 +134,7 @@ def compute_one(code: str, item: dict, chart: dict | None) -> dict | None:
         idx0 = next((i for i, d in enumerate(dates) if d >= added), len(dates))
     else:
         idx0 = 0
-    held_closes = closes[idx0:] if idx0 < len(closes) else closes[-1:]
-    held_dates = dates[idx0:] if idx0 < len(dates) else dates[-1:]
-    if not held_closes:                      # added_at 晚于最后K线（极端）：用最后一根兜底
-        held_closes, held_dates = closes[-1:], dates[-1:]
+    held_closes, held_dates = closes[idx0:], dates[idx0:]
 
     peak = max(held_closes)
     peak_date = held_dates[held_closes.index(peak)]
@@ -133,21 +157,15 @@ def compute_one(code: str, item: dict, chart: dict | None) -> dict | None:
     if pivot_stop:
         cands["pivot"] = pivot_stop
 
+    cands = {k: round(v, 2) for k, v in cands.items()}
     # 触发判定：收盘已跌破的规则（纪律优先——破线就是破线，止损线不悄悄下移）
     triggered = sorted(
         [k for k, v in cands.items() if close <= v],
         key=lambda k: -cands[k],
     )
-    active = {k: v for k, v in cands.items() if close > v}
-    if triggered:
-        # 收盘跌破最高那条线 → 触发离场提醒（用户可自行复核后决定执行）
-        rule = triggered[0]
-        stop = cands[rule]
-        status = "exit"
-    else:
-        rule = max(active, key=lambda k: active[k])
-        stop = active[rule]
-        status = "warn" if (close - stop) / close * 100 < WARN_NEAR else "hold"
+    rule = max(cands, key=cands.get)
+    stop = cands[rule]
+    status, distance = risk(close, stop)
 
     # 依据文案
     rationale = [
@@ -174,7 +192,7 @@ def compute_one(code: str, item: dict, chart: dict | None) -> dict | None:
         "pivot_date": str(pv.get("date") or "")[:10] if pv else None,
         "pivot_kind": pv.get("kind") if pv else None,
         "close": close,
-        "distance_pct": round((close - stop) / close * 100, 2),
+        "distance_pct": distance,
         "triggered": triggered,
         "rationale": rationale,
         "held_days": len(held_closes),
@@ -190,12 +208,9 @@ def recompute(force: bool = False, save: bool = True) -> dict:
     """
     holdings = _load_json(STORE_PATH, [])
     out = _load_json(OUT_PATH, {})
-    today = None
+    import integrity
+    today = integrity.read(os.path.join(DATA_DIR, "snapshot", "market.json"), {}).get("date")
     items, history = {}, out.get("history") or {}
-    # 交易日兜底：全新安装时部分持仓还没有 K 线缓存（_chart 返回 None），
-    # today 会一直是 None，导致写进 history 的条目 date=null，前端 x.date.slice() 崩。
-    # 用上一次成功的交易日 / 系统日期兜底，保证每条轨迹都有可渲染的日期。
-    fallback_date = out.get("date") or datetime.now().strftime("%Y-%m-%d")
     # 清洗历史里已存在的无日期条目（老数据兼容）
     for _code in list(history):
         history[_code] = [x for x in (history[_code] or [])
@@ -205,26 +220,32 @@ def recompute(force: bool = False, save: bool = True) -> dict:
         code = it.get("code")
         if not code:
             continue
+        added = str(it.get("added_at") or "")[:10]
+        if today and added > today:
+            r = entry_stop(it, added)
+            if r:
+                items[code] = r
+            continue
         ch = _chart(code)
-        if ch and not today:
-            today = ch["dates"][-1]
+        if not today or not ch or not ch.get("dates") or ch["dates"][-1] != today:
+            continue
         r = compute_one(code, it, ch)
         if r:
             items[code] = r
             h = history.setdefault(code, [])
-            entry_date = today or fallback_date
+            entry_date = today
             entry = {"date": entry_date, "stop": r["stop"], "close": r["close"],
                      "rule": r["rule"], "status": r["status"]}
             if h and h[-1].get("date") == today:
                 # 同一天重算（比如盘后补了成本价）：替换当天那条，不要再追加一行
-                if h[-1].get("stop") != r["stop"] or h[-1].get("status") != r["status"]:
+                if h[-1] != entry:
                     h[-1] = entry
             else:
                 h.append(entry)
             history[code] = h[-HISTORY_KEEP:]
 
     data = {
-        "date": today or fallback_date,
+        "date": today,
         "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "items": items,
         "history": history,
@@ -232,8 +253,7 @@ def recompute(force: bool = False, save: bool = True) -> dict:
     if save:
         try:
             os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
-            with open(OUT_PATH, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=1)
+            integrity.publish(OUT_PATH, data)
         except Exception as e:
             # 文件被占用 / 只读 / 权限不足：本次结果照常返回，只是这一轮不落盘
             print(f"[stops] 落盘失败（本次结果仅在内存生效）：{type(e).__name__}: {e}")

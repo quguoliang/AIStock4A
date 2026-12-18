@@ -9,7 +9,7 @@
     python -m jobs.eod --skip-research # 跳过个股研究档案生成（首次生成较慢）
     python -m jobs.eod --force-members # 强制重算全部行业成分股快照（默认复用当日缓存）
 
-退出码：0 成功 / 1 抓取失败但快照可用 / 2 管道中断
+退出码：0 成功 / 1 部分数据或任务失败 / 2 快照构建中断 / 3 数据未通过校验
 """
 from __future__ import annotations
 
@@ -88,6 +88,9 @@ def run(cmd: list[str], fh, title: str) -> bool:
     return True
 
 
+import integrity
+
+
 def build_alerts() -> dict:
     """把自选 + 持仓在近 14 天内触发的信号整理成提醒清单"""
     sig_path = os.path.join(SNAP, "signals.json")
@@ -100,7 +103,8 @@ def build_alerts() -> dict:
     nms = universe.names()
 
     # 以全市场最新交易日为基准，回溯 14 个自然日
-    latest = max((s["date"] for s in signals), default=None)
+    market = integrity.read(os.path.join(SNAP, "market.json"), {})
+    latest = market.get("date")
     cutoff = None
     if latest:
         from datetime import timedelta
@@ -111,7 +115,7 @@ def build_alerts() -> dict:
         scope = "holding" if s["code"] in hold else ("watchlist" if s["code"] in watch else None)
         if not scope:
             continue
-        if cutoff and s["date"] < cutoff:
+        if s.get("batch_id") != market.get("batch_id") or integrity.lifecycle(s, latest, cutoff) not in ("active", "sell"):
             continue
         items.append({
             "code": s["code"], "name": s.get("name") or nms.get(s["code"], s["code"]),
@@ -121,14 +125,14 @@ def build_alerts() -> dict:
             "scope": scope,
             "text": ("买点 " + (s.get("sub") or "")
                      + f" · 质量{s.get('quality', '-')}分({s.get('grade', '-')})"
-                     + (f" · 止损 {s.get('stop')}" if s.get("stop") else ""))
+                     + (f" · 盘后技术止损 {s.get('stop')}" if s.get("stop") else ""))
                     if s["type"] == "buy"
                     else "放量跌破 60 日最低收盘（离场信号）",
         })
     items.sort(key=lambda x: (x["date"], -(x.get("quality") or 0)), reverse=True)
     return {
         "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "base_date": latest,
+        "base_date": latest, "batch_id": market.get("batch_id"),
         "window_days": 14,
         "count": len(items),
         "items": items,
@@ -173,23 +177,13 @@ def main(argv=None) -> int:
             stale = (datetime.now() - datetime.fromtimestamp(os.path.getmtime(stamp_path))).days >= 7
         except Exception:
             stale = True
-    if stale:
+    if stale and not skip_fetch:
         run([sys.executable, "-m", "tools.rebuild_sectors_meta"], fh, "⓪ 重建申万二级板块骨架")
     else:
         log("○ 申万板块骨架 7 天内已刷新，跳过", fh)
 
-    # ⓪′ 板块日K每日增量（东财 BK 轻量抓 + 静态种子全量兜底）：
-    #    落后市场最新交易日 1~7 天的板块 → 只抓东财最近 12 根合并（约 124 次小请求、
-    #    串行 0.3s 间隔），确保板块 K 线 T+0 更新，阶段切换当天可见；
-    #    落后 >7 天或历史不足 → 种子优先全量补齐（零网络），种子未覆盖才抓东财 500 根。
-    #    11-25 事故：旧逻辑把「落后 1 天」当「已最新」跳过，导致板块数据停在 11-24、
-    #    阶段切换结果不刷新；现在落后 >1 天会打 [WARN]，防悄悄停更。
-    #    必须在 ② 快照之前：快照要读补齐后的 klines.json 才能算出板块阶段与图表。
-    if skip_fetch:
-        log("○ 跳过板块日K补齐（--skip-fetch）", fh)
-    else:
-        run([sys.executable, "-m", "jobs.fetch_sector_klines"], fh, "⓪′ 补齐板块日K（静态种子优先）")
-
+    # 先更新基准，再按同一交易日补齐行业。
+    sector_ok = members_ok = pool_ok = True
     fetch_ok = True
     if skip_fetch:
         log("○ 跳过抓取（--skip-fetch）", fh)
@@ -199,7 +193,11 @@ def main(argv=None) -> int:
             cmd.append("--force")
         fetch_ok = run(cmd, fh, "① 抓取行情与情绪")
         if not fetch_ok:
-            log("  抓取失败，继续用本地数据构建快照", fh)
+            log("[FAIL] 行情或情绪获取失败，保留已发布批次，暂停本次后续任务", fh)
+            fh.close()
+            return 3
+
+        sector_ok = run([sys.executable, "-m", "jobs.fetch_sector_klines"], fh, "补齐板块日K")
 
     snap_ok = run([sys.executable, "-m", "jobs.build_snapshot"], fh, "② 构建阶段/关键点快照")
     if not snap_ok:
@@ -207,10 +205,18 @@ def main(argv=None) -> int:
         fh.close()
         return 2
 
+    market, _ = integrity.overview(SNAP)
+    if market["health"]["issues"]:
+        log("[WARN] " + "；".join(market["health"]["issues"]), fh)
+    if market.get("date") != integrity.expected_day():
+        log("[FAIL] 基准日期不符或抓取失败，暂停提醒、关注池、记账与研究任务", fh)
+        fh.close()
+        return 3
+
     log("[RUN] ③ 生成提醒清单", fh)
     alerts = build_alerts()
     os.makedirs(SNAP, exist_ok=True)
-    json.dump(alerts, open(ALERT_FILE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    integrity.publish(ALERT_FILE, alerts)
     log(f"[OK] 提醒 {alerts['count']} 条（基准日 {alerts.get('base_date')}） -> {ALERT_FILE}", fh)
     for a in alerts["items"][:6]:
         log(f"   · {a['name']}({a['code']}) {a['date']} {a['text']}", fh)
@@ -224,7 +230,7 @@ def main(argv=None) -> int:
             stale = (datetime.now() - datetime.fromtimestamp(os.path.getmtime(names_path))).days >= 7
         except Exception:
             stale = True
-    if stale:
+    if stale and not skip_fetch:
         run([sys.executable, "-m", "tools.build_stock_names"], fh, "④ 刷新全市场股票名称表")
     else:
         log("○ 股票名称表 7 天内已更新，跳过", fh)
@@ -258,7 +264,7 @@ def main(argv=None) -> int:
         cmd = [sys.executable, "-m", "jobs.fetch_members", "--all"]
         if force_members:
             cmd.append("--force")
-        run(cmd, fh, "⑥ 刷新行业成分股阶段快照（东财申万全量）")
+        members_ok = run(cmd, fh, "⑥ 刷新行业成分股阶段快照（东财申万全量）")
 
     # ⑦ 全市场关注池：把 ⑥ 产出的 5109 只成分股阶段/关键点信号汇总、筛选、
     #    排序成「今天值得关注的股票」，写 focus_pool.json 供 /api/signals 读取。
@@ -277,36 +283,45 @@ def main(argv=None) -> int:
             except Exception as e:
                 log(f"  [warn] 刷新盘中临界候选池跳过：{type(e).__name__}: {e}", fh)
     else:
-        run([sys.executable, "-m", "jobs.build_focus_pool"], fh, "⑦ 汇总全市场关注池")
+        pool_ok = members_ok and run([sys.executable, "-m", "jobs.build_focus_pool"], fh, "⑦ 汇总全市场关注池")
 
     # ⑧ 持仓每日盈亏：读 ② 刚产出的收盘快照，把今天的「当日盈亏 / 累计盈亏」
     #    落一条到 data/portfolio/pnl_daily.json，供持仓页看连续每日盈亏。
     #    一天一条、同日重跑覆盖；不依赖 ⑥⑦，也不需要联网。
-    run([sys.executable, "-m", "jobs.snapshot_pnl"], fh, "⑧ 记录持仓每日盈亏快照")
+    pnl_ok = run([sys.executable, "-m", "jobs.snapshot_pnl"], fh, "⑧ 记录持仓每日盈亏快照")
+
+    # 以收盘时持仓为准，在模拟换仓前发送。离线重建和快速刷新不外发。
+    digest_ok = True
+    if not skip_fetch and not skip_members:
+        review_ok = run([sys.executable, "-m", "jobs.radar_review"], fh, "⑧a 雷达触发后复盘")
+        digest_ok = run([sys.executable, "-m", "jobs.holdings_digest", "--send"], fh,
+                        "⑧a 逐股持仓复盘") and review_ok
 
     # ⑧b 自动交易（模拟记账）：读 ⑦ 的关注池 A 档买点按收盘价建仓（分组 MM-DD买点），
     #     再对全部持仓做止损检查（成本 −N% 或 峰值收益率回撤 N 个百分点）。
     #     开关在 data/portfolio/autotrade.json，默认关；关着时 job 秒退。
     #     注意：当天新建仓不在 ② 的 holdings.json 里 → 无当日收盘价 → 止损自动跳过，
     #     符合「当天建仓、次日起盯止损」。
-    if skip_fetch or skip_members:
-        log("○ 跳过自动交易（--skip-fetch / --quick 模式，避免用旧关注池误建仓）", fh)
+    auto_ok = True
+    if skip_fetch or skip_members or not (sector_ok and pool_ok and pnl_ok) or market["health"]["issues"]:
+        log("○ 跳过模拟交易（未完整同步或数据质量未通过）", fh)
     else:
-        run([sys.executable, "-m", "jobs.autotrade_daily"], fh, "⑧b 自动交易（建仓+止损）")
+        auto_ok = run([sys.executable, "-m", "jobs.autotrade_daily"], fh, "⑧b 自动交易（建仓+止损）")
 
     # ⑨ 个股研究档案：持仓全量 + 关注池质量分 Top20 常驻生成六章 md，
     #    其余关注股在页面点开时按需生成；每天巡检已有档案的重大公告指纹，
     #    命中变化即重建（不占日配额）。首次生成较慢（每只要写 2500+ 字），
     #    之后只做增量检查。--skip-research 可跳过这一步单独排查。
-    if skip_research:
+    research_ok = True
+    if skip_research or not pool_ok:
         log("○ 跳过个股研究档案（--skip-research）", fh)
     else:
-        run([sys.executable, "-m", "jobs.build_research"], fh,
+        research_ok = run([sys.executable, "-m", "jobs.build_research"], fh,
             "⑨ 生成 / 巡检个股研究档案")
 
     log(f"EOD 管道结束，总耗时 {time.time() - t0:.1f}s", fh)
     fh.close()
-    return 0 if fetch_ok else 1
+    return 0 if (sector_ok and pool_ok and pnl_ok and digest_ok and research_ok and auto_ok and not market["health"]["issues"]) else 1
 
 
 if __name__ == "__main__":

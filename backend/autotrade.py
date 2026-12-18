@@ -4,7 +4,7 @@
   1. 资金卡口：max_positions 只数上限 + max_total_amount 金额上限，先到先得；
   2. 出口：成本止损 / 峰值回撤止盈（带门槛）/ 时间止损，三类清仓；
   3. 换仓：满仓时新 A 档与持仓最弱者比较，生成提案；
-     swap_reminder=true  出提案等用户确认（不确认则下次 EOD 默认执行）；
+     swap_reminder=true  出提案等用户确认（跨交易日未确认则失效）；
      swap_reminder=false 直接执行换仓。
   4. 冷却：清仓后 cooldown_days 天内不再建同票。
 
@@ -83,6 +83,9 @@ def group_for(day: str) -> str:
 
 
 # ---------------------------------------------------------------- 收盘价
+import integrity
+
+
 def focus_close(item: dict) -> float | None:
     """关注池买点的收盘价：close 优先，price 兜底（个别票 price 回填为空）。"""
     for k in ("close", "price"):
@@ -102,9 +105,12 @@ def snapshot_price_map() -> dict[str, float]:
             rows = json.load(f)
     except Exception:
         return {}
+    market = integrity.read(os.path.join(SNAP, "market.json"), {})
     out = {}
     for r in rows if isinstance(rows, list) else []:
         if not isinstance(r, dict):
+            continue
+        if not market.get("batch_id") or r.get("batch_id") != market["batch_id"] or r.get("as_of") != market.get("date"):
             continue
         v = _num(r.get("price"))
         if v and v > 0 and r.get("code"):
@@ -254,7 +260,7 @@ def apply_swap(day: str | None = None, decision: str | None = None,
     """执行/处理换仓提案。
 
     decision=None 按配置走：swap_reminder=false 直接换；true 只保留提案等确认。
-    decision='accept' 执行；='dismiss' 丢弃并锁定当日；='auto' 供 EOD 处理跨日未确认。
+    decision='accept' 执行；='dismiss' 丢弃并锁定当日；='auto' 仅适用于当日有效提案。
     """
     cfg = autotrade_config.load()
     day = day or market_date()
@@ -277,13 +283,21 @@ def apply_swap(day: str | None = None, decision: str | None = None,
     # accept / auto：卖出 out、买入 in
     out_r, in_r = plan.get("out") or {}, plan.get("in") or {}
     peaks = load_peaks()
+    pool = integrity.read(os.path.join(SNAP, "focus_pool.json"), {})
+    reason = integrity.trade_block(SNAP, day, pool)
+    current = any(r.get("code") == in_r.get("code") and r.get("lifecycle") == "active"
+                  and r.get("date") == day and r.get("grade") == "A" and r.get("close") == in_r.get("price")
+                  for r in pool.get("items", []))
+    if reason or plan.get("date") != day or not current or in_r.get("code") in store.codes():
+        return {"ok": False, "action": "blocked", "reason": reason or "换仓提案已过期或条件已变化"}
     sold = bought = None
     if not dry_run:
         # 卖出用当前快照价复核（提案可能跨日），结转按复核价
         fresh = {r["code"]: r for r in _holdings_with_price()[0]}
         real_out = fresh.get(out_r.get("code"))
-        if real_out:
-            sold = _close_position(real_out, day, "换仓换出", peaks)
+        if not real_out or (real_out.get("added_at") or "") >= day:
+            return {"ok": False, "reason": "换出持仓不可用"}
+        sold = _close_position(real_out, day, "换仓换出", peaks)
         in_code = str(in_r.get("code") or "")
         if in_code:
             store.add(in_code, name=in_r.get("name"), cost=in_r.get("price"),
@@ -302,13 +316,7 @@ def apply_swap(day: str | None = None, decision: str | None = None,
 
 
 def expire_swap(day: str | None = None, dry_run: bool = False) -> dict:
-    """EOD 前置步骤：跨日仍未确认的提案按默认换仓执行。
-
-    语义：提醒模式下出了提案，用户当天没点「确认」也没点「保持不动」，
-    则下一个 EOD 自动执行（否则不确认就永远不换，资金卡口形同虚设）。
-    只在提案日期 < 今天时处理；当天提案不提前执行。
-    """
-    cfg = autotrade_config.load()
+    """过期提案只归档，禁止使用昨日价格自动换仓。"""
     day = day or market_date()
     plan = load_swap()
     if not plan or plan.get("status") != "pending":
@@ -316,7 +324,10 @@ def expire_swap(day: str | None = None, dry_run: bool = False) -> dict:
     pd = str(plan.get("date") or "")
     if pd >= day:
         return {"ok": True, "date": day, "action": "wait", "reason": "当天提案等确认"}
-    return apply_swap(day, decision="auto", dry_run=dry_run)
+    plan.update(status="expired", decided_on=day)
+    if not dry_run:
+        save_swap(plan)
+    return {"ok": True, "date": day, "action": "expired"}
 
 
 # ---------------------------------------------------------------- 建仓
@@ -334,12 +345,18 @@ def buy_a_grade(day: str | None = None, dry_run: bool = False) -> dict:
     except Exception as e:
         return {"ok": False, "reason": f"关注池读取失败：{type(e).__name__}"}
 
+    block = integrity.trade_block(SNAP, day, pool)
+    if block:
+        return {"ok": False, "reason": block}
     picks = [x for x in (pool.get("items") or [])
              if isinstance(x, dict) and x.get("type") == "buy"
+             and x.get("lifecycle") == "active"
              and str(x.get("date") or "")[:10] == day
              and str(x.get("grade") or "").upper() == "A"]
     held = set(store.codes())
-    held_rows, _ = _holdings_with_price()
+    held_rows, missing = _holdings_with_price()
+    if missing:
+        return {"ok": False, "reason": "持仓估值不完整，暂停新建仓"}
     amount = autotrade_config.effective_amount_per_stock(cfg)
     max_pos = int(cfg["max_positions"])
     max_total = float(cfg["max_total_amount"])
@@ -410,6 +427,9 @@ def check_and_sell(day: str | None = None, dry_run: bool = False) -> dict:
     """全部持仓退出检查：成本止损 / 峰值回撤止盈 / 时间止损。"""
     cfg = autotrade_config.load()
     day = day or market_date()
+    block = integrity.trade_block(SNAP, day)
+    if block:
+        return {"ok": False, "reason": block}
     thr = float(cfg["stop_loss_pct"])
     min_gain = float(cfg.get("peak_trail_min_gain", 8.0))
     t_days = int(cfg.get("time_stop_days", 10))
@@ -420,6 +440,8 @@ def check_and_sell(day: str | None = None, dry_run: bool = False) -> dict:
 
     for r in rows:
         code = r["code"]
+        if r.get("added_at") and r["added_at"] >= day:
+            continue
         rate = _num(r["rate"]) or 0.0
         prev_peak = peaks.get(code)
         hit_cost = r["price"] <= r["cost"] * (1 - thr / 100.0)

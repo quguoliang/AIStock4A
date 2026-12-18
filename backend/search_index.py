@@ -73,7 +73,8 @@ def _tag_of(stocks: dict, code: str, name: str | None, tag: str) -> None:
 
 def build() -> dict:
     sectors: dict[str, dict] = {}
-    for s in _list_of(_j(os.path.join(SNAP, "sectors.json"))):
+    import integrity
+    for s in integrity.overview(SNAP)[1]:
         code = s.get("code")
         if not code:
             continue
@@ -136,11 +137,8 @@ def build() -> dict:
             if r.get("code"):
                 _tag_of(stocks, r["code"], r.get("name"), "自选")
 
-    # 关注池优先读每日全市场汇总（focus_pool.json），缺失才回退旧的 62 只信号池。
-    # 全局搜索点「信号」标签会跳到关注页定位，两边必须是同一份名单。
     pool = _j(os.path.join(SNAP, "focus_pool.json")) or {}
-    signal_rows = (pool.get("items") if isinstance(pool, dict) else None) or \
-        _list_of(_j(os.path.join(SNAP, "signals.json")))
+    signal_rows = pool.get("items", []) if isinstance(pool, dict) else []
     for r in _list_of(signal_rows):
         if r.get("code"):
             _tag_of(stocks, r["code"], r.get("name"), "信号")

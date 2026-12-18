@@ -588,7 +588,7 @@ def _norm_snap_item(it: dict, ts_ms: Any) -> dict | None:
     chg_pct = _f(it.get("price_change_ratio_pct"))
     amp = round((hi - lo) / prev * 100, 2) if (prev and hi and lo) else None
     code = ths_to_code(it.get("thscode") or "")
-    qdate = _ms_to_day(ts_ms) or _today_cn()
+    qdate = _ms_to_day(ts_ms)
     return {
         "code": code,
         "name": it.get("name") or "",

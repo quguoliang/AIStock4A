@@ -30,6 +30,7 @@ from config import universe
 from datasource import get_source
 
 from data_paths import DATA_DIR
+import integrity
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(DATA_DIR, "raw")
 KLINE_FILE = os.path.join(RAW, "klines.json")
@@ -55,8 +56,8 @@ def load_store() -> dict[str, list[dict]]:
     from datasource.base import normalize_nodes
     try:
         raw = json.load(open(KLINE_FILE, encoding="utf-8"))
-    except Exception:
-        return {}
+    except (OSError, ValueError) as exc:
+        raise RuntimeError("行情缓存损坏，禁止覆盖") from exc
     store = {}
     for code, v in raw.items():
         nodes = v.get("nodes") if isinstance(v, dict) else v
@@ -70,17 +71,20 @@ def merge(store: dict, incoming: dict) -> int:
     """按日期并集合并，返回新增或更新的标的数"""
     changed = 0
     for code, bars in incoming.items():
-        if not bars:
+        if not integrity.valid_bars(bars):
             continue
         if code not in store:
             store[code] = bars
             changed += 1
             continue
         byd = {b["date"]: b for b in store[code]}
-        before = len(byd)
+        dirty = False
         for b in bars:
-            byd[b["date"]] = b
-        if len(byd) != before:
+            old = byd.get(b["date"], {})
+            updated = dict(old, **{k: v for k, v in b.items() if v is not None})
+            dirty |= updated != old
+            byd[b["date"]] = updated
+        if dirty:
             store[code] = [byd[d] for d in sorted(byd)]
             changed += 1
     return changed
@@ -89,10 +93,7 @@ def merge(store: dict, incoming: dict) -> int:
 def save_store(store: dict):
     os.makedirs(RAW, exist_ok=True)
     payload = {c: {"nodes": bars} for c, bars in store.items()}
-    tmp = KLINE_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
-    os.replace(tmp, KLINE_FILE)
+    integrity.publish(KLINE_FILE, payload)
 
 
 def main(argv=None) -> int:
@@ -143,32 +144,48 @@ def main(argv=None) -> int:
         rest = [c for c in index_codes if c not in need_full]
         if rest:
             idx_data.update(src.fetch_kline(rest, limit=INC_LIMIT) or {})
+        idx_data = {k: v for k, v in idx_data.items() if integrity.valid_bars(v)}
+        if "sh000300" not in idx_data:
+            log("[FAIL] 上游未返回有效指数，不能用本地缓存冒充同步成功", fh)
+            return 1
+        if idx_data["sh000300"][-1]["date"] != integrity.expected_day():
+            log("[FAIL] 沪深300未对齐最近收盘日，暂停写入盘后行情", fh)
+            return 1
+        market_date = idx_data["sh000300"][-1]["date"]
+        if any(not idx_data.get(c) or idx_data[c][-1]["date"] != market_date for c in index_codes):
+            log("[FAIL] 指数日线未全部对齐，拒绝使用旧缓存", fh)
+            return 1
         merge(store, idx_data)
-        market_date = max((bars[-1]["date"] for bars in idx_data.values()), default=None)
-        if not market_date:
-            market_date = max((bars[-1]["date"] for bars in store.values()), default=None)
         log(f"   最新交易日 = {market_date}", fh)
 
         # ---- 第二步：其余标的按需更新
-        todo_full, todo_inc, skip = [], [], []
+        todo_full, todo_inc = [], []
         for c in codes:
             if c in index_codes:
                 continue
             bars = store.get(c)
-            if not bars:
+            if args.force or not bars or len(bars) < 276:
                 todo_full.append(c)
-            elif args.force or not market_date or bars[-1]["date"] < market_date:
-                todo_inc.append(c)
             else:
-                skip.append(c)
-        log(f"② 待抓取：新标的 {len(todo_full)} · 增量 {len(todo_inc)} · 已最新跳过 {len(skip)}", fh)
+                # 同日缓存可能来自盘中，收盘后必须从上游重新取得最后一根。
+                todo_inc.append(c)
+        log(f"② 待抓取：新标的 {len(todo_full)} · 增量 {len(todo_inc)} · 同日重新核验", fh)
 
-        new_count = 0
+        new_count = len(idx_data)
+        required = set(universe.hold_codes()).intersection(codes)
+        refreshed = set()
+
+        def apply_quotes(incoming):
+            current = {c: rows for c, rows in incoming.items()
+                       if rows and rows[-1]["date"] == market_date and integrity.valid_bars(rows)}
+            refreshed.update(current)
+            return merge(store, current)
+
         # 可选加速：若已同步同花顺全市场 Parquet 且装有 duckdb/pyarrow，优先本地读取
         try:
             from datasource import market_dump as _md
             req_limit = args.limit or FULL_LIMIT
-            if _md.has_data():
+            if _md.has_data() and market_date < integrity.today():
                 dump_got: dict = {}
                 if todo_full and _md.has_full():
                     dump_got.update(_md.read_bars(todo_full, limit=req_limit, fq="qfq", require_full=True))
@@ -179,7 +196,7 @@ def main(argv=None) -> int:
                                    if rs and store.get(c) and rs[0]["date"] <= store[c][-1]["date"]}
                     dump_got.update(inc_got)
                 if dump_got:
-                    new_count += merge(store, dump_got)
+                    new_count += apply_quotes(dump_got)
                     todo_full = [c for c in todo_full if c not in dump_got or not store.get(c) or (market_date and store[c][-1]["date"] < market_date)]
                     todo_inc = [c for c in todo_inc if c not in dump_got or not store.get(c) or (market_date and store[c][-1]["date"] < market_date)]
                     log(f"   本地 market_dump 命中 {len(dump_got)} 只，剩余待抓 全量 {len(todo_full)} / 增量 {len(todo_inc)}", fh)
@@ -188,8 +205,8 @@ def main(argv=None) -> int:
 
         if todo_full:
             log(f"   全量抓取 {len(todo_full)} 个（{FULL_LIMIT} 根）…", fh)
-            got = src.fetch_kline(todo_full, limit=args.limit or FULL_LIMIT)
-            new_count += merge(store, got)
+            got = src.fetch_kline(todo_full, limit=args.limit or FULL_LIMIT) or {}
+            new_count += apply_quotes(got)
             log(f"   成功 {len(got)}/{len(todo_full)}", fh)
             missing = [c for c in todo_full if c not in got]
             if missing:
@@ -198,13 +215,18 @@ def main(argv=None) -> int:
 
         if todo_inc:
             log(f"   增量抓取 {len(todo_inc)} 个（{args.limit or INC_LIMIT} 根）…", fh)
-            got = src.fetch_kline(todo_inc, limit=args.limit or INC_LIMIT)
-            new_count += merge(store, got)
+            got = src.fetch_kline(todo_inc, limit=args.limit or INC_LIMIT) or {}
+            new_count += apply_quotes(got)
             log(f"   成功 {len(got)}/{len(todo_inc)}", fh)
             missing = [c for c in todo_inc if c not in got]
             if missing:
                 log(f"   [warn] 未拿到：{','.join(missing[:12])}"
                     f"{' …共%d个' % len(missing) if len(missing) > 12 else ''}", fh)
+
+        missing = required - refreshed
+        if missing:
+            log(f"[FAIL] 未取得 {len(missing)} 只持仓的当日收盘行情，保留旧批次", fh)
+            return 1
 
         # ---- 换手率增量（2026-11-28）：一次 clist 请求补当日 f8 到最新K线 ----
         # 腾讯源没有换手率字段，图表 tooltip 的换手率靠这份数据。
@@ -241,10 +263,9 @@ def main(argv=None) -> int:
                                 s["board_stats"] = st_ht.get("page_boards") or []
                     except Exception:
                         pass
-                if market_date and s.get("date") != market_date:
-                    log(f"   [warn] 情绪日期 {s.get('date')} 与最新交易日 {market_date} 不一致", fh)
-                json.dump(s, open(SENTIMENT_FILE, "w", encoding="utf-8"),
-                          ensure_ascii=False, indent=1)
+                if integrity.sentiment(s, market_date)["status"] != "ok":
+                    raise ValueError("市场情绪日期或涨跌家数不一致")
+                integrity.publish(SENTIMENT_FILE, s)
                 log(f"   上涨 {s['up']} / 下跌 {s['down']} / 涨停 {s['limit_up']} / "
                     f"跌停 {s['limit_down']} → {SENTIMENT_FILE}", fh)
                 sentiment_ok = True
@@ -253,7 +274,7 @@ def main(argv=None) -> int:
 
         cost = time.time() - t0
         log(f"完成，耗时 {cost:.1f}s · 接口调用 {src.client.call_count if hasattr(src, 'client') else '-'} 次", fh)
-        return 0 if (new_count or sentiment_ok) else 1
+        return 0 if args.no_sentiment or sentiment_ok else 1
     finally:
         src.close()
         fh.close()

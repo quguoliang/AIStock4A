@@ -7,11 +7,7 @@ backend/data/raw/*
 !backend/data/raw/sectors_meta.json
 !backend/data/raw/sector_bk_map.json
 !backend/data/raw/sector_klines_seed.json
-# 开箱样例：公开大市值股的空白样例持仓（仅让首屏有演示数据，用户在界面删除后填自己的）
-!backend/data/portfolio/
-backend/data/portfolio/*
-!backend/data/portfolio/holdings.json
-!backend/data/portfolio/watchlist.json
+# 持仓与自选仅保存在本机，示例见 examples/
 # 真实数据实例目录（ASTOCK_DATA_DIR 指向它，含真实持仓与行情，永不入库）
 backend/data-live/
 

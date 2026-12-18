@@ -16,7 +16,7 @@ import urllib.request
 from datetime import datetime
 
 import ai
-from contracts.validate import validate_brief
+from contracts.validate import validate_external_brief
 from producers.base import Producer, fallback
 
 SYSTEM = """你是 A 股盘面复盘助手，任务是把给定的【证据包】和【规则归因】讲成人话。
@@ -149,7 +149,7 @@ class LlmDirectProducer(Producer):
                 "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 "confidence": draft.get("confidence") or rule.get("confidence") or "medium",
             })
-            res = validate_brief(draft, row)
+            res = validate_external_brief(draft, row, rule)
             if not res.ok:
                 return fallback(rule, "contract_rejected：" + res.reason)
             return res.normalized

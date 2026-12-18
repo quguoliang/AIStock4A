@@ -58,22 +58,22 @@ def zigzag(rows, k=ATR_K):
             if p < rows[lo]["close"]:
                 lo = i
             if hi > lo and p >= rows[lo]["close"] + t:
-                out.append(dict(idx=lo, date=rows[lo]["date"], price=rows[lo]["close"], kind="L", thr=thr[lo]))
+                out.append(dict(idx=lo, date=rows[lo]["date"], price=rows[lo]["close"], kind="L", thr=thr[lo], confirmed_idx=i))
                 dirn, hi = 1, i
-            elif hi > lo and p <= rows[hi]["close"] - t:
-                out.append(dict(idx=hi, date=rows[hi]["date"], price=rows[hi]["close"], kind="H", thr=thr[hi]))
+            elif lo > hi and p <= rows[hi]["close"] - t:
+                out.append(dict(idx=hi, date=rows[hi]["date"], price=rows[hi]["close"], kind="H", thr=thr[hi], confirmed_idx=i))
                 dirn, lo = -1, i
         elif dirn == 1:
             if p > rows[hi]["close"]:
                 hi = i
             elif p <= rows[hi]["close"] - t:
-                out.append(dict(idx=hi, date=rows[hi]["date"], price=rows[hi]["close"], kind="H", thr=thr[hi]))
+                out.append(dict(idx=hi, date=rows[hi]["date"], price=rows[hi]["close"], kind="H", thr=thr[hi], confirmed_idx=i))
                 dirn, lo = -1, i
         else:
             if p < rows[lo]["close"]:
                 lo = i
             elif p >= rows[lo]["close"] + t:
-                out.append(dict(idx=lo, date=rows[lo]["date"], price=rows[lo]["close"], kind="L", thr=thr[lo]))
+                out.append(dict(idx=lo, date=rows[lo]["date"], price=rows[lo]["close"], kind="L", thr=thr[lo], confirmed_idx=i))
                 dirn, hi = 1, i
 
     # 收尾：把当前方向尚未被反向确认的极值也输出（tentative），
@@ -182,6 +182,7 @@ def build_records(rows, swings, mode="pos", k=ATR_K, amp_k=AMP_K):
         cur_col = col if col != NOISE else cur_col
         counts[col] += 1
         recs.append(dict(
+            confirmed_idx=b.get("confirmed_idx"),
             idx=b["idx"], date=b["date"], price=b["price"], kind=b["kind"],
             seg="up" if b["kind"] == "H" else "down",
             start_idx=a["idx"], start_date=a["date"], start_price=a["price"],
@@ -249,8 +250,7 @@ def trade_signals(records, rows, win=VOL_WIN):
       · 上升趋势中跌破 key_up → 换入下降趋势列 → **卖点 S**
     同级换列（自然/次级）只移动行动线，不产生买卖点。
 
-    强调：全部按确认日结算（收盘价成交），不预知后续走势；
-    因此允许出现「买了就跌、卖了又涨」的假信号，这正是要观察的成本。
+    只使用反向波动已确认的摆动点，不向极值日或突破日回填。
     """
     sigs = []
     for r in records:
@@ -265,65 +265,68 @@ def trade_signals(records, rows, win=VOL_WIN):
         km = r["key_mark"]
         if km is None:
             continue
-        # 关键点（key_mark）在段起点之前就已确定，是当时已知的唯一触发线。
-        # 因此真正的行动日是「段内首次越过这条线的那一天」，而不是 ZigZag 确认极值的日子——
-        # 后者往往已经离关键点很远（价格从 55 涨到 68 才确认前高，那时再买就晚了）。
-        hit = None
-        for i in range(r["start_idx"], r["idx"] + 1):
-            c = rows[i]["close"]
-            if (t == "B" and c > km) or (t == "S" and c < km):
-                hit = i
-                break
-        i = hit if hit is not None else r["idx"]
+        i = r.get("confirmed_idx")
+        if i is None or i >= len(rows) or i < ATR_WIN + 1:
+            continue
         sigs.append(dict(
             idx=i, date=rows[i]["date"], type=t,
             price=round(rows[i]["close"], 2),
             trigger=km,                     # 被越过的那条关键点
             col=r["col"],
             vol_ratio=_vol_ratio(rows, i, win),
-            lag=r["idx"] - i,               # 距摆动极值确认还有多少交易日（确认滞后度）
+            lag=i - r["idx"],
         ))
     return sigs
 
 
-def pair_trades(sigs, rows=None, hard_stop=None):
-    """把买卖点配成交易。
-
-    hard_stop: 原书的硬止损纪律（如 0.10 = 亏损 10% 无条件离场）。
-               给定时，若持仓期内收盘跌破买价 x (1-hard_stop)，提前在那天平仓并标 exit='stop'。
-               原书原话：亏损绝不允许超过本金 10%，且永不摊平亏损。
+def pair_trades(sigs, rows=None, hard_stop=None, *, next_open=False,
+                buy_bps=0, sell_bps=0):
+    """逐日模拟。默认将输入视作已成交记录，报告采用下一可交易日开盘成交。
+    bps 为单边综合成本假设。无成交量、缺开盘价和一字板均延后执行。
     """
-    trades, open_buy = [], None
-    for s in sigs:
-        if s["type"] == "B":
-            if open_buy is None:
-                open_buy = s
-        else:
-            if open_buy is not None:
-                sell, exit_kind = s, "key"
-                if hard_stop and rows:
-                    line = open_buy["price"] * (1 - hard_stop)
-                    for i in range(open_buy["idx"] + 1, s["idx"] + 1):
-                        if rows[i]["close"] < line:
-                            sell = dict(idx=i, date=rows[i]["date"],
-                                        price=round(rows[i]["close"], 2),
-                                        trigger=round(line, 2), type="S", col=s["col"],
-                                        vol_ratio=_vol_ratio(rows, i), lag=0)
-                            exit_kind = "stop"
-                            break
-                pnl = (sell["price"] / open_buy["price"] - 1) * 100 if open_buy["price"] else 0.0
-                trades.append(dict(
-                    kind="round", buy=open_buy, sell=sell, exit=exit_kind,
-                    pnl=round(pnl, 2),
-                    bars=sell["idx"] - open_buy["idx"],
-                    days=(_d(sell["date"]) - _d(open_buy["date"])).days,
-                    result="win" if pnl > 0 else "loss",
-                ))
-                open_buy = None
-            else:
-                trades.append(dict(kind="close_prev", sell=s))
-    if open_buy is not None:
-        trades.append(dict(kind="open", buy=open_buy))
+    if not 0 <= buy_bps < 10000 or not 0 <= sell_bps < 10000:
+        raise ValueError("成本基点超出范围")
+    if next_open and not rows:
+        raise ValueError("次日成交需要日线")
+    events = {s["idx"]: s for s in sigs}
+    trades, holding, pending = [], None, None
+    for i in (range(len(rows)) if rows else sorted(events)):
+        bar = rows[i] if rows else {}
+        signal = events.get(i)
+        order = pending if next_open else signal
+        if not next_open and holding and hard_stop and i > holding["idx"] and bar:
+            line = holding["price"] * (1 - hard_stop)
+            if bar["close"] <= line:
+                stop = dict(type="S", idx=i, date=bar["date"], price=bar["close"],
+                            trigger=round(line, 2), exit="stop", vol_ratio=_vol_ratio(rows, i))
+                order = stop
+        tradable = (not next_open or ((bar.get("open") or 0) > 0 and
+                    (bar.get("volume") or 0) > 0 and bar.get("high", 0) > bar.get("low", 0)))
+        if order and tradable:
+            fill = (dict(order, idx=i, date=bar["date"], price=bar["open"],
+                         signal_date=order["date"]) if next_open else dict(order))
+            pending = None
+            if order["type"] == "B" and not holding:
+                holding = dict(fill, cost=fill["price"] * (1 + buy_bps / 10000))
+            elif order["type"] == "S" and holding and i > holding["idx"]:
+                proceeds = fill["price"] * (1 - sell_bps / 10000)
+                factor = proceeds / holding["cost"]
+                trades.append(dict(kind="round", buy=holding, sell=fill,
+                    exit=order.get("exit", "key"), factor=factor, pnl=round((factor-1)*100, 2),
+                    bars=i-holding["idx"], days=(_d(fill["date"])-_d(holding["date"])).days,
+                    result="win" if factor > 1 else "loss" if factor < 1 else "flat"))
+                holding = None
+        if next_open:
+            # 在当日开盘成交后才检查当日收盘，不允许同日退出。
+            if holding and hard_stop and bar["close"] <= holding["price"] * (1-hard_stop):
+                pending = dict(type="S", idx=i, date=bar["date"], exit="stop",
+                               trigger=round(holding["price"]*(1-hard_stop), 2))
+            elif signal and signal["type"] == "S":
+                pending = signal if holding else None
+            elif signal and not holding:
+                pending = signal
+    if holding:
+        trades.append(dict(kind="open", buy=holding, pending=pending))
     return trades
 
 
@@ -334,26 +337,34 @@ def _d(s):
 
 
 def trade_stats(sigs, trades, rows):
-    """交易统计：胜率、累计收益（复利）、以及同期买入持有的对照。"""
+    """从首笔实际成交起按每日收盘估值。胜率只计算已平仓交易。"""
     closed = [t for t in trades if t["kind"] == "round"]
     wins = [t for t in closed if t["result"] == "win"]
-    nav = 1.0
-    for t in closed:
-        nav *= (1 + t["pnl"] / 100)
-    # 同期买入持有：从第一笔买点确认日收盘 到 最新收盘
+    losses = [t for t in closed if t["result"] == "loss"]
+    nav = peak = 1.0
+    drawdown = 0.0
     bh = None
-    buys = [s for s in sigs if s["type"] == "B"]
-    if buys:
-        p0 = buys[0]["price"]
-        p1 = rows[-1]["close"]
-        bh = round((p1 / p0 - 1) * 100, 2) if p0 else None
-    return dict(
-        buys=len(buys), sells=len([s for s in sigs if s["type"] == "S"]),
-        closed=len(closed), wins=len(wins), losses=len(closed) - len(wins),
-        win_rate=round(len(wins) / len(closed) * 100, 1) if closed else None,
-        cum=round((nav - 1) * 100, 2), buy_hold=bh,
-        avg_win=round(sum(t["pnl"] for t in wins) / len(wins), 2) if wins else None,
-        avg_loss=round(sum(t["pnl"] for t in closed if t["result"] == "loss")
-                       / max(1, len(closed) - len(wins)), 2) if closed else None,
-        holding="持仓中" if trades and trades[-1]["kind"] == "open" else "空仓",
-    )
+    for t in trades:
+        buy = t["buy"]
+        end = t["sell"]["idx"] if t["kind"] == "round" else len(rows)
+        base = nav
+        cost = buy["cost"]
+        if bh is None:
+            bh = round((rows[-1]["close"] / cost - 1) * 100, 2)
+        for bar in rows[buy["idx"]:end]:
+            nav = base * bar["close"] / cost
+            peak = max(peak, nav)
+            drawdown = min(drawdown, nav / peak - 1)
+        if t["kind"] == "round":
+            nav = base * t["factor"]
+            peak = max(peak, nav)
+            drawdown = min(drawdown, nav / peak - 1)
+    def mean(group):
+        return round(sum(t["pnl"] for t in group)/len(group), 2) if group else None
+    return dict(buys=sum(s["type"] == "B" for s in sigs), sells=sum(s["type"] == "S" for s in sigs),
+                closed=len(closed), wins=len(wins), losses=len(losses),
+                win_rate=round(len(wins)/len(closed)*100, 1) if closed else None,
+                cum=round((nav-1)*100, 2) if trades else None, buy_hold=bh,
+                max_drawdown=round(drawdown*100, 2) if trades else None,
+                avg_win=mean(wins), avg_loss=mean(losses), expectancy=mean(closed),
+                holding="持仓中" if trades and trades[-1]["kind"] == "open" else "空仓")

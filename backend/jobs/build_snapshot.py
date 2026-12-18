@@ -31,33 +31,8 @@ INDEX_META = universe.INDEX_META
 WATCHLIST = universe.watch_items()      # 用户维护的自选清单（前端可增删），不再写死常量
 HOLDINGS = universe.HOLDINGS
 
-# 兜底情绪（仅在 data/raw/sentiment.json 缺失时使用，正常由 jobs.fetch_daily 写入）
-SENTIMENT_FALLBACK = {
-    "date": "2026-10-30",
-    "up": 892, "down": 4602, "flat": 83, "total": 5577,
-    "limit_up": 45, "limit_down": 11,
-    "up_ratio": 15.99, "down_ratio": 82.52, "updown_ratio": 0.19,
-    "new_high_20": 195, "new_low_20": 3163,
-    "new_high_250": 34, "new_low_250": 1191,
-    "source": "fallback-constant",
-}
-
-
-def load_sentiment():
-    """情绪优先读抓取产物；缺失时回退常量并明确告警，避免误以为是最新数据"""
-    p = os.path.join(RAW, "sentiment.json")
-    if os.path.exists(p):
-        try:
-            d = json.load(open(p, encoding="utf-8"))
-            if d.get("total") or d.get("up"):
-                return d
-        except Exception as e:
-            print(f"[warn] sentiment.json 解析失败：{e}")
-    print("[warn] 未找到 sentiment.json，情绪回退为兜底常量 —— 请先运行 python -m jobs.fetch_daily")
-    return dict(SENTIMENT_FALLBACK)
-
-
-SENTIMENT = load_sentiment()
+from uuid import uuid4
+import integrity
 
 
 def norm(nodes):
@@ -74,7 +49,7 @@ def norm(nodes):
     return rows
 
 
-def main():
+def main(sectors_only=False):
     raw = json.load(open(os.path.join(RAW, "klines.json"), encoding="utf-8"))
     _smeta_path = os.path.join(RAW, "sectors_meta.json")
     if os.path.exists(_smeta_path):
@@ -85,17 +60,28 @@ def main():
     stu = json.load(open(os.path.join(RAW, "stocks_meta.json"), encoding="utf-8")) if os.path.exists(os.path.join(RAW, "stocks_meta.json")) else {}
     os.makedirs(CHARTS, exist_ok=True)
 
-    # 基准容错：全新安装若沪深300尚未落盘，不能让整个快照构建崩掉。
+    # 沪深300决定快照日期和相对强度基准。
     bench_rows = norm(raw["sh000300"]["nodes"]) if raw.get("sh000300") else []
     bench = {r["date"]: r["close"] for r in bench_rows}
 
+    if not integrity.valid_bars(bench_rows) or len(bench_rows) < 61:
+        raise RuntimeError("缺少有效的沪深300基准，保留上一批快照")
+    day = bench_rows[-1]["date"]
+    if day > integrity.expected_day():
+        raise RuntimeError("盘中日线尚未收盘，禁止发布盘后批次")
+    batch = uuid4().hex
+    sentiment = integrity.sentiment(integrity.read(os.path.join(RAW, "sentiment.json")), day)
     charts, sectors, signals_all, trans_all, index_cards = {}, [], [], [], []
 
     def process(code, name, kind):
         nodes = raw[code]["nodes"]
         rows = norm(nodes)
+        if not integrity.valid_bars(rows) or (kind != "sector" and rows[-1]["date"] != day):
+            return None
+        if len(rows) < 61 or rows[-61]["date"] not in bench or rows[-1]["date"] not in bench:
+            return None
         series = compute_series(rows, bench, keep=len(rows))
-        if not series:
+        if len(series) < 2:
             return None
         pivots, sigs = scan(rows, series)
         for s in sigs:
@@ -115,7 +101,7 @@ def main():
             # 至少显示最新点位与涨跌幅，阶段/指标留空由前端标「数据积累中」，
             # 否则四大指数整块消失，用户会误以为功能坏了。数据攒够后自动转正。
             nodes = norm(raw[code]["nodes"]) if raw.get(code) else []
-            last = nodes[-1] if nodes else None
+            last = nodes[-1] if integrity.valid_bars(nodes) and nodes[-1]["date"] == day else None
             prev = nodes[-2] if len(nodes) >= 2 else None
             index_cards.append(dict(
                 code=code, name=name,
@@ -136,36 +122,40 @@ def main():
             slope_5w=l["slope_5w"], dist52=l["dist52"], ma250=l["ma250"],
             no_data=False,
         ))
-        recent = [t for t in r["trans"] if t["frm"] is None or t["date"] >= r["series"][-160]["date"]]
+        recent = [t for t in r["trans"] if t["frm"] is None or t["date"] >= r["series"][-160:][0]["date"]]
         for t in recent[-6:]:
             t.update(code=code, name=name, kind="index")
             trans_all.append(t)
 
     # ---- 板块 ----
+    from datasource import shenwan
+    benchmark_tail = [r["date"] for r in bench_rows[-61:]]
     for code, meta in smeta.items():
         name = meta["name"]
-        if code not in raw:
-            sectors.append(dict(code=code, name=name, stage=meta.get("stage"), sub=meta.get("sub"),
-                                sub_confirmed=meta.get("sub"),
-                                has_chart=False, price=None, chg=0, rs60=meta["rs60"],
-                                dev30=meta["dev30"], dev250=meta["dev250"],
-                                slope_5w=meta["slope"], dist52=meta["dist52"], changed=None))
-            continue
-        r = process(code, name, "sector")
-        if not r:
-            # 板块指数历史不足时（全新安装时腾讯 pt 只回 1 根 K 线）也要保留
-            # 板块条目，否则 sectors.json 为空会让下游行业映射/成分股/关注池
-            # 整条链失效。指标先用种子里的静态值，等 K 线攒够再自动转正。
-            sectors.append(dict(code=code, name=name, stage=meta.get("stage"), sub=meta.get("sub"),
-                                sub_confirmed=meta.get("sub"),
-                                has_chart=False, price=None, chg=0, rs60=meta["rs60"],
-                                dev30=meta["dev30"], dev250=meta["dev250"],
-                                slope_5w=meta["slope"], dist52=meta["dist52"], changed=None))
+        bars = (raw.get(code) or {}).get("nodes") or []
+        source = "legacy"
+        if not shenwan.aligned(bars, benchmark_tail):
+            sw = shenwan.cached(RAW, code, benchmark_tail)
+            if sw:
+                source = "swsresearch"
+                if not shenwan.aligned(sw, benchmark_tail):
+                    sectors.append(integrity.sector(dict(
+                        code=code, name=name, source=source, has_chart=False,
+                        data_status="quote_only", price=sw[-1]["close"],
+                        chg=round((sw[-1]["close"]/sw[-2]["close"]-1)*100, 2)), day, day))
+                    continue
+                raw[code] = {"nodes": sw}
+                bars = sw
+        as_of = bars[-1].get("date") if bars else None
+        r = process(code, name, "sector") if bars else None
+        continuous = [b["date"] for b in bars[-61:]] == benchmark_tail
+        if not r or as_of != day or not continuous or len(bars) < 276:
+            sectors.append(integrity.sector(dict(code=code, name=name, has_chart=bool(r)), day, as_of))
             continue
         l = r["last"]
         last_chg = [t for t in r["trans"] if t["frm"]][-1:] or [{}]
         sectors.append(dict(
-            code=code, name=name, stage=l["stage"], sub=l["sub"],
+            code=code, name=name, source=source, stage=l["stage"], sub=l["sub"], as_of=day, data_status="ok",
             sub_confirmed=confirmed_sub(r["series"], 3),
             has_chart=True, price=l["close"],
             chg=round((l["close"] / r["series"][-2]["close"] - 1) * 100, 2),
@@ -200,7 +190,7 @@ def main():
         if not r:
             continue
         for s in r["sigs"][-6:]:
-            s["kind"] = "stock"
+            s.update(kind="stock", close=r["last"]["close"], last_date=day, batch_id=batch)
             signals_all.append(s)
 
     signals_all.sort(key=lambda s: (s["date"], s.get("quality", 0)), reverse=True)
@@ -218,9 +208,9 @@ def main():
         if not ch:
             continue
         l = ch["last"]
-        recent = [s for s in signals_all if s["code"] == code and s["date"] >= ch["dates"][-8]][:1]
+        recent = [s for s in signals_all if s["code"] == code and s["date"] >= ch["dates"][-8:][0]][:1]
         last_pv = ch["pivots"][-1] if ch["pivots"] else None
-        watch.append(dict(code=code, name=name, price=l["close"],
+        watch.append(dict(code=code, name=name, as_of=day, batch_id=batch, price=l["close"],
                           chg=round((l["close"] / ch["bars"][-2][1] - 1) * 100, 2),
                           sub=l["sub"], stage=l["stage"], stage_name=STAGE_NAME[l["stage"]],
                           sub_confirmed=l["confirmed"], rs60=l["rs60"], dist52=l["dist52"],
@@ -239,7 +229,8 @@ def main():
         last_pv = ch["pivots"][-1] if ch["pivots"] else None
         last_sig = ch["signals"][-1] if ch["signals"] else None
         cost, qty = item.get("cost"), item.get("quantity")
-        holds.append(dict(code=code, name=name, price=l["close"],
+        holds.append(dict(code=code, name=name, as_of=day, batch_id=batch, price=l["close"],
+                          prev_close=ch["bars"][-2][1],
                           chg=round((l["close"] / ch["bars"][-2][1] - 1) * 100, 2),
                           cost=cost, quantity=qty,
                           added_at=item.get("added_at"), note=item.get("note"),
@@ -252,10 +243,10 @@ def main():
                           has_chart=True))
 
     market = dict(
-        date=max((raw[c]["nodes"][-1]["date"] for c in INDEX_META
-                  if c in raw and raw[c].get("nodes")), default=SENTIMENT_FALLBACK["date"]),
+        date=day, batch_id=batch, sector_rows=sectors,
+        benchmark_as_of=day, holdings_missing=len(set(universe.hold_codes()) - {h["code"] for h in holds}),
         generated_at=datetime.now().isoformat(timespec="seconds"),
-        indices=index_cards, sentiment=SENTIMENT,
+        indices=index_cards, sentiment=sentiment,
         distribution=[dict(stage=k, name=STAGE_NAME[k], count=v) for k, v in sorted(dist.items())],
         s2_list=[s["name"] for s in sectors if s["sub"] in ("S2标准", "S2发展", "S2突破", "S2尝试")],
         coverage=dict(sectors_total=len(smeta), sectors_with_chart=sum(1 for s in sectors if s["has_chart"]),
@@ -264,38 +255,35 @@ def main():
 
     def dump(name, obj):
         p = os.path.join(SNAP, name)
-        json.dump(obj, open(p, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+        integrity.publish(p, obj)
         print(f"  {name}: {os.path.getsize(p)/1024:.1f} KB")
 
-    # 静态元数据回写：sectors_meta.json 的 stage/sub 一旦过期，页面在
-    # 「板块无 K 线」时会拿它兜底，出现「页面 S4 / 重算 S2」的口径撕裂。
-    # 只回写本次有 K 线且算出阶段的板块，原子替换，避免半写。
-    if smeta:
-        n_meta = 0
-        for s in sectors:
-            m = smeta.get(s["code"])
-            if not m or not s.get("has_chart") or s.get("stage") is None:
-                continue
-            for a, b in (("stage", "stage"), ("sub", "sub"), ("rs60", "rs60"),
-                         ("dev30", "dev30"), ("dev250", "dev250"),
-                         ("slope", "slope_5w"), ("dist52", "dist52")):
-                if m.get(a) != s.get(b):
-                    m[a] = s.get(b)
-                    n_meta += 1
-        if n_meta:
-            tmp = _smeta_path + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(smeta, f, ensure_ascii=False, indent=1)
-            os.replace(tmp, _smeta_path)
-            print(f"[meta] sectors_meta.json 回写 {n_meta} 个字段")
-
+    # 元数据只提供代码及名称。先发布明细，最后替换含同批行业数据的市场快照。
+    if sectors_only:
+        # 补行业时保留持仓、关注池和提醒的原始收盘批次。
+        prior = integrity.read(os.path.join(SNAP, "market.json"), {})
+        if prior.get("date") != day or not prior.get("batch_id") or day != integrity.expected_day():
+            raise RuntimeError("行业补跑与已发布批次日期不符")
+        for key in ("sector_rows", "distribution", "s2_list"):
+            prior[key] = market[key]
+        prior["coverage"].update({k: v for k, v in market["coverage"].items() if k.startswith("sectors_")})
+        prior["sector_updated_at"] = market["generated_at"]
+        for code, ch in charts.items():
+            if code.startswith("pt"):
+                integrity.publish(os.path.join(CHARTS, f"{code}.json"), ch)
+        dump("sectors.json", sectors)
+        dump("transitions.json", trans_all[:80])
+        dump("market.json", prior)
+        return
     print("[snapshot]")
-    dump("market.json", market)
+    for code, ch in charts.items():
+        integrity.publish(os.path.join(CHARTS, f"{code}.json"), ch)
     dump("sectors.json", sectors)
     dump("transitions.json", trans_all[:80])
     dump("signals.json", signals_all[:80])
     dump("watchlist.json", watch)
     dump("holdings.json", holds)
+    dump("market.json", market)
 
     # 持仓动态止损（每日收盘后重算：成本-8% / 滚动-8% / 枢轴破位）
     try:
@@ -307,16 +295,9 @@ def main():
     except Exception as e:
         print(f"[stops] 重算失败（不阻塞快照）：{type(e).__name__}: {e}")
 
-    total = 0
-    for code, ch in charts.items():
-        json.dump(ch, open(os.path.join(CHARTS, f"{code}.json"), "w", encoding="utf-8"),
-                  ensure_ascii=False, separators=(",", ":"))
-        total += 1
-    print(f"  charts/: {total} files")
-
     print(f"[done] 指数 {len(index_cards)} | 板块 {len(sectors)} (有历史 {market['coverage']['sectors_with_chart']}) "
           f"| 信号 {len(signals_all)} | 转折 {len(trans_all)} | 阶段分布 {dist}")
 
 
 if __name__ == "__main__":
-    main()
+    main(sectors_only="--sectors-only" in sys.argv[1:])

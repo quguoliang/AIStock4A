@@ -138,7 +138,7 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
     <div><b>止损</b>：成本价 −N%；或峰值曾超 M% 后回撤 N 个百分点；或持有满 N 天收益仍低于门槛（时间止损）。三者任一触发即按收盘价清仓结转。</div>
     <div><b>资金卡口</b>：最多持有 N 只、占用不超过 N 元（账户按 100 万，默认 60% 即 60 万）；同票清仓后 N 天内不再建仓。</div>
     <div><b>单票金额</b>：自动模式下 = 最大占用金额 ÷ 最大持仓数（默认 60 万 ÷ 12 = 5 万），改任一数值会实时重算；手动模式才用你填的金额。这样不会出现「填 20 只、按 5 万实际只买 12 只」的错位。</div>
-    <div><b>换仓</b>：满仓时若出现更优 A 档，系统挑出最弱持仓生成换仓提案。开提醒则页面提示、等你确认（不确认则下一个 EOD 默认执行）；关提醒则直接换；点「保持不动」则当日不换。</div>
+    <div><b>换仓</b>：满仓时若出现更优 A 档，系统挑出最弱持仓生成换仓提案。开提醒则页面提示、等你确认（未确认则跨交易日失效）；关提醒则直接换；点「保持不动」则当日不换。</div>
   </div>
 </section>
 
@@ -235,7 +235,7 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   <div class="actions">
     <button class="primary" id="btnSwapAccept">确认换仓</button>
     <button id="btnSwapDismiss">保持不动</button>
-    <span class="hint">确认=立即换出弱票并买入新票；保持不动=本次不换；什么都不点，下一个 EOD 会按默认换仓执行。</span>
+    <span class="hint">确认=立即换出弱票并买入新票；保持不动=本次不换；未确认的提案跨交易日自动失效。</span>
   </div>
   <div class="msg" id="swapMsg"></div>
 </section>

@@ -292,7 +292,7 @@ class TencentSource(DataSource):
                     "vol_ratio": _f(f[49]) if len(f) > 49 else None,   # 量比
                     "high52": _f(f[67]) if len(f) > 67 else None,      # 52周最高
                     "low52": _f(f[68]) if len(f) > 68 else None,       # 52周最低
-                    "quote_date": qdate,                                # 行情实际日期
+                    "quote_date": qdate, "quote_time": ts[:14],
                 }
             if i + 60 < len(codes):
                 _wait_turn()

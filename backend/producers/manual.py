@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 from datetime import datetime
 
-from contracts.validate import validate_brief
+from contracts.validate import validate_external_brief
 from producers.base import (DEFAULT_INBOX, Producer, atomic_write_json, fallback,
                             inbox_path, read_json, scan_inbox)
 
@@ -47,7 +47,7 @@ class ManualProducer(Producer):
         filled.pop("_how_to_fill", None)
         filled.setdefault("code", code)
         filled.setdefault("date", day)
-        res = validate_brief(filled, row)
+        res = validate_external_brief(filled, row, rule)
         if not res.ok:
             return fallback(rule, "contract_rejected：" + res.reason)
         return res.normalized

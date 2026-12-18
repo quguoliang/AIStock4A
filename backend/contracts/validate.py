@@ -302,3 +302,37 @@ __all__ = ["ValidationResult", "ContractError", "extract_numbers", "collect_numb
            "check_numbers", "check_basis", "check_compliance", "check_injection",
            "resolve_path", "validate_brief", "validate_news_item", "validate_patch",
            "normalize_impact"]
+
+
+def validate_external_brief(draft: dict, row: dict, rule: dict) -> ValidationResult:
+    """外部产出不能声明自己是本地规则，也不能用自填的来源或覆盖度通过校验。"""
+    if not isinstance(draft, dict):
+        return ValidationResult(False, ["解读格式异常"])
+    for key in ("code", "date"):
+        if draft.get(key) and row.get(key) and draft[key] != row[key]:
+            return ValidationResult(False, [f"解读 {key} 与证据包不一致"])
+    checked = dict(draft, mode="llm", confidence=rule.get("confidence") or "low",
+                   sources=None, code=row.get("code") or "", date=row.get("date") or "")
+    res = validate_brief(checked, row)
+    if not res.ok:
+        return res
+    b = res.normalized
+    texts = _brief_texts(b) + b["facts"]
+    if not (b["headline"].strip() or b["summary"].strip()):
+        return ValidationResult(False, ["缺少有效解读"])
+    for cause in b["causes"]:
+        texts.extend(cause["evidence"])
+        texts.append(cause["type"])
+        basis = cause["basis"].strip()
+        if not BASIS_RE.search(cause["text"]) and not basis:
+            return ValidationResult(False, ["原因缺少依据字段"])
+        if basis and resolve_path(row, basis) in (_MISSING, None, "", [], {}):
+            return ValidationResult(False, ["原因依据不存在或为空"])
+    if not any(BASIS_RE.search(t) for t in texts) and not b["causes"]:
+        return ValidationResult(False, ["解读缺少依据字段"])
+    errors = check_basis(texts, row) + check_numbers(texts, row) + check_compliance(texts, b["confidence"])
+    if errors:
+        return ValidationResult(False, errors)
+    b["sources"] = rule.get("sources", {})
+    b["facts"] = rule.get("facts", [])
+    return res

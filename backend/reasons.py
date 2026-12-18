@@ -54,7 +54,8 @@ def _wan(v):
 def market_env(day: str) -> dict:
     try:
         d = json.load(open(SENTI, encoding="utf-8"))
-        return d if d.get("date") == day else {}
+        import integrity
+        return d if integrity.sentiment(d, day)["status"] == "ok" else {}
     except Exception:
         return {}
 
@@ -390,6 +391,13 @@ def _r_anomaly(c: dict) -> dict | None:
 
 # ------------------------------------------------------------------ 汇总
 def attribute(case: dict) -> dict:
+    quote = case.get("quote") or {}
+    if (not quote.get("price") or quote.get("chg") is None
+            or case.get("quote_source") in ("live_stale", "missing")):
+        return dict(headline="缺少同日行情，暂停涨跌归因", causes=[], counters=[], contexts=[],
+                    risks=["行情未核验"], watch=[], facts=[], confidence="low",
+                    sources=case.get("source_status") or {}, mode="rule",
+                    generated_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
     mk = market_env(case.get("date") or "")
     cands = [x for x in (
         _r_distribution(case),
@@ -412,14 +420,14 @@ def attribute(case: dict) -> dict:
     q = case.get("quote") or {}
     t = case.get("tech") or {}
     name, chg = case.get("name"), q.get("chg") or 0
-    direction = "上涨" if chg > 0 else "下跌"
+    direction = "上涨" if chg > 0 else "下跌" if chg < 0 else "平盘"
     lead = causes[0]["type"] if causes else "暂无明确主导因素"
 
     # 一句话结论：方向 + 幅度 + 主因 + 一句限定
     quiet = abs(chg) < 2 and (q.get("vol_ratio") or 0) < 1.5
-    bits = [f"{name} 今日{direction} {abs(chg):.2f}%"]
+    bits = [f"{name} {case.get('date') or ''} {direction} {abs(chg):.2f}%"]
     if q.get("price"):
-        bits.append(f"收 {q['price']:.2f} 元")
+        bits.append(f"报价 {q['price']:.2f} 元")
     if q.get("vol_ratio"):
         bits.append(f"量比 {q['vol_ratio']:.2f}")
     if q.get("turnover"):
@@ -428,7 +436,7 @@ def attribute(case: dict) -> dict:
         head = ("，".join(bits) + f"，量价上不构成异动；当前 {t.get('sub') or '—'}，"
                 "以下按位置与结构给参考，不是异动归因。")
     else:
-        head = "，".join(bits) + f"；主导因素是{lead}。"
+        head = "，".join(bits) + f"；可能相关的因素为{lead}。"
         if t.get("sub"):
             head += f"当前 {t['sub']}。"
 
@@ -465,6 +473,7 @@ def attribute(case: dict) -> dict:
     status = case.get("source_status") or {}
     got = sum(1 for v in status.values() if v)
     confidence = "high" if got >= 6 else ("medium" if got >= 4 else "low")
+
 
     facts = [
         f"盘口：{_n(q.get('chg'), '%', 2, True)}，量比 {_n(q.get('vol_ratio'), '', 2)}，"

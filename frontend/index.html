@@ -2215,6 +2215,10 @@
   <main>
     <div id="syncBanner"></div>
     <div id="errBanner"></div>
+    <details id="dataHealth" style="margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-radius:9px;font-size:13px;line-height:1.8">
+      <summary style="cursor:pointer;font-weight:600" id="healthSummary">正在核验快照…</summary>
+      <div id="healthDetail" style="color:var(--muted);overflow-wrap:anywhere"></div>
+    </details>
 
     <!-- ================= 大盘 ================= -->
     <section id="tab-market" class="tab active">
@@ -2349,7 +2353,7 @@
           <h3 id="focusListTitle">全市场关注池 <span class="hint">每日盘后从全市场成分股按阶段 / 档位 / 质量分筛选</span></h3>
           <div class="dg-views" id="focusModeSwitch" style="margin:6px 0 8px">
             <button data-fmode="pool" class="active">盘后关注池</button>
-            <button data-fmode="live" title="基于前晚预筛临界池 + 盘中实时快照，折算预估全天量，14:35 起进入尾盘确认">盘中实时雷达</button>
+            <button data-fmode="live" title="基于前晚预筛临界池 + 盘中实时快照，折算预估全天量，14:35 起进入尾盘复核">盘中实时雷达</button>
           </div>
           <div id="focusLiveWrap" style="display:none">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px">
@@ -2364,7 +2368,7 @@
             <div id="focusLiveStops"></div>
             <div class="chips" id="focusLiveFilters" style="margin-bottom:6px">
               <button data-lf="all" class="active">全部 <span class="pill">0</span></button>
-              <button data-lf="triggered">放量突破 <span class="pill">0</span></button>
+              <button data-lf="triggered">突破观察 <span class="pill">0</span></button>
               <button data-lf="A">A档放量 <span class="pill">0</span></button>
               <button data-lf="breakout_low_vol">缩量突破 <span class="pill">0</span></button>
               <button data-lf="near">临近突破 <span class="pill">0</span></button>
@@ -3964,7 +3968,11 @@
   // ================= 大盘 =================
   function renderIndexPosSummary(indices) {
     const box = $('#indexPosSummary');
-    if (!box || !indices || !indices.length) return;
+    if (!box || !indices) return;
+    if (S.market?.date !== S.market?.health?.expected || indices.length !== 4 || indices.some(i => !i.stage)) {
+      box.textContent = '指数过期或不完整，暂停综合仓位提示';
+      return;
+    }
     // 数据积累中的指数没有阶段，不参与仓位计算；若全部无数据则给出提示。
     const valid = indices.filter(i => i.stage && !i.no_data);
     if (!valid.length) {
@@ -3991,7 +3999,7 @@
     const dom = Object.keys(counts).sort((a, b) => (counts[b] - counts[a]) || (b - a))[0];
     const pos = STAGE_POS[dom] || STAGE_POS[4];
     const dist = Object.keys(counts).sort((a, b) => a - b)
-      .map(s => `${s}只S${s}`).join(' · ');
+      .map(s => `${counts[s]}只S${s}`).join(' · ');
     box.className = 'idx-pos-summary ' + pos.cls;
     box.title = '按四指数阶段区间' + (overlap ? '取交集（最保守口径）' : '分歧较大，取中值均值') + ' · ' + dist
       + '\n仓位为指数级别的温斯坦阶段方向性参考，不构成买卖建议；个股需结合关键点、止损与自身阶段单独决策。';
@@ -4000,6 +4008,27 @@
       <span class="big">${lo}–${hi}%</span>
       <span class="act">${pos.act}</span>
       <span class="detail">${dist}</span>`;
+  }
+
+  function renderHealth(m, pool) {
+    const h = m.health || {};
+    const issues = [...(h.issues || ['后端尚未提供数据校验'])];
+    if (!pool?.current) issues.push('关注池仅供回看');
+    const summary = $('#healthSummary');
+    summary.textContent = issues.length ? '数据受限 · ' + issues.join(' · ') : '快照日期与覆盖检查通过 · 查看详情';
+    summary.style.color = issues.length ? 'var(--orange, #d18b27)' : 'var(--muted)';
+    const dates = Object.entries(h.sector_dates || {}).map(([d,n]) => d + '（' + n + ' 个）').join('、');
+    const s = m.sentiment || {};
+    const lines = [
+      '基准日 ' + (m.date || '未知') + ' · 预计最近收盘日 ' + (h.expected || '未知') + ' · 上海时间，按本地交易日历估算',
+      '行业末日 ' + (dates || '无记录') + ' · 仅当期有效行业计入阶段分布',
+      '情绪来源 ' + (s.source || '未知') + ' · ' + (s.date || '日期未知') + ' · ' + (s.status === 'ok' ? '家数一致' : '不可用'),
+      '成分股同日记录 ' + (pool?.aligned_rows ?? '未核验') + ' · 排除 ' + (pool?.excluded ?? '未知') + ' · 批次 ' + (m.batch_id || '旧版'),
+      '检查范围为日期、完整性和批次，未独立核实全部行情。数据受限时请先完成盘后同步。'
+    ];
+    $('#healthDetail').replaceChildren(...lines.map(line => {
+      const el = document.createElement('div'); el.textContent = line; return el;
+    }));
   }
 
   function renderMarket() {
@@ -4018,7 +4047,7 @@
       <div class="card">
         <div class="name">
           <span class="nm-l">${i.name}${badge(i.stage, i.sub, i.sub_confirmed)}</span>
-          <span class="pos-mini ${pos.cls}">
+          <span class="pos-mini ${pos.cls}" ${m.date !== m.health?.expected ? 'style="display:none"' : ''}>
             <b>${pos.pct}</b><span>${pos.act.split(' / ')[0]}</span>
             <span class="pos-tip">${posTipHtml(i.stage)}</span>
           </span>
@@ -4043,17 +4072,18 @@
     ];
     $('#sentimentCards').innerHTML = items.map(x => `
       <div class="item"><div class="k">${x.k}</div><div class="v ${x.cls}">${x.v}</div><div class="sub">${x.sub}</div></div>`).join('');
-    $('#sentHint').textContent = `EOD · ${s.date || m.date}`;
+    $('#sentHint').textContent = s.status === 'ok' ? 'EOD · ' + s.date : '未通过校验';
+    if (s.status !== 'ok') $('#sentimentCards').textContent = '情绪数据不可用，暂停判断';
 
-    const total = m.coverage ? m.coverage.sectors_total : 124;
+    const total = m.coverage?.sectors_current || 0;
     $('#distBars').innerHTML = m.distribution.map(d => `
       <div class="row">
         <span class="lbl">${d.name}</span>
-        <span class="bar"><i style="width:${Math.max(2, d.count / total * 100)}%;background:${stageCss(d.stage)}"></i></span>
+        <span class="bar"><i style="width:${total ? d.count / total * 100 : 0}%;background:${stageCss(d.stage)}"></i></span>
         <span class="n">${d.count} 个</span>
       </div>`).join('');
-    $('#distHint').textContent = `共 ${total} 个行业 · 有历史K线 ${m.coverage.sectors_with_chart} 个`;
-    $('#s2Note').innerHTML = `<b>Stage 2 名单（${m.s2_list.length}）</b>：${m.s2_list.join(' · ') || '无'}`;
+    $('#distHint').textContent = `同日收盘 ${m.coverage.quotes_current ?? total} 个 · 阶段可用 ${total} / ${m.coverage.sectors_total} 个行业`;
+    $('#s2Note').innerHTML = `<b>Stage 2 名单（${m.s2_list.length}）</b>：${total ? (m.s2_list.join(' · ') || '无') : '暂无符合历史完整性要求的行业'}`;
 
     renderWatchTable();
 
@@ -4783,13 +4813,13 @@
     if (!rows.length) { $('#sectorTable').innerHTML = '<tr><td colspan="7" class="empty">无匹配行业</td></tr>'; return; }
     $('#sectorTable').innerHTML = rows.map(s => {
       const mi = S.memberIndex[s.code];
-      const btn = mi
+      const btn = mi && s.stage && mi.sector_stage === s.stage
         ? `${mi.total} 只 · S${mi.sector_stage} ${mi.dist && mi.dist[String(mi.sector_stage)] || 0} 只`
         : '查看 →';
       return `
       <tr data-code="${s.code}" class="${s.code === S.sectorCode ? 'selected' : ''}">
         <td><span class="spot" data-drill="${s.code}" title="查看该行业成分股">${s.name}</span></td>
-        <td>${badge(s.stage, s.sub, s.sub_confirmed)}</td>
+        <td>${s.stage ? badge(s.stage, s.sub, s.sub_confirmed) : s.data_status === 'quote_only' ? '申万收盘 · 历史不足' : '未纳入 · ' + he(s.as_of || '无数据')}</td>
         <td class="num" style="color:var(--muted)" title="${s.changed && s.changed_from && s.changed_from !== s.sub_confirmed ? '切换自 ' + s.changed_from : ''}">${s.changed || '—'}</td>
         <td class="num ${upDown(s.chg)}">${pct(s.chg)}</td>
         <td class="num ${upDown(s.rs60)}">${fmt(s.rs60, 1)}</td>
@@ -4808,7 +4838,7 @@
       ev.stopPropagation();
       openSectorMembers(el.dataset.drill);
     }));
-    $('#sectorHint').textContent = `共 ${S.sectors.length} 个 · 有历史K线 ${S.sectors.filter(s => s.has_chart).length} 个 · 点表头排序 · 点行业名进入成分股`;
+    $('#sectorHint').textContent = `共 ${S.sectors.length} 个 · 同日收盘 ${S.sectors.filter(s => ["ok","quote_only"].includes(s.data_status)).length} 个 · 阶段可用 ${S.sectors.filter(s => s.data_status === "ok").length} 个 · 点表头排序 · 点行业名进入成分股`;
   }
 
   // ---- 资金流行业 → 本地板块：口径说明 + 该行业真实成分股详情 ----
@@ -5270,7 +5300,7 @@
       if (S.chartsInst['sectorChart']) { S.chartsInst['sectorChart'].dispose(); delete S.chartsInst['sectorChart']; }
       $('#sectorLegend').innerHTML = '';
       const _cov = (S.market && S.market.coverage) ? S.market.coverage : null;
-      const _covTxt = _cov ? `（当前覆盖 ${_cov.sectors_with_chart}/${_cov.sectors_total}）` : '';
+      const _covTxt = _cov ? `（历史覆盖 ${_cov.sectors_with_chart}/${_cov.sectors_total}）` : '';
       $('#sectorChart').innerHTML = `<div class="empty">该行业历史 K 线尚未抓取${_covTxt}<br/>现有指标：RS60 ${fmt(s.rs60, 1)} · 距年线 ${pct(s.dev250)} · 年线5周斜率 ${pct(s.slope_5w)} · 距52周高 ${pct(s.dist52)}</div>`;
       return;
     }
@@ -5475,12 +5505,13 @@
   // 关注页标题：口径来自后端 focus_pool.json 的 meta，不再写死旧的 62 只历史池
   function focusTitleHtml() {
     const m = S.focusMeta || {};
-    if (!m.picked) return '关注信号 <span class="hint">全市场关注池尚未生成（回退历史信号池）· 点表头排序</span>';
+    if (m.picked == null) return '关注池尚未生成，暂无可核验信号';
+    if (!m.picked) return '关注池 · 本批次没有匹配信号';
     const day = m.signals_as_of || m.date || '—';
     // 池子自己几点生成的：右上角「快照生成」是市场快照时间（①② 跑完的时刻），
     // 和关注池（⑦）不是同一件事，盘中看起来会像「没更新」。这里单独标出来。
     const upd = (m.generated_at || '').replace('T', ' ').slice(11, 16);
-    return '全市场关注池 <span class="hint">扫描 ' + m.universe + ' 只 · 入选 ' + m.picked
+    return (m.current ? '盘后关注池' : '历史关注池') + ' <span class="hint">收盘仍在关键点上方且未判假突破 ' + (m.states?.active || 0) + ' 只 · 扫描 ' + m.universe + ' 只 · 入选 ' + m.picked
       + ' 只（买点 ' + m.buy + ' / 卖点 ' + m.sell + '）· 近 ' + m.window_days
       + ' 个交易日自 ' + m.window_from + ' · 信号截至 ' + day
       + (upd ? ' · 池子更新 ' + upd : '')
@@ -5537,7 +5568,7 @@
       <tr data-code="${s.code}" data-date="${s.date}" class="${s.code === S.focusCode ? 'selected' : ''}">
         <td class="num">${s.code}</td>
         <td>${s.name}${s.n_sig > 1 ? `<span class="sigcnt" title="历史共触发 ${s.n_sig} 次：${(s.sig_dates || []).join(' / ')}">×${s.n_sig}</span>` : ''}</td>
-        <td>${s.type === 'buy' ? '<span class="tag-buy">买点</span>' : '<span class="tag-sell">卖点</span>'}</td>
+        <td title="以关注池收盘价核验，盘中现价不改变历史状态">${s.current ? '' : '历史 · '}${he(({active:'突破维持',stopped:'触及止损',failed:'突破失效',expired:'已过期',sell:'卖点记录',conflict:'收盘价冲突',unverified:'日期未核验'})[s.lifecycle] || '未核验')}</td>
         <td>${badge(s.stage, s.sub)}</td>
         <td class="num">${s.date}${s.n_sig > 1 ? `<br/><span style="font-size:10px;color:var(--muted)">最早 ${(s.sig_dates || []).slice(-1)[0] || '—'}</span>` : ''}</td>
         <td class="num kp" title="关键点：前 60 日收盘极值，突破它才算买点成立">${fmt(s.pivot)}</td>
@@ -5621,7 +5652,7 @@
     (d.members || []).forEach(m => { subCount[m.sub] = (subCount[m.sub] || 0) + 1; });
 
     // ---- 上下文条 ----
-    const otherCount = d.analyzed - stageCount(d.sector_stage);
+    const otherCount = curStage ? d.analyzed - stageCount(d.sector_stage) : 0;
     // 非同阶段里挑代表：优先"领先于行业"的（阶段更高），如伊利之于饮料乳品
     const others = (d.members || []).filter(m => String(m.stage) !== curStage);
     const leaders = others.filter(m => (m.stage || 0) > (d.sector_stage || 0))
@@ -5632,9 +5663,9 @@
       <button class="back" id="ctxBack">← 返回信号列表</button>
       <div>
         <div class="ctx-name">${d.name} <span style="font-size:12px;color:var(--muted);font-weight:400">${d.code}</span></div>
-        <div class="ctx-meta">行业当前 ${badge(d.sector_stage, d.sector_sub)} · 指标截至 ${d.as_of || '—'}
+        <div class="ctx-meta">行业 ${curStage ? badge(d.sector_stage, d.sector_sub) : '暂停判断'} · 行业截至 ${he(d.sector_as_of || '未知')} · 成分股截至 ${d.as_of || '—'}
           ${d.live_as_of ? ` · <span style="color:var(--down)">⚡ 价格已实时校准 ${d.live_as_of.slice(5)}</span>` : ' · 价格为快照口径'}
-          · 已按「Stage ${d.sector_stage}」筛选</div>
+          · 排除异日 ${d.excluded || 0} 只</div>
         ${otherCount > 0 && leader ? `<div style="font-size:11px;margin-top:3px;color:var(--softblue)">
           <button id="ctxOther" class="mini-btn" style="font-size:10px;padding:1px 8px">另有 ${otherCount} 只非本阶段</button>
           <span style="opacity:.85">如 ${leader.name}（${leader.sub || 'S' + leader.stage}，${leadWord}）${leaders.length > 1 ? ` · 领先股共 ${leaders.length} 只` : ''} · 点击查看全部阶段</span>
@@ -5643,7 +5674,7 @@
       <div class="stats">
         <div class="stat">成分股<b>${d.total}</b></div>
         <div class="stat">可分析<b>${d.analyzed}</b></div>
-        <div class="stat" style="color:${stageCss(d.sector_stage)}">同阶段<b style="color:${stageCss(d.sector_stage)}">${stageCount(d.sector_stage)}</b></div>
+        <div class="stat" style="color:${stageCss(d.sector_stage)}">同阶段<b style="color:${stageCss(d.sector_stage)}">${curStage ? stageCount(d.sector_stage) : '—'}</b></div>
       </div>
     </div>`;
     bindCtxBack();
@@ -9556,7 +9587,7 @@
   function aiHeader(b) {
     const mode = { rule: '规则归因', pregen: '盘后预生成', llm: (b.model || '模型生成') }[b.mode] || b.mode;
     const conf = { high: '高', medium: '中', low: '低' }[b.confidence] || '—';
-    return `<h5>AI 解读 <span class="cnt">${he(mode)} · 证据置信度 ${conf}</span>
+    return `<h5>AI 解读 <span class="cnt">${he(mode)} · 证据覆盖 ${conf}（非预测概率）</span>
       <span style="margin-left:auto;display:flex;gap:6px">
         <button class="mini-btn ai-refresh" id="aiCopy">复制上下文</button>
         <button class="mini-btn ai-refresh" id="aiRefresh">重新解读</button>
@@ -9570,7 +9601,7 @@
       : '正在取证：公告 / 龙虎榜 / 资金流 / 分时 / 板块共振 逐项核对中…';
     const meta = b
       ? `${({ rule: '规则归因', pregen: '盘后预生成', llm: '模型生成' }[b.mode] || b.mode || '')}
-         · 置信${{ high: '高', medium: '中', low: '低' }[b.confidence] || '—'}`
+         · 证据覆盖${{ high: '高', medium: '中', low: '低' }[b.confidence] || '—'}`
       : '';
     return `<div class="ai-bar${b ? '' : ' loading'}" id="aiBar" title="${b ? '点击展开完整解读与追问' : ''}">
       <span class="ai-bar-tag">AI</span>
@@ -12176,7 +12207,7 @@
     if (box) box.innerHTML = '<div class="radar-reason">'
       + `<div class="hl">${he((r.reason && r.reason.headline) || '')}</div>`
       + `<div style="margin-top:6px"><span class="tw-tag ${kindCls}">${kindTxt}</span>`
-      + `<span class="tw-tag ${confCls}">置信 ${conf}</span></div>`
+      + `<span class="tw-tag ${confCls}">证据覆盖 ${conf}</span></div>`
       + (causes.length ? `<ul>${causes.map(c => `<li><b>${he(c.type)}</b>：${he(c.text)}</li>`).join('')}</ul>` : '')
       + '</div>';
     const hits = r.news || [];
@@ -12760,7 +12791,11 @@
         // 盈亏统计（按日/按月 + 已实现台账）；旧后端无此接口时降级到每日历史
         api('/api/holdings/pnl/stats').catch(() => null),
       ]);
-      Object.assign(S, { market, sectors, transitions, signals, watch, holdings, alerts,
+      if (focusPool?.meta && focusPool.meta.batch_id !== market.batch_id) {
+        focusPool.meta.current = false;
+        (focusPool.items || []).forEach(row => { row.current = false; });
+      }
+      Object.assign(S, { market, sectors, transitions, signals: focusPool?.items || signals, watch, holdings, alerts,
                          focusMeta: (focusPool && focusPool.meta) || null,
                          pnlHistory: (pnlStats && pnlStats.daily) || [],
                          realizedEntries: (pnlStats && pnlStats.realized_entries) || [],
@@ -12865,6 +12900,7 @@
       })();
       $('#clock').innerHTML = `<b>数据日 ${he(m.date || '')}</b> · ${clockLabel}<span class="clock-sub"><br/>快照生成 ${he((m.generated_at || '').replace('T', ' '))}</span>`;
       $('#errBanner').innerHTML = '';
+      renderHealth(m, S.focusMeta);
       // 代码新鲜度自检：后端进程比磁盘 .py 旧 → 改了没重启，接口行为仍是旧的
       api('/api/health').then(h => {
         if (!h || !h.stale) return;

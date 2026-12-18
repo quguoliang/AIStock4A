@@ -115,6 +115,9 @@ app.add_middleware(
 )
 
 
+import integrity
+
+
 def _load(name: str) -> Any:
     p = os.path.join(SNAP, name)
     if not os.path.exists(p):
@@ -175,15 +178,16 @@ def search(q: str = "", limit: int = 24):
 
 @app.get("/api/market")
 def market():
-    data = _load("market.json")
-    if not data:
+    data, _ = integrity.overview(SNAP)
+    if not data.get("date"):
         raise HTTPException(503, "快照未生成：先运行 python -m jobs.build_snapshot")
+    data.pop("holdings_missing", None)
     return {"code": 0, "data": data, "meta": _meta()}
 
 
 @app.get("/api/sectors")
 def sectors(stage: int | None = None, sub: str | None = None, sort: str = "rs60", limit: int = 0):
-    rows = _load("sectors.json") or []
+    _, rows = integrity.overview(SNAP)
     if stage:
         rows = [r for r in rows if r.get("stage") == stage]
     if sub:
@@ -198,6 +202,8 @@ def sectors(stage: int | None = None, sub: str | None = None, sort: str = "rs60"
 @app.get("/api/transitions")
 def transitions(days: int = 60, kind: str | None = None, type: str | None = None):
     rows = _load("transitions.json") or []
+    current = {s["code"] for s in integrity.overview(SNAP)[1] if s["data_status"] == "ok"}
+    rows = [r for r in rows if r.get("kind") != "sector" or r.get("code") in current]
     if kind:
         rows = [r for r in rows if r.get("kind") == kind]
     if type == "up":      # 1→2 突破（进第二阶段）
@@ -208,18 +214,10 @@ def transitions(days: int = 60, kind: str | None = None, type: str | None = None
 
 
 def _focus_pool() -> dict:
-    """全市场关注池（jobs/build_focus_pool.py 每日盘后产出）。
-
-    旧版关注页读 signals.json —— 那是 data/raw/klines.json 里 62 只历史股票
-    跑出来的事件流，池子自指闭环、不会新增股票。现在统一走 focus_pool.json
-    （东财 BK 全量成分股去重 5109 只 → 按阶段/档位/质量分筛出几十只）。
-    新文件缺失时才回退旧文件，保证汇总任务失败时页面不会白屏。
-    """
-    d = _load("focus_pool.json")
-    if isinstance(d, dict) and d.get("items"):
-        return d
-    return {"meta": {"source": "legacy_signals", "picked": None},
-            "items": _load("signals.json") or []}
+    pool = integrity.read(os.path.join(SNAP, "focus_pool.json"))
+    if not isinstance(pool, dict) or not isinstance(pool.get("items"), list):
+        pool = {"meta": {"picked": None}, "items": []}
+    return integrity.assess(pool, _load("market.json") or {})
 
 
 @app.get("/api/signals")
@@ -846,8 +844,11 @@ def alerts():
     优先读 EOD 管道生成的 alerts.json（jobs.eod 产出），缺失时回退为实时计算，
     保证前端在只跑过 build_snapshot 的环境里也能出提醒。
     """
+    m = _load("market.json") or {}
+    if not m.get("batch_id") or m.get("date") != integrity.expected_day():
+        return {"code": 0, "data": [], "meta": _meta()}
     snap = _load("alerts.json")
-    if snap and isinstance(snap.get("items"), list):
+    if snap and snap.get("batch_id") == m["batch_id"] and isinstance(snap.get("items"), list):
         return {"code": 0, "data": snap["items"],
                 "meta": dict(_meta(), generated_at=snap.get("generated_at"),
                              base_date=snap.get("base_date"))}
@@ -866,7 +867,7 @@ def alerts():
     for s in (_load("signals.json") or []):
         if s["code"] not in watch and s["code"] not in hold:
             continue
-        if cutoff and s["date"] < cutoff:
+        if s.get("batch_id") != m["batch_id"] or integrity.lifecycle(s, data_date, cutoff) not in ("active", "sell"):
             continue
         out.append(dict(s, scope="holding" if s["code"] in hold else "watchlist"))
     out.sort(key=lambda s: s["date"], reverse=True)
@@ -896,7 +897,9 @@ def chart(code: str, response: Response, refresh: int = 0, period: str = "day"):
             if os.path.exists(p):
                 with open(p, encoding="utf-8") as f:
                     d = json.load(f)
-                if d and d.get("dates"):
+                if (d and d.get("dates") and any(
+                        r["code"] == code and r["data_status"] == "ok" and r["as_of"] == d["dates"][-1]
+                        for r in integrity.overview(SNAP)[1])):
                     name = d.get("name")
                     if not name or name == code:
                         d["name"] = _name_of(code) or name or code
@@ -1009,7 +1012,7 @@ def _chart_data(code: str, refresh: bool = False) -> dict | None:
             d = None
         if d:
             market_date = (_load("market.json") or {}).get("date")
-            fresh = not market_date or (d.get("dates") and d["dates"][-1] >= market_date)
+            fresh = d.get("dates") and (market_date or "") <= d["dates"][-1] <= integrity.expected_day()
             if fresh:
                 # 复权基准校验：除权后上游 qfq 会整体重算历史价，
                 # 若缓存只在尾部追加新 bar，就会留下「断崖式割裂」。
@@ -1051,7 +1054,7 @@ def _holding_row(item: dict, track_idx: dict | None = None) -> dict:
     row.update(
         name=(name if name and name != code else (ch.get("name") or code)),
         as_of=(ch.get("dates") or [None])[-1],   # 这根 K 线的交易日，盈亏基准日用它
-        price=l["close"],
+        price=l["close"], prev_close=prev,
         chg=(round((l["close"] / prev - 1) * 100, 2) if prev else None),
         sub=l["sub"], stage=l["stage"], stage_name=STAGE_NAME.get(l["stage"]),
         sub_confirmed=l["confirmed"], dist52=l["dist52"], rs60=l["rs60"],
@@ -1132,7 +1135,10 @@ def _overlay_live_quotes(rows: list[dict], *, is_holding: bool) -> None:
     if not rows:
         return
     codes = [r.get("code") for r in rows if isinstance(r, dict) and r.get("code")]
-    quotes = _fetch_live_quotes(codes)
+    from scheduler.calendar import session_state
+    if session_state() != "盘中":
+        return
+    quotes = integrity.fresh_quotes(_fetch_live_quotes(codes), datetime.now(_CN_TZ))
     if not quotes:
         return
     for r in rows:
@@ -1152,11 +1158,15 @@ def _overlay_live_quotes(rows: list[dict], *, is_holding: bool) -> None:
         cur_date = str(r.get("as_of") or "")[:10]
         if qdate and cur_date and qdate < cur_date:
             continue
+        last_close = r.get("price")
         r["price"] = price
         try:
             prev = float(q.get("prev")) if q.get("prev") is not None else 0.0
         except (TypeError, ValueError):
             prev = 0.0
+        if qdate != cur_date:
+            r["prev_close"] = last_close if cur_date == integrity.expected_day() else None
+            r["chg"] = None
         if prev > 0 and prev == prev:
             r["prev_close"] = prev
             r["chg"] = round((price / prev - 1.0) * 100.0, 2)
@@ -1188,7 +1198,8 @@ def _overlay_live_quotes(rows: list[dict], *, is_holding: bool) -> None:
                     sp = float(sd["stop"])
                     sd_copy = dict(sd)
                     sd_copy["close"] = price
-                    sd_copy["distance_pct"] = round((price - sp) / price * 100.0, 2)
+                    from stops import risk
+                    sd_copy["status"], sd_copy["distance_pct"] = risk(price, sp)
                     r["stop_dyn"] = sd_copy
                 except (TypeError, ValueError):
                     pass
@@ -1205,17 +1216,14 @@ def _holdings_view() -> list[dict]:
     # ---- 动态止损合并（每日收盘重算；数据过期时懒更新）----
     try:
         import stops as stops_mod
-        # 最新交易日：取持仓K线缓存里最大的末根日期
-        td = None
-        for r in rows:
-            ch = _chart_data(r["code"])
-            if ch and ch.get("dates"):
-                d = ch["dates"][-1]
-                if d and (td is None or d > td):
-                    td = d
+        td = (_load("market.json") or {}).get("date")
         sd = stops_mod.load(current_trade_date=td)
         for r in rows:
             item = sd.get("items", {}).get(r["code"])
+            if str(r.get("added_at") or "")[:10] == integrity.today() and td != integrity.today():
+                item = stops_mod.entry_stop(r, integrity.today())
+            elif sd.get("date") != integrity.expected_day():
+                item = stops_mod.compute_one(r["code"], r, None)
             if item:
                 r["stop_dyn"] = item
                 r["stop_history"] = (sd.get("history") or {}).get(r["code"]) or []
@@ -1316,6 +1324,10 @@ def _build_chart(code: str) -> dict | None:
         bars, qsrc = clean_qfq_bars(code, 420, _src().fetch_kline, verbose=True)
         if not bars or qsrc == "unclean":
             return None
+        closed = integrity.expected_day()
+        bars = [bar for bar in bars if bar["date"] <= closed]
+        if not bars:
+            return None
         _attach_turnover(code, bars)
         rows = bars
         bench = _bench()
@@ -1397,8 +1409,11 @@ def _live_calibrate_members(data: dict) -> dict:
     rows = data.get("members") or []
     if not rows:
         return data
+    from scheduler.calendar import session_state
+    if session_state() != "盘中":
+        return data
     try:
-        snaps = _src().snapshots([r.get("code") for r in rows])
+        snaps = integrity.fresh_quotes(_src().snapshots([r.get("code") for r in rows]), datetime.now(_CN_TZ))
     except Exception as e:
         print(f"[members] 实时校准失败：{e}")
         return data
@@ -1406,7 +1421,8 @@ def _live_calibrate_members(data: dict) -> dict:
     qdate = None
     for r in rows:
         q = snaps.get(r.get("code"))
-        if not q or q.get("price") is None:
+        if (not q or q.get("price") is None
+                or q.get("quote_date") != integrity.today()):
             continue
         r["price"] = r["close"] = q["price"]
         r["chg"] = q.get("chg")
@@ -1437,6 +1453,13 @@ def sector_members(code: str, stage: int | None = None, sub: str | None = None, 
     if not data:
         raise HTTPException(404, f"{code} 不是有效的行业代码，或该行业暂无成分股数据")
 
+    market, sectors = integrity.overview(SNAP)
+    sector = next((s for s in sectors if s["code"] == code), {})
+    rows = [r for r in data["members"] if r.get("last_date") == market.get("date")]
+    data = dict(data, members=rows, analyzed=len(rows), excluded=len(data["members"])-len(rows),
+                dist={str(i): sum(r.get("stage") == i for r in rows) for i in range(1, 5)},
+                sector_stage=sector.get("stage"), sector_sub=sector.get("sub"),
+                sector_as_of=sector.get("as_of"))
     data = _live_calibrate_members(data)
 
     rows = data.get("members", [])
@@ -1455,11 +1478,13 @@ def members_index():
     p = os.path.join(MEMBERS, "_index.json")
     if not os.path.exists(p):
         return {"code": 0, "data": {}, "meta": _meta()}
-    with open(p, encoding="utf-8") as f:
-        return {"code": 0, "data": json.load(f), "meta": _meta()}
+    ix = integrity.read(p, {})
+    for sector in integrity.overview(SNAP)[1]:
+        if sector["code"] in ix:
+            ix[sector["code"]].update(sector_stage=sector["stage"], sector_sub=sector["sub"])
+    return {"code": 0, "data": ix, "meta": _meta()}
 
 
-# ---------------------------------------------------------------- 异动扫描
 @app.get("/api/live/{code}")
 def live_bar(code: str):
     """当日实时行情（含今开/最高/最低/量），供前端拼进 K 线最后一根（腾讯优先，同花顺兜底）"""

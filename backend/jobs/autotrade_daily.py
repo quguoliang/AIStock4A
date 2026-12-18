@@ -69,7 +69,7 @@ def _run(args) -> dict:
         print(json.dumps(out, ensure_ascii=False))
         return out
 
-    # 先处理跨日未确认的换仓提案（默认执行），再跑当天建仓/退出
+    # 先处理跨日未确认的换仓提案（过期归档），再跑当天建仓/退出
     out["swap_expire"] = autotrade.expire_swap(out["date"], dry_run=args.dry_run)
     if not args.sell_only:
         out["buy"] = autotrade.buy_a_grade(out["date"], dry_run=args.dry_run)
@@ -80,4 +80,6 @@ def _run(args) -> dict:
 
 
 if __name__ == "__main__":
-    main()
+    result = main()
+    if any(isinstance(part, dict) and part.get("ok") is False for part in result.values()):
+        raise SystemExit(1)

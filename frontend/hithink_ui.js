@@ -107,7 +107,7 @@
       const phaseColor = d.phase === 'confirm' ? '#38b778' : (d.phase === 'alert' ? '#f0b429' : 'var(--muted)');
       meta.innerHTML = `
         <span class="pill" style="border-color:${phaseColor};color:${phaseColor}">${esc(d.phase_label || d.phase)}</span>
-        <span class="hint">临界池 ${d.watch_count || 0} 只（基准 ${esc(d.watch_date || '无')}）· 已报 ${d.quoted_count || 0} · 放量系数 ×${num(d.vol_scale, 2)} · 源 ${(d.sources || []).map(esc).join('+') || '—'} · ${esc((d.generated_at || '').slice(11))}</span>`;
+        <span class="hint">单次快照，仅供观察 · 临界池 ${d.watch_count || 0} 只（基准 ${esc(d.watch_date || '无')}）· 已报 ${d.quoted_count || 0} · 放量系数 ×${num(d.vol_scale, 2)} · 源 ${(d.sources || []).map(esc).join('+') || '—'} · ${esc((d.generated_at || '').slice(11))}</span>`;
     }
     if (stopBox) {
       const alerts = d.stop_alerts || [];
@@ -154,7 +154,7 @@
         <td class="num">${pct(r.chg)}</td>
         <td class="num">${num(r.pivot)}</td>
         <td class="num">${pct(r.dist_pct)}</td>
-        <td class="num">${num(r.proj_vol_ratio, 2)}×</td>
+        <td class="num">${num(r.proj_vol_ratio, 2)}×<div style="font-size:11px;color:var(--muted)">实际 ${num(r.actual_vol_ratio, 2)}×</div></td>
         <td class="num"><b>${r.quality ?? '—'}</b> (${esc(r.grade || '-')})</td>
         <td class="num">${num(r.stop)}</td>
         <td>${window._watchBtn ? window._watchBtn(r.code, r.name) : ''}</td>

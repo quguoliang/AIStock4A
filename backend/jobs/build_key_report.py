@@ -41,7 +41,7 @@ HARD_STOP = 0.10        # 原书纪律：单笔亏损绝不放过 10%
 
 def rows_of(raw, code):
     return [dict(date=n["date"], open=n["open"], high=n["high"], low=n["low"],
-                 close=n["last"], volume=n.get("volume") or 0, amount=n.get("amount") or 0)
+                 close=n.get("close", n.get("last")), volume=n.get("volume") or 0, amount=n.get("amount") or 0)
             for n in raw[code]["nodes"]]
 
 
@@ -82,8 +82,14 @@ def build():
     agree = 0
     nat_ratio = []
 
+    import integrity
+    day = integrity.read(os.path.join(SNAP, "market.json"), {}).get("date")
     for code, name in TARGETS:
+        if code not in raw:
+            continue
         rows = rows_of(raw, code)
+        if not integrity.valid_bars(rows) or rows[-1]["date"] != day or len(rows) < 22:
+            continue
         ra = analyze(rows, "pos")
         rb = analyze(rows, "amp")
         sa, sb = summary(ra["state"]), summary(rb["state"])
@@ -129,7 +135,9 @@ def build():
                 swings=[dict(idx=s["idx"] - off, date=s["date"], price=round(s["price"], 2), kind=s["kind"],
                              tentative=bool(s.get("tentative")))
                         for s in ra["swings"] if s["idx"] >= off],
-                records=[dict(idx=r["idx"] - off, date=r["date"], start_idx=r["start_idx"] - off,
+                records=[dict(idx=r["idx"] - off, date=r["date"],
+                              known=r["confirmed_idx"] - off if r["confirmed_idx"] is not None else None,
+                              start_idx=r["start_idx"] - off,
                               start_date=r["start_date"], col=r["col"], changed=r["changed"],
                               reversed=r["reversed"], amp_pct=r["amp_pct"],
                               start_price=round(r["start_price"], 2), price=round(r["price"], 2),
@@ -154,8 +162,9 @@ def build():
 
             # ---- 按关键点确认的买卖点（严格 point-in-time）----
             sigs = trade_signals(ra["records"], rows)
-            tr_key = pair_trades(sigs, rows)
-            tr_stp = pair_trades(sigs, rows, hard_stop=HARD_STOP)
+            execution = dict(next_open=True, buy_bps=8, sell_bps=13)
+            tr_key = pair_trades(sigs, rows, **execution)
+            tr_stp = pair_trades(sigs, rows, hard_stop=HARD_STOP, **execution)
             payload["signals"] = [dict(idx=s["idx"] - off, date=s["date"], type=s["type"],
                                        price=s["price"], trigger=s["trigger"],
                                        vol=s["vol_ratio"], lag=s["lag"])
@@ -171,9 +180,11 @@ def build():
             payload["stats"] = dict(key=trade_stats(sigs, tr_key, rows),
                                     stop=trade_stats(sigs, tr_stp, rows), hard_stop=HARD_STOP)
 
+    if not payload or not tot:
+        raise RuntimeError("主标的日线缺失、日期不符或无足够样本，无法生成报告")
     agg = dict(
         segments=tot, diff=diff, diff_pct=round(diff / tot * 100, 1),
-        agree=agree, total=len(TARGETS), nat_avg=round(sum(nat_ratio) / len(nat_ratio), 1),
+        agree=agree, comparable=sum(t["agree"] is not None for t in table), total=len(table), nat_avg=round(sum(nat_ratio) / len(nat_ratio), 1),
         date=json.load(open(os.path.join(SNAP, "market.json"), encoding="utf-8")).get("date"),
     )
     return dict(agg=agg, table=table, main=payload, generated=datetime.now().strftime("%Y-%m-%d %H:%M"))
@@ -237,17 +248,17 @@ code{background:rgba(255,255,255,.06);padding:1px 6px;border-radius:4px;font-siz
 <body>
 <div class="wrap">
   <h1>利弗莫尔六档记录法 · 算法可行性验证</h1>
-  <div class="sub">验证「自然回升 / 自然回撤」能否算法化 · 9 只标的 · 数据截至 <b>__DATA_DATE__</b> 收盘 · 生成于 __GEN__</div>
+  <div class="sub">验证「自然回升 / 自然回撤」能否算法化 · __TOTAL__ 只标的 · 数据截至 <b>__DATA_DATE__</b> 收盘 · 生成于 __GEN__</div>
 
   <div class="cards">
-    <div class="card"><div class="k">能否算法判定</div><div class="v" style="color:var(--green)">能</div><div class="n">ZigZag + 三级分层，无未来函数</div></div>
+    <div class="card"><div class="k">能否算法判定</div><div class="v" style="color:var(--green)">能</div><div class="n">极值回看与确认时间分列</div></div>
     <div class="card"><div class="k">两种口径分歧率</div><div class="v">__DIFF__<small>%</small></div><div class="n">__SEG__ 段中 __DIFFN__ 段判定不同</div></div>
     <div class="card"><div class="k">自然级占比（位置口径）</div><div class="v">__NAT__<small>%</small></div><div class="n">其余为次级 / 趋势列</div></div>
-    <div class="card"><div class="k">与温斯坦阶段一致</div><div class="v">__AGREE__<small>/ __TOTAL__</small></div><div class="n">趋势方向 vs S1–S4 是否同向</div></div>
+    <div class="card"><div class="k">与温斯坦阶段一致</div><div class="v">__AGREE__<small>/ __COMPARABLE__</small></div><div class="n">趋势方向 vs S1–S4 是否同向</div></div>
   </div>
 
   <div class="panel">
-    <h2>__MAIN_NAME__ 的六档记录 vs 温斯坦阶段<span class="hint">背景色 = 当时所处的那一列；橙折线 = ZigZag 摆动点；灰虚线 = 年线 MA250；黄短横 = 关键点（换列时被划下划线的那条价格）</span></h2>
+    <h2>__MAIN_NAME__ 的六档记录 vs 温斯坦阶段<span class="hint">背景色 = 事后归类；橙折线 = ZigZag 摆动点；灰虚线 = 年线 MA250；黄短横 = 关键点（换列时被划下划线的那条价格）</span></h2>
     <div id="chart"></div>
     <div class="legend">
       <span><i style="background:#ff4d4f"></i>上升趋势</span>
@@ -265,7 +276,7 @@ code{background:rgba(255,255,255,.06);padding:1px 6px;border-radius:4px;font-siz
   </div>
 
   <div class="panel">
-    <h2>按关键点确认的买卖点<span class="hint">规则：下降趋势中收盘突破当时的关键点 → 买入（B）；上升趋势中收盘跌破当时的关键点 → 卖出（S）。全部按确认当日收盘成交，不预知未来，假信号照实保留</span></h2>
+    <h2>按关键点确认的买卖点<span class="hint">摆动反转确认后发出信号，下一可交易日开盘模拟成交。含未平仓浮盈亏</span></h2>
     <div class="tstats" id="tradeStats"></div>
     <div class="tbl-wrap" style="max-height:340px">
       <table><thead><tr>
@@ -274,7 +285,7 @@ code{background:rgba(255,255,255,.06);padding:1px 6px;border-radius:4px;font-siz
         <th>收益</th><th>持有</th><th>结果</th>
       </tr></thead><tbody id="tradeBody"></tbody></table>
     </div>
-    <div class="legend"><span><b>下表仅列图中区间</b>（2025-09 起），上方统计为全样本（含 2024 年早期 3 笔）</span><span>量比 = 确认日成交量 / 前 50 日均量，原书要求关键点突破需有量能配合（&gt;1.5 视为有效放大）</span><span>按收盘价复利，未计手续费与滑点</span></div>
+    <div class="legend"><span><b>下表仅列图中区间</b>，上方为全部可用样本</span><span>量比 = 确认日成交量 / 前 50 日均量，原书要求关键点突破需有量能配合（&gt;1.5 视为有效放大）</span><span>综合成本假设含滑点，买入 8 基点、卖出 13 基点。缺量或一字板顺延，未模拟排队或部分成交</span></div>
   </div>
 
   <div class="panel">
@@ -287,7 +298,7 @@ code{background:rgba(255,255,255,.06);padding:1px 6px;border-radius:4px;font-siz
   </div>
 
   <div class="panel">
-    <h2>九只标的：六档当前列 vs 温斯坦阶段</h2>
+    <h2>样本标的的六档当前列与温斯坦阶段</h2>
     <div class="tbl-wrap">
       <table><thead><tr>
         <th>标的</th><th>现价</th><th>温斯坦</th><th>六档趋势</th><th>当前列</th>
@@ -322,9 +333,7 @@ code{background:rgba(255,255,255,.06);padding:1px 6px;border-radius:4px;font-siz
     </div>
     <ul>
       <li>两者在 <b>__DIFFPCT__%</b> 的段落上给出不同结论，说明「口径」不是细节，会直接改变叙事。</li>
-      <li>位置口径在<b>强趋势股</b>上自然级极少（趋势内回撤几乎都被判次级），在<b>震荡区间</b>上自然级明显增多。</li>
-      <li>幅度口径依赖 ATR 倍数，参数一动结论就变；位置口径只依赖摆动点提取，<b>更稳定也更接近原书「推进结构」的本意</b>。</li>
-      <li>结论：<b>以位置口径为准</b>，幅度口径只作为「力度」的辅助读数，不单独成列。</li>
+      <li>差异统计仅描述样本内分类结果，不能证明哪种策略的未来收益更高。</li>
     </ul>
   </div>
 
@@ -334,10 +343,8 @@ code{background:rgba(255,255,255,.06);padding:1px 6px;border-radius:4px;font-siz
       <li><b>摆动点</b>：ZigZag 扫描，反向走够 <code>1.2 × ATR20</code> 才确认转折；最后一根未确认的极值标为 tentative，用于判断「当前在哪一列」。</li>
       <li><b>噪音过滤</b>：幅度 &lt; 阈值不占列 —— 对应原书「不足 6 点不记」。原书的 6 点只适用于 30–150 美元区间的铁路股，直接搬到 A 股无效，故改为 ATR 自适应。</li>
       <li><b>趋势确认线</b>：最近一次创新高那一段的起点低点（<code>key_up</code>），跌破即转跌；创新低段的起点高点（<code>key_dn</code>），突破即转涨。等价于原书「主趋势列留下的关键点」，且随趋势推进自动上移/下移。</li>
-      <li><b>无未来函数</b>：每一段都是「走够阈值才确认」，逐日回放不会偷看未来。</li>
-      <li><b>买卖点规则</b>：下降趋势中收盘突破当时的关键点 → 买入；上升趋势中收盘跌破当时的关键点 → 卖出；同级换列只移动行动线、不触发交易。信号打在「段内首次越过关键线那天」（当时即可知晓），而非 ZigZag 极值确认日（滞后 9–11 个交易日，价已远离）。全部按当日收盘成交，不预知未来，假信号照实保留。</li>
-      <li><b>两个时间口径（悬浮框同时显示）</b>：背景色带是<b>事后回看</b>——整段按最终归类涂色；「当时已确认」是<b>利弗莫尔口径</b>——突破关键点确认后才换列，确认前的日子仍属旧列。因此反弹途中悬停，背景可能已是红色、而当时确认列仍是下降趋势，两者都对，以「当时已确认」做回测、以背景色看结构。</li>
-      <li><b>已知分歧</b>：原书说 100→88→95 时 95 应记「自然回升」。位置口径下 95 属次级（未越过本轮反弹极值前的第一波判自然，此处为第一波，故判<b>自然</b>）；但如果把障碍设为「本轮下跌起点 100」，95 就会退化为次级。<b>这处语义在原书中本身存在两种读法</b>，本报告采用前者。</li>
+      <li>背景色和极值为事后结构。仅在反向波动达到阈值后记录确认信号，未确认段不参与回测。</li>
+      <li>按日收盘估值，买入当日不能卖出。10% 止损是触发阈值，跳空和无法成交可能导致更大损失。</li>
     </ul>
   </div>
 
@@ -385,20 +392,19 @@ chart.setOption({
     formatter: p => {
       const i = p[0].dataIndex, d = m.dates[i];
       // 段归属 = 背景色口径：start_idx <= i < idx（事后回看，整段涂色）
-      const seg = m.records.find(r => r.start_idx <= i && i < r.idx) ||
-                  m.records[m.records.length - 1];
+      const seg = m.records.find(r => r.start_idx <= i && i <= r.idx);
       // 当时确认 = 利弗莫尔口径：突破关键点确认后才换列
-      const conf = m.records.slice().reverse().find(r => r.idx <= i);
+      const conf = m.records.slice().reverse().find(r => r.known != null && r.known <= i);
       const k = m.bars[i];
       let s = `<b>${d}</b><br/>开 ${k[0]}　收 ${k[1]}<br/>低 ${k[2]}　高 ${k[3]}`;
       if (seg) s += `<br/>所在段（背景色）：<span style="color:${(COL[seg.col]||{}).fg||'#fff'}">${seg.col}</span>（${seg.start_date} 起）`;
       if (conf && seg && conf.col !== seg.col && seg.idx > i)
-        s += `<br/>当时已确认：<span style="color:${(COL[conf.col]||{}).fg||'#fff'}">${conf.col}</span><span style="color:#8b95a8">（本段 ${seg.date} 才确认）</span>`;
+        s += `<br/>当时已确认：<span style="color:${(COL[conf.col]||{}).fg||'#fff'}">${conf.col}</span><span style="color:#8b95a8">（当前段为事后归类）</span>`;
       else if (conf)
         s += `<br/>当时已确认：<span style="color:${(COL[conf.col]||{}).fg||'#fff'}">${conf.col}</span>`;
       const kp = KP.find(x => x.date === d);
       if (kp) s += `<br/>关键点：<span style="color:#ffd666;font-weight:600">${kp.price}</span>`
-              + `<span style="color:#8b95a8">（${kp.rev ? '趋势反转' : '同级换列'}时划下，此后有效）</span>`;
+              + `<span style="color:#8b95a8">（事后标记，按反向波动确认）</span>`;
       return s;
     }
   },
@@ -503,13 +509,13 @@ window.addEventListener('resize', () => chart.resize());
   document.getElementById('tradeStats').innerHTML = `
     <div class="tstat"><div class="k">纯关键点 · 累计收益</div>
       <div class="v" style="color:${cl(k.cum)}">${sg(k.cum)}</div>
-      <div class="n">全样本 ${k.closed} 笔 · 胜率 ${k.win_rate}% · ${k.holding}</div></div>
+      <div class="n">平仓 ${k.closed} 笔 · 胜率 ${k.win_rate == null ? '—' : k.win_rate + '%'} · ${k.holding} · 最大回撤 ${sg(k.max_drawdown)}</div></div>
     <div class="tstat"><div class="k">叠加 10% 硬止损 · 累计</div>
       <div class="v" style="color:${cl(s.cum)}">${sg(s.cum)}</div>
-      <div class="n">原书纪律：单笔亏损绝不超过 10%</div></div>
+      <div class="n">触发后顺延成交 · 最大回撤 ${sg(s.max_drawdown)}</div></div>
     <div class="tstat"><div class="k">同期买入持有</div>
       <div class="v" style="color:${cl(k.buy_hold)}">${sg(k.buy_hold)}</div>
-      <div class="n">首笔买点收盘 → 最新收盘（全样本）</div></div>
+      <div class="n">首笔成交（含买入成本）→ 末日收盘</div></div>
     <div class="tstat"><div class="k">盈亏比</div>
       <div class="v">${rr}</div>
       <div class="n">均盈 ${k.avg_win == null ? '—' : k.avg_win + '%'} / 均亏 ${k.avg_loss == null ? '—' : k.avg_loss + '%'}</div></div>`;
@@ -581,11 +587,12 @@ def main():
             .replace("__SEG__", str(data["agg"]["segments"]))
             .replace("__NAT__", str(data["agg"]["nat_avg"]))
             .replace("__AGREE__", str(data["agg"]["agree"]))
+            .replace("__COMPARABLE__", str(data["agg"]["comparable"]))
             .replace("__TOTAL__", str(data["agg"]["total"]))
             .replace("__MAIN_NAME__", data["main"]["name"]))
 
     os.makedirs(OUT_DIR, exist_ok=True)
-    out = os.path.join(OUT_DIR, "livermore-key-20261101.html")
+    out = os.path.join(OUT_DIR, f"livermore-key-{data['agg']['date']}.html")
     with open(out, "w", encoding="utf-8") as f:
         f.write(html)
     print(f"[ok] {out}  {len(html)/1024:.0f} KB")

@@ -70,7 +70,7 @@ def industry_map() -> dict[str, dict]:
             continue
         for m in d.get("members") or []:
             out[m.get("code")] = {
-                "ind_pt": pt, "industry": info.get("name"),
+                "ind_pt": pt, "industry": info.get("name"), "last_date": m.get("last_date"),
                 "stage": m.get("stage"), "sub": m.get("sub"),
                 "dist52": m.get("dist52"), "rs60": m.get("rs60"),
                 "grade": m.get("grade"), "quality": m.get("quality"),

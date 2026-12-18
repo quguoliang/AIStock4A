@@ -63,6 +63,9 @@ def log(msg: str):
     print(msg, flush=True)
 
 
+import integrity
+
+
 def window_start() -> str | None:
     """近 N 个交易日的起始日（含当天共 N 个），取沪深300 本地日 K 的日期轴。
 
@@ -75,7 +78,7 @@ def window_start() -> str | None:
             return ds[-WINDOW_DAYS]
         return ds[0] if ds else None
     except Exception as e:
-        log(f"[warn] 交易日历读取失败（{e}），退回不过滤日期")
+        log(f"[warn] 交易日历读取失败（{e}），停止发布")
         return None
 
 
@@ -144,7 +147,7 @@ def collect() -> tuple[dict[str, dict], int]:
 
     out: dict[str, dict] = {}
     for code, entries in bag.items():
-        entries.sort(key=lambda e: (e[1].get("sig_date") or "",
+        entries.sort(key=lambda e: (e[1].get("last_date") or "", e[1].get("sig_date") or "",
                                     e[1].get("quality") or 0), reverse=True)
         row = dict(entries[0][1])
         seen, inds = set(), []
@@ -180,7 +183,7 @@ def pick(by_code: dict[str, dict], cut: str | None, related: set[str],
     # 买点：质量分主序，同分按信号日、RS60；卖点：相关标的优先，其次新鲜度、破位深度
     buys.sort(key=lambda m: (m.get("sig_date") or "", m.get("rs60") or -999), reverse=True)
     buys.sort(key=lambda m: m.get("quality") or 0, reverse=True)
-    sells.sort(key=lambda m: (m.get("sig_date") or "", -abs(break_pct(m))), reverse=True)
+    sells.sort(key=lambda m: (m.get("sig_date") or "", abs(break_pct(m))), reverse=True)
     sells.sort(key=lambda m: 1 if m.get("code") in related else 0, reverse=True)
     return {
         "buys": buys[:buy_limit], "sells": sells[:sell_limit],
@@ -200,6 +203,7 @@ def to_row(m: dict, related: set[str]) -> dict:
         "name": m.get("name") or code,
         "type": m.get("sig"),
         "date": m.get("sig_date"),
+        "last_date": m.get("last_date"), "status": m.get("status"),
         "stage": m.get("stage"),
         "stage_name": STAGE_NAME.get(m.get("stage")),
         "sub": m.get("sub"),
@@ -252,24 +256,31 @@ def enrich(items: list[dict], as_of: str | None) -> tuple[int, int]:
         return 0, 0
     src = TencentSource(verbose=False)
     try:
-        bench_rows = src.fetch_kline([BENCH], limit=KLINE_LIMIT).get(BENCH) or []
-        bench = {r["date"]: r["close"] for r in bench_rows}
+        from jobs.fetch_members import load_bench
+        bench = load_bench(src)
         bars = src.fetch_kline(codes, limit=KLINE_LIMIT)
     finally:
         src.close()
 
     names = {x["code"]: x["name"] for x in items}
+    closes = {x["code"]: x["close"] for x in items}
     sig_idx: dict[str, dict[str, dict]] = {}
     CHARTS.mkdir(parents=True, exist_ok=True)
     for code, rows in bars.items():
-        if not rows or len(rows) < 270:
+        if not rows or len(rows) < 270 or rows[-1]["date"] != as_of or not integrity.valid_bars(rows):
             continue
         try:
+            if not integrity.positive(closes.get(code)) or abs(rows[-1]["close"] - closes[code]) > 0.011:
+                for item in items:
+                    if item["code"] == code:
+                        item["price_conflict"] = True
+                continue
+            if not bench.get(rows[-61]["date"]):
+                continue
             series = compute_series(rows, bench, keep=len(rows))
             if not series:
                 continue
             pivots, sigs = scan(rows, series)
-            sig_idx[code] = {s["date"]: s for s in sigs}
             if _need_chart(code, as_of):
                 # 腾讯 qfq 在除权切换日会返回「前段旧因子 + 后段新因子」的拼接数据，
                 # 若直接写回会把刚修好的缓存重新弄脏。检出断层就跳过本次写入，
@@ -285,13 +296,14 @@ def enrich(items: list[dict], as_of: str | None) -> tuple[int, int]:
                 with open(tmp, "w", encoding="utf-8") as f:
                     json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
                 os.replace(tmp, CHARTS / f"{code}.json")
+            sig_idx[code] = {s["date"]: s for s in sigs}
         except Exception as e:
             log(f"  [warn] {code} 图表/信号重算失败：{type(e).__name__}: {e}")
 
     filled = 0
     for it in items:
         s = (sig_idx.get(it["code"]) or {}).get(it["date"])
-        if not s:
+        if not s or s["type"] != it["type"]:
             continue
         for k in ("price", "vol_ratio", "quality", "grade", "stop", "pivot", "status"):
             if s.get(k) is not None:
@@ -304,14 +316,23 @@ def build(no_warm: bool = False, buy_limit: int = BUY_LIMIT,
           sell_limit: int = SELL_LIMIT) -> dict:
     t0 = time.time()
     cut = window_start()
-    as_of = market_date()
+    market = integrity.read(SNAP / "market.json") or {}
+    as_of = market.get("date")
+    benchmark = integrity.read(RAW / "klines.json", {}).get(BENCH, {}).get("nodes") or []
+    if (not cut or not as_of or not market.get("batch_id") or not benchmark
+            or benchmark[-1]["date"] != as_of):
+        raise RuntimeError("基准或快照批次不可用，请先重建快照")
     sig_as_of = members_as_of()
     related = related_codes()
     by_code, rows_total = collect()
     if not by_code:
         raise RuntimeError("members 快照为空，先跑 python -m jobs.fetch_members --all --force")
 
-    picked = pick(by_code, cut, related, buy_limit, sell_limit)
+    eligible = {c: m for c, m in by_code.items() if m.get("last_date") == as_of
+                and (m.get("sig_date") or "") <= as_of}
+    if not eligible or sig_as_of != as_of:
+        raise RuntimeError("成分股与大盘不同步，保留历史池")
+    picked = pick(eligible, cut, related, buy_limit, sell_limit)
     buys, sells = picked["buys"], picked["sells"]
     items = [to_row(m, related) for m in buys + sells]
     log(f"[关注池] 成分股快照 {rows_total} 行 → 去重 {len(by_code)} 只 · "
@@ -344,7 +365,7 @@ def build(no_warm: bool = False, buy_limit: int = BUY_LIMIT,
     }
     now = datetime.now().isoformat(timespec="seconds")
     out = {
-        "date": as_of,
+        "date": as_of, "batch_id": market["batch_id"],
         "generated_at": now,
         "signals_as_of": sig_as_of,
         "universe": len(by_code),
@@ -358,6 +379,7 @@ def build(no_warm: bool = False, buy_limit: int = BUY_LIMIT,
         },
         "warmed": warmed,
         "meta": {
+            "aligned_rows": len(eligible), "excluded": len(by_code) - len(eligible),
             "date": as_of, "signals_as_of": sig_as_of, "universe": len(by_code),
             "picked": len(items), "buy": len(buys), "sell": len(sells),
             "window_from": cut, "window_days": WINDOW_DAYS, "generated_at": now,
@@ -366,16 +388,18 @@ def build(no_warm: bool = False, buy_limit: int = BUY_LIMIT,
         "items": items,
     }
     SNAP.mkdir(parents=True, exist_ok=True)
-    tmp = OUT.with_suffix(".json.tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
-    os.replace(tmp, OUT)
+    integrity.assess(out, market)
+    if (integrity.read(SNAP / "market.json") or {}).get("batch_id") != market["batch_id"]:
+        raise RuntimeError("构建期间市场快照已变化，取消发布")
+    if buy_limit == BUY_LIMIT and sell_limit == SELL_LIMIT:
+        integrity.archive(SNAP, out, market, eligible)
+    integrity.publish(OUT, out)
     log(f"[关注池] → {OUT.name}（{os.path.getsize(OUT) / 1024:.1f} KB，"
         f"耗时 {time.time() - t0:.1f}s）")
     # 同步产出「盘中实时突破雷达」临界候选池（供次日盘中 1~2 秒轻量扫描）
     try:
         from engines import intraday_pivot
-        wp = intraday_pivot.build_watch_pool(by_code=by_code, as_of=sig_as_of or as_of)
+        wp = intraday_pivot.build_watch_pool(by_code=eligible, as_of=sig_as_of or as_of)
         log(f"[关注池] 盘中临界池 → breakout_watch.json（{wp.get('count', 0)} 只）")
     except Exception as e:
         log(f"[warn] 盘中临界池生成跳过：{type(e).__name__}: {e}")

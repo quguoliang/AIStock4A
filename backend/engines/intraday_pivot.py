@@ -80,7 +80,7 @@ def _session_clock(now: datetime | None = None) -> tuple[int, str, str]:
     if t < _time(14, 35):
         return elapsed, "alert", "盘中预警（防尾盘回落）"
     if t <= _time(15, 0):
-        return elapsed, "confirm", "尾盘确认（准收盘）"
+        return elapsed, "confirm", "尾盘复核（尚未收盘）"
     return 240, "closed", "盘后（按收盘快照）"
 
 
@@ -201,7 +201,7 @@ def build_watch_pool(by_code: dict[str, dict] | None = None, as_of: str | None =
             "base_score": round(_bs, 2) if (_bs := _f(m.get("base_score"))) is not None else 10.0,
             "struct_score": round(_ss, 1) if (_ss := _f(m.get("struct_score"))) is not None else 5.0,
             "industry": (m.get("industries") or [m.get("industry") or ""])[0],
-            "last_date": m.get("last_date") or as_of,
+            "last_date": m.get("last_date"),
             "source": "members",
         })
         seen.add(code)
@@ -239,6 +239,7 @@ def build_watch_pool(by_code: dict[str, dict] | None = None, as_of: str | None =
             except Exception:
                 continue
 
+    items = [r for r in items if as_of and r.get("last_date") == as_of]
     # 越接近关键点越靠前
     items.sort(key=lambda x: (-x["dist_pct"], -(x.get("rs60") or 0)))
     items = items[:max_items]
@@ -301,7 +302,10 @@ def scan_live(*, include_near: bool = True, enrich_hithink: bool = True,
               max_dist_near: float = -3.0, rebuild: bool = False) -> dict[str, Any]:
     """实时扫描临界候选池与持仓动态止损。"""
     watch = build_watch_pool() if rebuild else _load_watch()
-    w_items = watch.get("items") or []
+    import integrity
+    day = integrity.expected_day()
+    today = datetime.now(CN_TZ).date().isoformat()
+    w_items = [r for r in (watch.get("items") or []) if r.get("last_date") == day]
     elapsed, phase, phase_label = _session_clock()
     scale = 1.0 if (phase == "closed" or elapsed <= 0 or elapsed >= 240) else 240.0 / max(15.0, float(elapsed))
 
@@ -312,12 +316,18 @@ def scan_live(*, include_near: bool = True, enrich_hithink: bool = True,
     try:
         import store
         import stops as stops_mod
-        for h in store.load() or []:
+        holdings = store.load() or []
+        for h in holdings:
             c = h.get("code")
             if c:
                 hold_codes.append(c)
                 hold_names[c] = h.get("name") or c
-        stop_items = (stops_mod.load() or {}).get("items") or {}
+        stops = stops_mod.load() or {}
+        stop_items = dict(stops.get("items", {})) if stops.get("date") == day else {}
+        for h in holdings:
+            c = h["code"]
+            if c not in stop_items or (str(h.get("added_at") or "")[:10] == today and day != today):
+                stop_items[c] = stops_mod.entry_stop(h, today) or {}
     except Exception:
         pass
 
@@ -345,6 +355,11 @@ def scan_live(*, include_near: bool = True, enrich_hithink: bool = True,
             except Exception:
                 pass
 
+    now = datetime.now(CN_TZ)
+    if phase != "closed" and not (_time(11, 30) < now.time() < _time(13, 0)):
+        quotes = integrity.fresh_quotes(quotes, now)
+    else:
+        quotes = {c: q for c, q in quotes.items() if q.get("quote_date") == today}
     results: list[dict] = []
     counts = {"triggered": 0, "breakout_low_vol": 0, "near": 0}
     for w in w_items:
@@ -356,9 +371,13 @@ def scan_live(*, include_near: bool = True, enrich_hithink: bool = True,
         prev = float(q.get("prev") or w.get("close") or price)
         high = float(q.get("high") or price)
         low = float(q.get("low") or price)
-        vol = float(q.get("volume") or 0.0)
+        from engines.intraday_alert import _vol_to_lots
+        vol = _vol_to_lots(code, float(q.get("volume") or 0), price=price,
+                           amount_wan=float(q.get("amount") or 0), source=q.get("source") or "tencent")
         npv = float(w["next_pivot"])
         vm = float(w["vol_ma50"])
+        if code.startswith(("sh688", "sh689")) and w.get("source") not in ("hithink", "tushare"):
+            vm /= 100
         if npv <= 0 or vm <= 0:
             continue
         dist_pct = round((price / npv - 1) * 100, 2)
@@ -382,7 +401,7 @@ def scan_live(*, include_near: bool = True, enrich_hithink: bool = True,
             "sub": w.get("sub") or "",
             "stage": w.get("stage"),
             "kind": kind,
-            "kind_label": {"triggered": "放量突破", "breakout_low_vol": "缩量突破", "near": "临近突破"}[kind],
+            "kind_label": {"triggered": "突破观察", "breakout_low_vol": "缩量突破", "near": "临近突破"}[kind],
             "phase": phase,
             "price": round(price, 2),
             "prev": round(prev, 2),
@@ -391,6 +410,7 @@ def scan_live(*, include_near: bool = True, enrich_hithink: bool = True,
             "dist_pct": dist_pct,
             "stop": round(npv - ATR_STOP_K * atr, 2) if atr else None,
             "vol_ratio": _f(q.get("vol_ratio")),
+            "actual_vol_ratio": round(vol / vm, 3),
             "proj_vol_ratio": proj_vr,
             "quality": quality,
             "grade": grade_of(quality),
@@ -430,13 +450,13 @@ def scan_live(*, include_near: bool = True, enrich_hithink: bool = True,
         if not q or not q.get("price") or not sp or sp <= 0:
             continue
         p = float(q["price"])
-        dist = round((p - sp) / p * 100, 2) if p > 0 else 0.0
-        if dist < 3.0:
+        status, dist = stops_mod.risk(p, sp)
+        if status != "hold":
             stop_alerts.append({
                 "code": c, "name": hold_names.get(c) or c,
                 "price": round(p, 2), "stop": round(sp, 2),
                 "dist_pct": dist,
-                "status": "exit" if p <= sp else "warn",
+                "status": status,
                 "rule": st.get("rule"),
             })
     stop_alerts.sort(key=lambda x: x["dist_pct"])

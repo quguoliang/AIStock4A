@@ -452,8 +452,9 @@ def fund_flow(code: str, days: int = 5, day: str | None = None) -> dict:
         except fallback.FallbackError:
             return {}
 
-    return ttlcache.cached(f"flow:{code}:{day}:{days}", mem, load,
+    flow = ttlcache.cached(f"flow:{code}:{day}:{days}", mem, load,
                            disk="flow", disk_ttl=disk)
+    return flow if flow and flow.get("date") == day else {}
 
 
 # ------------------------------------------------------------------ 分时
@@ -772,6 +773,8 @@ def intraday(code: str, prev_close: float | None, day: str | None = None) -> dic
     反复点开同一只票不该重复打上游。
     """
     day = day or _today()
+    if day != _today():
+        return {}
     mem, _ = _ttl_for(day, 60)
     return ttlcache.cached(f"intraday:{code}:{day}", mem,
                            lambda: _intraday_raw(code, prev_close))
@@ -780,7 +783,7 @@ def intraday(code: str, prev_close: float | None, day: str | None = None) -> dic
 # ------------------------------------------------------------------ 日线历史
 def _history_raw(code: str, day: str, bars: int = 40) -> dict:
     """近 N 个交易日日线 + 衍生位（近 20 日新高/放量倍数/连涨/区间涨幅）"""
-    q = (f"?secid={secid(code)}&klt=101&fqt=1&lmt={bars}&end=20500101"
+    q = (f"?secid={secid(code)}&klt=101&fqt=1&lmt={bars}&end={day.replace('-', '')}"
          f"&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57")
     d = json.loads(_get("https://push2his.eastmoney.com/api/qt/stock/kline/get" + q))
     rows = []
@@ -791,7 +794,7 @@ def _history_raw(code: str, day: str, bars: int = 40) -> dict:
         rows.append({"date": p[0], "open": _f(p[1]), "close": _f(p[2]),
                      "high": _f(p[3]), "low": _f(p[4]), "volume": _f(p[5])})
     rows = [r for r in rows if r["date"] <= day]
-    if len(rows) < 6:
+    if len(rows) < 6 or rows[-1]["date"] != day:
         return {}
     today, prev = rows[-1], rows[:-1]
     v5 = sum(r["volume"] or 0 for r in prev[-5:]) / max(1, len(prev[-5:]))
@@ -826,7 +829,7 @@ def history(code: str, day: str, bars: int = 40) -> dict:
     键里带 day，所以「看历史某天」和「看今天」是两份缓存，互不覆盖。
     """
     mem, disk = _ttl_for(day, 60)
-    return ttlcache.cached(f"hist:{code}:{day}:{bars}", mem,
+    return ttlcache.cached(f"hist:v2:{code}:{day}:{bars}", mem,
                            lambda: _history_raw(code, day, bars),
                            disk="kline", disk_ttl=disk)
 
@@ -842,7 +845,7 @@ def _screener_row(code: str, day: str) -> dict:
     return {}
 
 
-def _sector_snapshot(ind_pt: str | None) -> dict:
+def _sector_snapshot(ind_pt: str | None, day: str) -> dict:
     if not ind_pt:
         return {}
     try:
@@ -853,7 +856,9 @@ def _sector_snapshot(ind_pt: str | None) -> dict:
     rows = sectors if isinstance(sectors, list) else sectors.get("items") or []
     for r in rows:
         if r.get("code") == ind_pt or r.get("pt") == ind_pt:
-            return {"name": r.get("name"), "chg": r.get("chg"), "stage": r.get("stage"),
+            if r.get("data_status") != "ok" or r.get("as_of") != day:
+                return {}
+            return {"as_of": day, "name": r.get("name"), "chg": r.get("chg"), "stage": r.get("stage"),
                     "rs60": r.get("rs60"), "rank": None}
     return {}
 
@@ -936,8 +941,8 @@ def build_case(code: str, day: str | None = None, refresh: bool = False,
     # 不在当日异动池（例如从自选/持仓点进来）时，盘口退回实时快照
     quote_source = "screener"
     if not row:
-        row = _live_quote(code)
-        quote_source = "live" if day == datetime.now().strftime("%Y-%m-%d") else "live_stale"
+        row = _live_quote(code) if day == _today() else {}
+        quote_source = "live" if row else "missing"
     name = row.get("name") or info.get("name") or code
     prev = row.get("prev")
     status: dict[str, bool] = {}
@@ -966,11 +971,11 @@ def build_case(code: str, day: str | None = None, refresh: bool = False,
         case["limit_up"] = {}
 
     # 技术位置（来自行业成分股快照）
-    case["tech"] = {k: info.get(k) for k in
+    case["tech"] = {k: info.get(k) if info.get("last_date") == day else None for k in
                     ("stage", "sub", "rs60", "dist52", "pivot", "stop", "sig", "sig_date")}
     case["industry"] = info.get("industry") or row.get("industry")
     case["ind_pt"] = info.get("ind_pt") or row.get("ind_pt")
-    case["sector"] = _sector_snapshot(case["ind_pt"])
+    case["sector"] = _sector_snapshot(case["ind_pt"], day)
 
     # 分时
     try:
@@ -1026,7 +1031,7 @@ def build_case(code: str, day: str | None = None, refresh: bool = False,
     # 公告（只保留近 N 日）
     try:
         anns = announcements(code)
-        case["notices"] = [a for a in anns if a["date"] >= _shift(day, -12)]
+        case["notices"] = [a for a in anns if _shift(day, -12) <= a["date"][:10] <= day]
         status["notice"] = bool(case["notices"])
     except Exception:
         case["notices"], status["notice"] = [], False
@@ -1034,7 +1039,7 @@ def build_case(code: str, day: str | None = None, refresh: bool = False,
     # 新闻
     try:
         nw = news(code, name)
-        case["news"] = [n for n in nw if n["date"][:10] >= _shift(day, -5)]
+        case["news"] = [n for n in nw if _shift(day, -5) <= n["date"][:10] <= day]
         status["news"] = bool(case["news"])
     except Exception:
         case["news"], status["news"] = [], False
@@ -1043,7 +1048,7 @@ def build_case(code: str, day: str | None = None, refresh: bool = False,
     try:
         sc = scr.load(day) or {}
         peers = [x for x in (sc.get("items") or [])
-                 if x.get("ind_pt") == case["ind_pt"] and x.get("code") != code]
+                 if case["ind_pt"] and x.get("ind_pt") == case["ind_pt"] and x.get("code") != code]
         peers.sort(key=lambda x: -(x.get("chg") or 0))
         case["peers"] = [{"code": x["code"], "name": x.get("name"), "chg": x.get("chg"),
                           "vol_ratio": x.get("vol_ratio"), "tag": x.get("tag"),
