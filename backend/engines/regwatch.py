@@ -43,6 +43,7 @@ from datetime import datetime
 from pathlib import Path
 
 from data_paths import DATA_DIR
+from scheduler.calendar import CN_TZ
 
 RAW = Path(DATA_DIR) / "raw"
 CACHE = RAW / "regwatch_klines.json"
@@ -142,8 +143,15 @@ def spec_of(code: str, name: str = "") -> dict:
 
 
 # ---------------------------------------------------------------- 日K缓存
+def partial_bar(node: dict, day: str | None) -> bool:
+    """当天收盘前写入的末根日线不能用作盘后量价依据。"""
+    at = node.get("at") or ""
+    return bool(day and (node.get("d") or [None])[-1] == day and at[:10] == day and at[11:16] < "15:00")
+
+
 def ensure_bars(codes: list[str], upto: str | None = None,
-                allow_fetch: bool = True, verbose: bool = False) -> dict:
+                allow_fetch: bool = True, verbose: bool = False,
+                require_ohlcv: bool = False) -> dict:
     """确保 codes 的日K在缓存里且覆盖到 upto（含）。返回整个缓存。
 
     只抓「缺失或不够新」的票：每天盘后建池时 300 多只约 3~6 秒，
@@ -152,9 +160,11 @@ def ensure_bars(codes: list[str], upto: str | None = None,
     cache = _load_cache()
     need = []
     for c in dict.fromkeys([x for x in codes if x]):
-        node = cache.get(c)
-        last = (node or {}).get("d") or []
-        if not last or (upto and last[-1] < upto):
+        node = cache.get(c) or {}
+        last = node.get("d") or []
+        if (not last or (upto and last[-1] < upto) or
+                (require_ohlcv and (partial_bar(node, upto) or
+                                    any(len(node.get(k) or []) != len(last) for k in "ohlcv")))):
             need.append(c)
     if not need or not allow_fetch:
         return cache
@@ -178,11 +188,16 @@ def ensure_bars(codes: list[str], upto: str | None = None,
         return cache
     for code, bars in got.items():
         rows = bars[-BARS_KEEP:] if bars else []
-        if not rows:
+        if not rows or rows[-1]["date"] < ((cache.get(code) or {}).get("d") or [""])[-1]:
             continue
         cache[code] = {"d": [b["date"] for b in rows],
                        "c": [round(float(b["close"]), 3) for b in rows],
-                       "at": datetime.now().strftime("%Y-%m-%d %H:%M")}
+                       # 同一批行情保留完整量价，断板跟踪无需另外逐只抓日线。
+                       "o": [b.get("open") for b in rows],
+                       "h": [b.get("high") for b in rows],
+                       "l": [b.get("low") for b in rows],
+                       "v": [b.get("volume") for b in rows],
+                       "at": datetime.now(CN_TZ).strftime("%Y-%m-%d %H:%M")}
     _save_cache(cache)
     if verbose:
         print(f"  [监管] 日K补齐 {len(got)}/{len(need)} 只")

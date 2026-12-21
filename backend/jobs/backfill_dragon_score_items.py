@@ -36,21 +36,14 @@ def _item_for_score(vitem: dict, pitem: dict | None) -> dict:
     """
     m = vitem.get("metrics") or {}
     base = dict(pitem or {})
-    if not base:
-        base = {"code": vitem.get("code"), "name": vitem.get("name"),
-                "hybk": vitem.get("industry"), "industry": vitem.get("industry"),
-                "zbc": m.get("zbc"), "fbt": m.get("fbt")}
-        q = dict(vitem.get("quote") or {})
-        sr = m.get("seal_ratio")
-        amount = q.get("amount")
-        base["fund"] = (float(sr) * float(amount) * 10000
-                        if sr is not None and amount else None)
-        base["quote"] = q
-    # 验证日口径：晋级后的连板数 + 验证当日行情（池子日那天的 quote 是旧的）
-    if m.get("lbc") is not None:
-        base["lbc"] = m.get("lbc")
-    if vitem.get("quote"):
-        base["quote"] = dict(vitem.get("quote") or {})
+    base.setdefault("industry", vitem.get("industry"))
+    # 不让建池日的旧首封、炸板、成交额混入验证日。
+    for key in ("lbc", "zbc", "fbt"):
+        if key in m:
+            base[key] = m[key]
+    base["quote"] = dict(vitem.get("quote") or {})
+    sr, amount = m.get("seal_ratio"), base["quote"].get("amount")
+    base["fund"] = (float(sr) * float(amount) * 10000 if sr is not None and amount else None)
     base["code"] = vitem.get("code") or base.get("code")
     base["name"] = vitem.get("name") or base.get("name")
     return base
@@ -59,12 +52,22 @@ def _item_for_score(vitem: dict, pitem: dict | None) -> dict:
 def _rebuild(vitem: dict, pool: dict, rank: list, with_flow: bool):
     pidx = {i.get("code"): i for i in (pool.get("items") or [])}
     item = _item_for_score(vitem, pidx.get(vitem.get("code")))
-    tl = dragon._theme_limit_map(pool)
+    # 不用建池日家数反推验证日高度。旧档案优先使用当时冻结的同题材名单。
+    metrics = vitem.get("metrics") or {}
+    theme = metrics.get("theme") or item.get("hybk") or item.get("industry")
+    peers = vitem.get("theme_peers") or []
+    tl = {theme: metrics.get("theme_limits", len(peers))}
+    heights = {theme: metrics.get("theme_height") or max(
+        (int(x.get("lbc") or 0) for x in peers), default=0)}
+    zt = {item["code"]: {"hybk": theme, "lbc": vitem.get("now_lbc")}}
+    if "sector_rank" in metrics:
+        rank = [{"name": theme, "_rank": metrics["sector_rank"],
+                 "zljlr": metrics.get("sector_main_net")}]
     dragon_arg, flow_arg = {}, {}
     if with_flow:
         dragon_arg = dict(vitem.get("dragon") or {})
         flow_arg = dict(vitem.get("flow") or {})
-    s = dragon.score_one(item, zt_today={}, theme_limits=tl, sector_rank=rank,
+    s = dragon.score_one(item, zt_today=zt, theme_limits=tl, theme_heights=heights, sector_rank=rank,
                          dragon=dragon_arg, flow=flow_arg,
                          effective_lbc=(vitem.get("metrics") or {}).get("lbc"))
     return s
@@ -80,10 +83,10 @@ def main(argv: list[str] | None = None) -> int:
     if not vdates:
         print("没有 verdict 可补")
         return 1
-    rank = dragon._sector_rank()
     total_n = ok_n = 0
     for d in vdates:
         v = dragon.load_verdict(d) or {}
+        rank = dragon._sector_rank(v.get("verified_on"))
         pool = dragon.load_pool(v.get("pool_date") or d) or {}
         changed = 0
         for vi in v.get("items") or []:
@@ -94,7 +97,8 @@ def main(argv: list[str] | None = None) -> int:
             best = None
             for with_flow in (True, False):
                 s = _rebuild(vi, pool, rank, with_flow)
-                if s["total"] == vi.get("score"):
+                if s["total"] == vi.get("score") and (
+                        not vi.get("score_detail") or s["parts"] == vi["score_detail"]):
                     best = s
                     break
             if not best:
@@ -105,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
         if changed and not args.dry_run:
             dragon._dump(dragon._path("verdict", d), v)
         print(f"{d}: 补 {changed} 条" + ("（dry-run 未写盘）" if args.dry_run else ""))
-    print(f"合计 {ok_n}/{total_n} 条有明细（{ok_n / total_n:.0%}）")
+    print(f"合计 {ok_n}/{total_n} 条有明细（{ok_n / total_n if total_n else 0:.0%}）")
     return 0
 
 

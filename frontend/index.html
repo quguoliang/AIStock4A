@@ -742,7 +742,18 @@
   .indov .imeta{font-size:11px;color:var(--muted);margin-left:auto;white-space:nowrap}
   #mvDrillBar:empty{display:none}
   /* 擒龙 · 双闸门 —— 过滤项：选中实底白字，未选中按档位上色，深浅主题都清晰 */
-  #dgLanes{gap:7px}
+  #dgLanes{gap:7px;flex-wrap:wrap}
+  #dgLanes button[data-dglane="tracking"]{color:var(--softblue);border-color:var(--line)}
+  #dgLanes button.active[data-dglane="tracking"]{background:#3569ab;color:white}
+  #dgTracking .dg-group th{background:var(--panel2);color:var(--soft);text-align:left;position:static}
+  #dgTrackBrief{margin:4px 0 8px;line-height:1.6}
+  #dgTrackDetail .dg-track-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+  @media(max-width:500px){#dgTrackDetail .dg-track-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  #dgTrackDetail .dg-track-stats span{padding:10px;background:var(--panel2);border-radius:7px;color:var(--muted);font-size:11px}
+  #dgTrackDetail .dg-track-stats b{display:block;font-size:17px;color:var(--soft);margin-top:5px;font-variant-numeric:tabular-nums}
+  #dgTrackDetail .hint{line-height:1.7;margin:10px 0}
+  #dgTrackDetail .dg-vol{display:inline-block;vertical-align:middle;width:60px;margin-left:6px;border-radius:3px;background:var(--line);overflow:hidden}
+  #dgTrackDetail .dg-vol i{display:block;height:5px;background:var(--softblue)}
   #dgLanes button{border-radius:8px;padding:5px 13px;font-size:12px;font-weight:700;
     border:1px solid var(--line);background:var(--panel2);color:var(--muted);transition:all .15s;position:relative}
   #dgLanes button:hover{filter:brightness(1.08)}
@@ -2541,8 +2552,15 @@
               <button data-dglane="pending" data-tip="晋级了（次日继续涨停/连板抬高）但四支柱没到 65 分。还在板上，只是封板质量/题材带动/资金承接不够硬——不算确认龙，也不算退位，单独一档盯回封与次日再验。">晋级未确认 <span id="dgCntPending" class="pill">0</span></button>
               <button data-dglane="retired" data-tip="昨日潜龙次日未能晋级（未封板 / 炸板 / 走弱）——真的掉队了。保留在池里观察反包二波机会，不作为提示重点。">退位龙 <span id="dgCntRetired" class="pill">0</span></button>
               <button data-dglane="observing" data-tip="闸门一宽进收录的潜龙候选（当日涨停 / 触板 / 首板 / 炸板），尚未经过次日验证；或当前处于情绪冰点，一律只观察不提示。"><span id="dgLaneObsLabel">只观察</span> <span id="dgCntObserve" class="pill">0</span></button>
+              <button data-dglane="tracking" data-tip="盘后连续跟踪断板第 1～3 个交易日，单独记录首板回踩和多连板回撤，不影响打分">断板跟踪 <span id="dgCntTracking" class="pill">—</span></button>
             </div>
-            <div class="table-wrap">
+            <div class="hint" id="dgTrackBrief" hidden></div>
+            <div class="table-wrap" id="dgTracking" style="display:none">
+              <table><thead><tr><th>标的</th><th>断板前</th><th>进度</th><th>收盘状态</th>
+                <th class="num">距前高</th><th class="num">相对均量</th></tr></thead>
+                <tbody id="dgTrackRows"></tbody></table>
+            </div>
+            <div class="table-wrap" id="dgListTable">
               <table>
                 <thead><tr>
                   <th>代码</th><th>名称</th><th class="num">得分</th>
@@ -2573,6 +2591,7 @@
           <!-- 盘中盯盘信号流：开启后常驻右栏顶部，命中可挂单/观察自动推上来 -->
           <div id="dgLiveFeed" class="live-feed"></div>
           <div id="dgViewDetail">
+            <div id="dgTrackDetail" hidden></div>
             <div id="dgEmptyDetail" class="empty">点击左侧任一行，查看四支柱得分、晋级理由、盘中轨迹与 K 线；切到「接力矩阵」点格子可看该股当日详情。想了解为什么涨停，点右下角悬浮按钮与 AI 对话。</div>
             <div id="dgDetail" style="display:none">
               <div class="dg-views" id="dgDetailTabs" style="margin:8px 0 10px">
@@ -10107,7 +10126,7 @@
     return n > 0 ? 'up' : (n < 0 ? 'down' : '');
   }
   function dgStateLabel(state) {
-    return { sealed: '封板', broken: '炸板', weak: '走弱', pending: '未表态' }[state] || '—';
+    return { sealed: '封板', broken: '炸板', weak: '走弱', pending: '未表态', unknown: '缺行情' }[state] || '—';
   }
 
   // 左栏三个视角：龙头列表 / 明日关注 / 接力矩阵。右栏永远是详情，不再跟着切。
@@ -10794,6 +10813,7 @@
     if (!code) return;
     DG.code = code;
     DG.mode = 'tomorrow';
+    $('#dgTrackDetail').hidden = true;
     // 历史关注池要看 T+1 那天的 5min，不能一律取当日
     DG.m5Date = (DG.tomorrow && DG.tomorrow.t1) || null;
     const detail = $('#dgDetail'), emptyD = $('#dgEmptyDetail');
@@ -10825,8 +10845,11 @@
     if (date !== null) DG.date = date;
     const load = force || !DG.data;
     if (load) {
+      const request = DG.request = (DG.request || 0) + 1;
       const q = DG.date ? '?date=' + encodeURIComponent(DG.date) : '';
       api('/api/dragon' + q).then(d => {
+        if (request !== DG.request) return;
+        if (DG.data?.date !== d.date || force) clearDragonDetail();
         DG.data = d || {};
         // DG.date 必须跟当前显示的池子日同步：首次加载不传日期时 DG.date 是 null，
         // 而日期按钮的选中态读的是 DG.data.date —— 不同步会出现「点了别的日期没反应」
@@ -10836,8 +10859,8 @@
         // 「只观察」）切回历史日时，档位若还停在 observing，而历史日的 observing
         // 通常是 0 → 列表空空，看起来就像「回不到那天的龙头池」。
         const day = (d && d.date) || DG.date || '';
-        let lane = DG.laneByDate[day] || 'confirmed';
-        if (!(d[lane] || []).length) {
+        let lane = DG.lane === 'tracking' ? 'tracking' : DG.laneByDate[day] || 'confirmed';
+        if (lane !== 'tracking' && !(d[lane] || []).length) {
           lane = DG_LANE_ORDER.find(k => (d[k] || []).length) || 'confirmed';
         }
         DG.lane = lane;
@@ -10846,6 +10869,7 @@
         renderDragonMeta();
         renderDragonTable();
       }).catch(e => {
+        if (request !== DG.request) return;
         const tbody = $('#dgTable');
         if (tbody) tbody.innerHTML = `<tr><td colspan="11" style="color:var(--muted)">读取失败：${he(e.message || '未知错误')}</td></tr>`;
       });
@@ -10884,7 +10908,7 @@
           renderDragonTomorrow();
           return;
         }
-        if (d === cur) return;
+        if (d === cur && DG.view === 'list') return;
         // 点日期是想看那天的龙头，自动回到列表视角；矩阵本身跨日，不受单日切换影响
         setDragonLeftView('list');
         DG.code = null; DG.matrixSel = null; DG.evolution = null;
@@ -10971,6 +10995,7 @@
     set('#dgCntPending', c.pending ?? 0);
     set('#dgCntRetired', c.retired ?? 0);
     set('#dgCntObserve', c.observing ?? 0);
+    set('#dgCntTracking', d.tracking?.items?.length ?? '—');
     // 待验证的新池整池都落在 observing 档，这时候按钮写「只观察」会被误读成
     // 「今天全是废票」。改叫「潜龙池」，语义才对（这些是等次日验证的候选）。
     const obsLabel = $('#dgLaneObsLabel');
@@ -11023,7 +11048,7 @@
       if (!i) return;
       const prev = vdates[i - 1];
       Object.values(cells).forEach(m => {
-        if (m[d] && m[d].status === 'confirmed' && m[prev] && m[prev].status === 'retired') {
+        if (DG.historyData?.[prev]?.verified_on === d && m[d]?.status === 'confirmed' && m[prev]?.status === 'retired') {
           m[d].status = 'rebound';
         }
       });
@@ -11037,13 +11062,13 @@
       .sort((a, b) => b.confirmed_days - a.confirmed_days || b.max_score - a.max_score).slice(0, 20);
     // 交接摘要
     let summary = '';
-    if (vdates.length >= 2) {
+    if (vdates.length >= 2 && DG.historyData?.[vdates.at(-2)]?.verified_on === vdates.at(-1)) {
       const last = vdates[vdates.length - 1], prev = vdates[vdates.length - 2];
       const stay = [], rebound = [], fresh = [], pend = [], retired = [];
       rows.forEach(r => {
         const cur = r.cells[last], before = r.cells[prev];
         if (cur && (cur.status === 'confirmed' || cur.status === 'rebound')) {
-          if (before && before.status === 'confirmed') stay.push(`${r.name}(${cur.now_lbc || 0}板)续任`);
+          if (before && ['confirmed','rebound'].includes(before.status)) stay.push(`${r.name}(${cur.now_lbc || 0}板)续任`);
           else if (cur.status === 'rebound') rebound.push(`${r.name}反包回归`);
           else fresh.push(`${r.name}新晋确认`);
         } else if (cur && cur.status === 'pending' && before
@@ -11118,18 +11143,20 @@
       + `<span class="dg-mx-pend dg-mx-legend">晋级</span> `
       + `<span class="dg-mx-ret dg-mx-legend">退位</span> · 点格子查看该股当日 K 线</div>`;
     box.innerHTML = html;
-    box.querySelectorAll('td[data-code]').forEach(td => td.onclick = () => {
+    box.querySelectorAll('td[data-code]').forEach(td => td.onclick = async () => {
       const code = td.dataset.code;
-      // 构造一个简化 item 供详情面板用（历史日期的标的可能不在当前档位数据里）
-      const fallback = { code, name: td.dataset.name, status: td.dataset.status,
-                         score: td.dataset.score ? Number(td.dataset.score) : null,
-                         now_lbc: Number(td.dataset.lbc) || 0,
-                         reasons: [], score_detail: {}, quote: {} };
-      DG.code = code;
+      const request = DG.request = (DG.request || 0) + 1;
       DG.matrixSel = code + '|' + td.dataset.date;
       box.querySelectorAll('td[data-code]').forEach(x => x.classList.toggle('sel', x === td));
-      // 左栏保持矩阵视角，右栏直接更新详情；格子高亮，点下去有明确反馈
-      renderDragonDetail(code, fallback);
+      try {
+        const d = await api('/api/dragon?date=' + encodeURIComponent(td.dataset.date));
+        if (request !== DG.request || DG.view !== 'matrix') return;
+        clearDragonDetail();
+        DG.data = d; DG.date = d.date; DG.code = code;
+        DG.lane = DG_LANE_ORDER.find(k => d[k]?.some(x => x.code === code)) || 'confirmed';
+        renderDragonDates(); renderDragonMeta(); renderDragonTable();
+        renderDragonDetail(code);
+      } catch (e) { toast('读取历史验证失败'); }
     });
   }
 
@@ -11153,7 +11180,7 @@
     const op = at('open'), mid = at('mid'), cl = at('close');
     const limChg = dgLimitPct(it.code) * 100;
     if (sent.ice) return { label: '冰点·不碰', cls: 'avoid', tip: '情绪冰点：系统把确认龙降级为只观察，不提示买入' };
-    if (it.status === 'retired') return { label: '等反包', cls: 'wait', tip: '退位龙：次日没晋级、掉队了。不买入，等重新晋级（接力矩阵标 rebound）再二次上车' };
+    if (it.status === 'retired') return { label: '等反包', cls: 'wait', tip: '次日未晋级。已断板的标的可在「断板跟踪」查看后续量价。' };
     if (it.status === 'pending') {
       // 晋级 ≠ 确认：还在板上但四支柱不够硬，只能盯回封，不给买入信号
       const cmin = Number(d.confirm_min ?? 65);
@@ -11174,13 +11201,95 @@
           return { label: '一字板', cls: 'warn', tip: '开盘即封死：买不到货，开板易接盘，不追' };
         return { label: '封板', cls: 'buy', tip: '14:45 封板：强度在，可等次日竞价或回封再进' };
       }
-      return { label: '待表态', cls: 'wait', tip: '14:45 未表态：缩量不破位可尾盘小仓低吸' };
+      if (cl.state === 'unknown') return { label: '缺行情', cls: 'wait', tip: '没有有效的尾盘快照' };
+      return { label: cl.dip?.hit ? '回踩' : '待表态', cls: 'wait', tip: cl.dip?.reason || '缺少尾盘量价依据' };
     }
     return { label: '确认龙', cls: 'buy', tip: '已确认但无当日盘中快照；按作战计划的三种买点执行' };
   }
 
+  function clearDragonDetail() {
+    DG.code = null;
+    DG.currentItem = null;
+    ++dragonChartSeq;
+    $('#dgTrackDetail').hidden = true;
+    $('#dgDetail').style.display = 'none';
+    $('#dgEmptyDetail').style.display = '';
+    $('#dgDetailTitle').textContent = '标的详情';
+  }
+
+  function dgTrackValue(v, suffix = '', places = 2) {
+    return Number.isFinite(v) ? v.toFixed(places) + suffix : '—';
+  }
+
+  function renderDragonTracking(track) {
+    const rows = track?.items || [];
+    const tbody = $('#dgTrackRows');
+    $('#dgEmpty').style.display = 'none';
+    $('#dgTrackBrief').textContent = track
+      ? `${track.date} 收盘 · 连续观察 3 个交易日 · 相对均量为断板以来日均量 ÷ 连板期日均量`
+      : '该日尚无断板记录。盘后验证完成后自动更新，历史缺口不以实时行情填补。';
+    tbody.innerHTML = ['multi', 'first'].map(group => {
+      const items = rows.filter(r => r.group === group);
+      if (!items.length) return '';
+      const title = group === 'multi' ? '多连板后' : '首板后';
+      return `<tr class="dg-group"><th colspan="6">${title} · ${items.length}</th></tr>` + items.map(r =>
+        `<tr class="dg-row" tabindex="0" data-track="${he(r.pool_date + '|' + r.code)}">
+          <td>${he(r.name || r.code)}<div class="hint">${he(r.code)}</div></td>
+          <td>${he(r.boards)} 板</td><td>第 ${he(r.day)} 天</td><td>${he(r.phase)}</td>
+          <td class="num ${dgChgClass(r.vs_peak)}">${dgTrackValue(r.vs_peak, '%')}</td>
+          <td class="num">${dgTrackValue(r.volume_ratio, '×')}</td></tr>`).join('');
+    }).join('') || '<tr><td colspan="6" class="empty">暂无可跟踪的断板标的</td></tr>';
+    const trs = tbody.querySelectorAll('[data-track]');
+    trs.forEach(tr => {
+      tr.onclick = () => {
+        const r = rows.find(x => x.pool_date + '|' + x.code === tr.dataset.track);
+        trs.forEach(el => el.classList.toggle('sel', el === tr));
+        DG.mode = 'tracking'; DG.code = r.code; DG.currentItem = r;
+        $('#dgDetail').style.display = 'none';
+        $('#dgEmptyDetail').style.display = 'none';
+        $('#dgDetailTitle').textContent = `${r.name || r.code} · 断板第 ${r.day} 天`;
+        const box = $('#dgTrackDetail');
+        box.hidden = false;
+        box.innerHTML = dgTrackDetailHtml(r, track.date);
+        setAiContext({ code: r.code, name: r.name || r.code, industry: r.industry }, 'stock');
+      };
+      tr.onkeydown = e => { if (e.key === 'Enter') tr.click(); };
+    });
+    if (DG.view === 'list' && rows.length) {
+      const key = DG.currentItem?.pool_date + '|' + DG.code;
+      (Array.from(trs).find(el => el.dataset.track === key) || trs[0]).click();
+    }
+  }
+
+  function dgTrackDetailHtml(r, day) {
+    const first = r.group === 'first';
+    const fields = [['断板前高', dgTrackValue(r.peak)], ['观察日收盘', dgTrackValue(r.close)],
+      ['距前高', dgTrackValue(r.vs_peak, '%')], ['相对均量', dgTrackValue(r.volume_ratio, '×')]];
+    if (first) fields.push(['首板前 20 日高点', dgTrackValue(r.platform)]);
+    else fields.push(['连板高度', dgTrackValue(r.boards, ' 板', 0)]);
+    fields.push(['断板以来最低', dgTrackValue(r.pullback_low)]);
+    const path = (r.trail || []).map(b =>
+      `<tr><td>${he(b.date)}</td><td class="num">${dgTrackValue(b.close)}</td>
+      <td class="num">${dgTrackValue(b.low)}</td><td class="num">${dgTrackValue(b.volume_ratio,'×')}
+      <span class="dg-vol"><i style="width:${Math.min(100, 50 * b.volume_ratio)}%"></i></span></td></tr>`).join('');
+    return `<div class="hint">${he(r.pool_date)} · ${he(r.boards)} 板 → ${he(r.break_date)} 断板 → ${he(day)} 观察</div>
+      <b>${he(r.phase)}</b>${r.reclaimed ? ' · 盘中跌破后收回' : ''}${first && r.tested_peak ? ' · 触及前高' : ''}
+      · ${r.backfilled ? '非实时样本 · ' : ''}${r.ice ? '断板日情绪冰点 · ' : ''}仅供复盘，不参与评分或下单
+      <div class="dg-track-stats">${fields.map(([k,v]) => `<span>${k}<b>${v}</b></span>`).join('')}</div>
+      ${path ? `<table><thead><tr><th>交易日</th><th class="num">收盘</th><th class="num">最低</th>
+        <th class="num">当日量 / 连板期均量</th></tr></thead><tbody>${path}</tbody></table>`
+        : '<div class="hint">可用日线不连续或量价不全，暂不判定形态。</div>'}
+      <div class="hint">${first ? '首板收盘突破此前 20 日最高价后，观察第 2、3 天。每天收盘守住该价，区间最低价距该价不超过 1%，观察日收盘低于首板前高，区间均量低于首板量时记录缩量回踩。'
+        : '多连板从本轮连板期间的最高价计算回撤，不要求回到首板之前的平台。'}</div>`;
+  }
+
   function renderDragonTable() {
     const d = DG.data || {};
+    const tracking = DG.lane === 'tracking';
+    $('#dgListTable').style.display = tracking ? 'none' : '';
+    $('#dgTracking').style.display = tracking ? '' : 'none';
+    $('#dgTrackBrief').hidden = !tracking;
+    if (tracking) { renderDragonTracking(d.tracking); return; }
     const rows = d[DG.lane] || [];
     const tbody = $('#dgTable');
     const empty = $('#dgEmpty');
@@ -11231,10 +11340,12 @@
     bindHoldCells('#dgTable');
     // 现价/涨幅补缺：后端若跑的是旧代码（current 未带 quote），这里用实时行情接口逐只补齐。
     // /api/live 走腾讯快照、零东财，不会触发限流；限并发 6，逐格更新不整表重绘。
-    fillDragonQuotesLive(rows, tbody);
+    if (!d.historical) fillDragonQuotesLive(rows, tbody);
   }
 
   async function fillDragonQuotesLive(rows, tbody) {
+    const data = DG.data;
+    const asOf = data?.verified_on || data?.intraday_date || data?.date;
     const need = (rows || []).filter(r => r && r.code
       && !(r.quote && r.quote.price !== null && r.quote.price !== undefined));
     if (!need.length) return;
@@ -11244,6 +11355,8 @@
         const r = need[i++];
         try {
           const q = await api('/api/live/' + encodeURIComponent(r.code));
+          if (data !== DG.data) return;
+          if (asOf && q?.quote_date !== asOf) continue;
           if (!q || q.price === null || q.price === undefined) continue;
           r.quote = Object.assign({}, r.quote, { price: q.price, chg: q.chg, quote_date: q.quote_date });
           const tr = tbody.querySelector('tr.dg-row[data-code="' + r.code + '"]');
@@ -11373,6 +11486,7 @@
     // 并清掉低吸池专用的 T+1 日期，免得 5min 判定取错日子
     const wasTomorrow = DG.mode === 'tomorrow';
     DG.mode = 'dragon';
+    $('#dgTrackDetail').hidden = true;
     DG.m5Date = null;
     $$('#dgDetailTabs button').forEach(b => { b.style.display = ''; });
     if (wasTomorrow && DG.detailTab === 'm5') setDragonDetailTab('analyze');
@@ -11389,7 +11503,9 @@
     // 计分口径逐项写出来（含「输入缺失给中性分」的兜底），用户才能判断低分是
     // 真弱还是数据没拿到。文案对应后端 engines/dragon.py: score_one。
     const prule = {
-      height: '0板3 / 1板7 / 2板13 / 3板18 / 4板22 / ≥5板25；连板数≥同题材涨停家数且该题材≥2只时 +3，上限25。验证时按晋级后的板数算。',
+      height: '0板3 / 1板7 / 2板13 / 3板18 / 4板22 / ≥5板25。' + (d.score_version === 1
+        ? '历史评分沿用旧口径，空间板曾用涨停家数判断。'
+        : '验证日封板且达到题材最高连板数（至少2板，含并列）加3分，上限25。'),
       strength: '首封 09:34 前 9 / 10:00 前 6 / 10:30 前 4 / 更晚 2（无首封数据给 4）；炸板 0次 9 / 1次 5 / 2次 2 / ≥3次 0；封单占成交 ≥10% 7 / ≥5% 5 / ≥2% 3 / 更低 1（无成交额给 3）。',
       drive: '同题材涨停 ≥5只 12 / ≥3只 9 / ≥2只 6 / ≥1只 3 / 0只 2；板块主力净流入为正 +6、为负 +1、查无 +3；板块资金排名前10 再 +4。本项实测天花板 22（12+6+4），永远拿不到 25。',
       money: '上龙虎榜且净买为正 10、上榜但净卖 3、未上榜 4；个股主力净流入为正 +8、为负 +2、缺失 +3；换手 3~25% 7 / >35% 3（偏高警示）/ 其余 4 / 缺失 +3。'
@@ -11493,7 +11609,7 @@
     // 首位固定「本股」按钮（当前龙头自己），点它一键切回，不用回左侧列表重新点。
     const peersBox = $('#dgPeers');
     if (peersBox) {
-      const theme = it.industry || it.hybk || '';
+      const theme = it.metrics?.theme || it.hybk || it.industry || '';
       const others = (it.theme_peers || []).filter(p => p.code !== code);
       const selfName = it.name || code;
       const selfLbc = it.now_lbc ?? it.prev_lbc ?? 0;
@@ -11502,8 +11618,8 @@
       const otherBtns = others.map(p =>
         `<button class="dg-peer" data-code="${he(p.code)}" title="点击查看 ${he(p.name)} 的 K 线">`
         + `${he(p.name)} <span class="dg-peer-lbc">${p.lbc}板</span></button>`).join('');
-      const header = theme
-        ? `<div class="hint">题材「<b style="color:var(--soft)">${he(theme)}</b>」· 同题材涨停 ${others.length + 1} 只 · 点击个股切换右侧 K 线</div>`
+      const header = theme && it.theme_peers
+        ? `<div class="hint">题材「<b style="color:var(--soft)">${he(theme)}</b>」· 同题材涨停 ${it.theme_peers.length} 只 · 点击个股切换右侧 K 线</div>`
         : `<div class="hint">点击个股切换右侧 K 线</div>`;
       peersBox.innerHTML = header + `<div class="dg-peers">` + selfBtn + otherBtns + `</div>`;
       peersBox.querySelectorAll('.dg-peer').forEach(b => b.onclick = () => {
@@ -11539,12 +11655,16 @@
   // 擒龙 K 线：统一走图位系统（与关注/异动/持仓一致），自动获得
   // 日K/周/月/年 + 分时切换 + 当日分时子图 + 全屏 + 滚轮缩放 + 中文 tooltip。
   // 同题材个股点击时传 code 即可复用同一图位，不新增 ECharts 实例。
+  let dragonChartSeq = 0;
   async function drawDragonChart(code) {
+    const seq = ++dragonChartSeq;
     const el = $('#dgChart');
     if (!el || !code) return;
     el.innerHTML = '<div class="empty" style="padding:70px 0">K 线加载中…</div>';
     try {
-      const [chart, live] = await Promise.all([chartOf(code), liveOf(code)]);
+      const history = DG.mode === 'dragon' && DG.data?.historical;
+      const [chart, live] = await Promise.all([chartOf(code), history ? null : liveOf(code)]);
+      if (seq !== dragonChartSeq) return;
       const withLive = withLiveBar(chart, live);
       if (!withLive) { el.innerHTML = '<div class="empty">暂无该股 K 线数据</div>'; return; }
       // 检查最新一根是否一字板，补一条人话提示到图例下方
@@ -11552,7 +11672,7 @@
       const last = bs[bs.length - 1];
       const isOne = last && last[0] === last[1] && last[1] === last[2] && last[2] === last[3];
       // 三条作战参考线：涨停挂单价（买点）/ MA5（低吸）/ -5%（硬止损）
-      const a = dgAnchorOf(code, chart, live);
+      const a = dgAnchorOf(code, chart, live, DG.currentItem?.code === code ? DG.currentItem.quote : null);
       const hlines = [
         { price: a.lim, label: '涨停 ' + fmt(a.lim), color: '#e0392b', type: 'dashed', width: 1.2 },
         { price: a.ma5, label: 'MA5 ' + fmt(a.ma5), color: '#4d8dff', type: 'dotted', width: 1.1 },
@@ -11561,11 +11681,13 @@
       draw('dgChart', withLive, { code: code, hlines });
       const lg = $('#dgLegend');
       if (lg) lg.innerHTML = legendHtml(withLive)
+        + (history ? '<span class="hint">历史复盘 · 参考线按所选日期计算，图中可能含后续行情</span>' : '')
         + `<span><i style="background:#e0392b"></i>涨停挂单价</span>`
         + `<span><i style="background:#4d8dff"></i>MA5 低吸</span>`
         + `<span><i style="background:#2ecc71"></i>-5% 止损</span>`
         + (isOne ? `<span class="hint" style="color:#f5c876">◆ 最新交易日为一字板（开=高=低=收），K 线呈一条细线属正常现象</span>` : '');
     } catch (e) {
+      if (seq !== dragonChartSeq) return;
       el.innerHTML = '<div class="empty">K 线加载失败：' + he(e.message || '未知错误') + '</div>';
     }
   }
@@ -11592,13 +11714,13 @@
     if (lg) lg.style.display = hideK ? 'none' : '';
     if (tab === 'm5' && DG.code) renderM5Verdict(DG.code);
     // 反包标记要靠接力矩阵数据，列表视图默认没拉，按需补一次（只读落盘）
-    if (tab === 'plan' && !DG.evolution && DG.code) {
+    if (tab === 'plan' && !DG.evolution && DG.code && DG.currentItem?.rebound == null && DG.currentItem?.status === 'confirmed') {
       api('/api/dragon/evolution').then(r => {
         DG.evolution = r || null;
         const it = [].concat((DG.data || {}).confirmed || [], (DG.data || {}).pending || [],
                              (DG.data || {}).retired || [],
                              (DG.data || {}).observing || []).find(x => x.code === DG.code);
-        if (it) renderDgPlan(DG.code, it);
+        if (it && DG.mode === 'dragon') renderDgPlan(DG.code, it);
       }).catch(() => {});
     }
     setTimeout(() => { const c = S.chartsInst.dgChart; if (c) c.resize(); }, 30);
@@ -11823,7 +11945,7 @@
   function dgWatchPoints(code, it, c) {
     const lim = dgLimitPct(code) * 100;
     const stTxt = s => s === 'sealed' ? '封板' : s === 'broken' ? '炸板'
-      : s === 'weak' ? '走弱' : s === 'pending' ? '未表态' : '';
+      : s === 'weak' ? '走弱' : s === 'pending' ? '未表态' : s === 'unknown' ? '缺行情' : '';
     const op = c.op, mid = c.mid, cl = c.cl;
     // 09:35 就已贴涨停 = 一字/秒板，买不到货，不作为竞价买点（与买点条件同一口径）
     const oneWord = !!(op && op.state === 'sealed' && Number(op.chg) >= lim * 0.9);
@@ -11879,7 +12001,7 @@
     const now = new Date();
     const p2 = n => String(n).padStart(2, '0');
     const iso = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`;
-    if ((d.date || '') !== iso) {
+    if ((d.verified_on || d.intraday_date || d.date || '') !== iso) {
       return { warn: false, t: '', txt: '该日未触发异动' };
     }
     const mins = now.getHours() * 60 + now.getMinutes();
@@ -11921,12 +12043,11 @@
     const op = at('open'), mid = at('mid'), cl = at('close');
     const ice = !!sent.ice;
     const hot = !!sent.hot;
-    // 反包：接力矩阵里最新验证日标了 rebound 才算，避免把普通确认龙误标
-    const vd = d.verified_on;
+    // 矩阵用建池日为键。新版后端在单日详情直接给出，避免矩阵只返回前 20 只。
+    const vd = d.date;
     const evRow = (DG.evolution && DG.evolution.stocks || []).find(s => s.code === code);
-    const rebound = !!(evRow && vd && evRow.cells && evRow.cells[vd]
-                       && evRow.cells[vd].status === 'rebound');
     const isConfirm = it.status === 'confirmed';
+    const rebound = isConfirm && (it.rebound ?? (evRow?.cells?.[vd]?.status === 'rebound'));
 
     // —— 身份与仓位 ——
     let role, roleCls, pos, posOn;
@@ -11949,13 +12070,14 @@
     // —— 买点三条件（盘中三时点状态驱动）——
     const buys = [
       { tag: '回封买', desc: '10:00 炸板洗盘 → 14:45 重新封死，均价线附近企稳再冲板时进',
-        hit: !!(mid && cl && mid.state === 'broken' && cl.state === 'sealed') },
+        hit: !!(posOn && mid && cl && mid.state === 'broken' && cl.state === 'sealed') },
       { tag: '竞价买', desc: '09:25 高开 3–7%、量比温和 → 开盘快速上冲时试仓，一字不追',
         // 09:35 就已接近涨停 = 一字/秒板，买不到货，不作为竞价买点
-        hit: !!(op && op.state === 'sealed' && op.chg != null
+        hit: !!(posOn && op && op.state === 'sealed' && op.chg != null
                 && Number(op.chg) < dgLimitPct(code) * 100 * 0.9) },
-      { tag: '低吸', desc: '14:45 仍未表态（未走弱）且缩量 → 回踩 MA5 附近小仓接，博次日反包',
-        hit: !!(cl && cl.state === 'pending') },
+      { tag: '低吸', desc: '14:45 未表态、低于昨收、盘中量比 < 1、距动态 MA5 不超过 1%。'
+          + (cl?.state === 'pending' ? (cl.dip?.reason || '缺少尾盘量价依据') : ''),
+        hit: !!(posOn && isConfirm && cl?.state === 'pending' && cl.dip?.hit === true) },
     ];
     // —— 卖出三铁律 ——
     const sells = [
@@ -11967,7 +12089,7 @@
         hit: ice },
     ];
     const slotTip = (op || mid || cl)
-      ? '高亮项 = 今日三个时点已命中的条件；未命中项为预备规则'
+      ? '高亮仅用于复盘。确认身份在盘后生成，盘中尚不可知'
       : '今日暂无盘中快照（尚未到 09:35 / 未跑盘中验证），以下为预备规则';
     // 关键时点只给确认龙：潜龙还没晋级、退位龙只等反包，时点规则不一样，
     // 硬套会让「该不该盯」变成噪音。
@@ -12022,31 +12144,32 @@
   function dgAnchorOf(code, chart, live, itQuote) {
     const bars = (chart && chart.bars) || [];
     const dates = (chart && chart.dates) || [];
-    const d = (DG.data || {}).date || '';
-    const idx = d ? dates.indexOf(d) : -1;
-    const historic = idx >= 0 && idx < dates.length - 1;
-    const barIdx = historic ? idx : bars.length - 1;
-    const useLive = !historic && live && live.price;
-    const q = useLive ? live : (itQuote || {});
+    const data = DG.data || {};
+    const d = DG.mode === 'tomorrow' ? DG.m5Date : data.verified_on || data.intraday_date || data.date;
+    const barIdx = d ? dates.indexOf(d) : bars.length - 1;
+    const historic = !!((DG.mode !== 'tomorrow' && data.historical) || (d && dates.at(-1) > d));
+    const valid = q => q?.price > 0 && (!d || q.quote_date === d);
+    const q = !historic && valid(live) ? live : (valid(itQuote) ? itQuote : {});
     const prev = Number(q.prev != null ? q.prev : (barIdx >= 1 ? bars[barIdx - 1][1] : NaN));
-    const price = Number(q.price || q.low || (barIdx >= 0 ? bars[barIdx][1] : NaN));
+    const price = Number(q.price || (barIdx >= 0 ? bars[barIdx][1] : NaN));
     const ma5 = barIdx >= 4
       ? bars.slice(barIdx - 4, barIdx + 1).reduce((s, b) => s + Number(b[1] || 0), 0) / 5 : null;
     return {
       prev, price, ma5,
-      low: Number(q.low),
-      chg: (q.chg != null && Number.isFinite(Number(q.chg))) ? Number(q.chg) : null,
+      low: Number(q.low ?? bars[barIdx]?.[2] ?? NaN),
+      chg: (q.chg != null && Number.isFinite(Number(q.chg))) ? Number(q.chg)
+        : (prev > 0 && price > 0 ? (price / prev - 1) * 100 : null),
       limitPct: dgLimitPct(code),
       lim: Number.isFinite(price) ? price * (1 + dgLimitPct(code)) : null,
       stop: Number.isFinite(price) ? price * 0.95 : null,
-      historic, barDate: barIdx >= 0 ? dates[barIdx] : '',
+      historic, barDate: barIdx >= 0 ? dates[barIdx] : (q.quote_date || ''),
     };
   }
 
   async function fillDgAnchors(code, it) {
     const host = $('#dgPlanAnchors');
     if (!host) return;
-    const [chart, live] = await Promise.all([chartOf(code), liveOf(code)]);
+    const [chart, live] = await Promise.all([chartOf(code), DG.data?.historical ? null : liveOf(code)]);
     if (!host.isConnected || DG.code !== code) return;   // 已切走，丢弃过期结果
     const a = dgAnchorOf(code, chart, live, it.quote);
     const fmtP = v => (v == null || !Number.isFinite(v)) ? '—' : v.toFixed(2);
@@ -12057,7 +12180,7 @@
     host.querySelectorAll('.v').forEach((el, i) => { el.textContent = vals[i] ?? '—'; });
     const tip = host.parentElement && host.parentElement.querySelector('h5 span');
     if (tip) tip.textContent = a.historic
-      ? `回溯口径：基准取 ${a.barDate} 收盘，非今日实时价`
+      ? (a.barDate ? `回溯口径 · 基准取 ${a.barDate} 收盘` : '缺少对应交易日的价格')
       : '基于最新快照与日线，仅供挂单参考';
   }
 
@@ -12457,6 +12580,7 @@
 
   function initDragonTab() {
     $$('#dgLanes button').forEach(b => b.addEventListener('click', () => {
+      if (DG.lane !== b.dataset.dglane) clearDragonDetail();
       DG.lane = b.dataset.dglane;
       // 记住「这一天我上次看的是哪档」，来回切日期时各自恢复，互不干扰
       const day = (DG.data || {}).date;
@@ -12481,7 +12605,11 @@
     const rb = $('#dgRunDaily');
     if (rb) rb.addEventListener('click', async () => {
       rb.disabled = true; const old = rb.textContent; rb.textContent = '运行中…';
-      try { await apiSend('/api/dragon/run?mode=daily', 'POST', {}); DG.data = null; renderDragonTab(true); }
+      try {
+        await apiSend('/api/dragon/run?mode=daily', 'POST', {});
+        DG.data = DG.date = DG.evolution = DG.dates = null;
+        renderDragonTab(true);
+      }
       catch (e) { toast('重建失败：' + (e.message || '未知错误')); }
       finally { rb.disabled = false; rb.textContent = old; }
     });

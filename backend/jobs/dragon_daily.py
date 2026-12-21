@@ -8,6 +8,7 @@
 执行顺序（必须）：
     1) verify_day(上一交易日, 今天)   —— 用今天的涨停池给昨天的潜龙打分定性
     2) build_pool(今天)               —— 今天涨停/触板/首板全收进新池，宽进
+    3) dragon_tracking.build(今天)     —— 跟踪断板后三日量价，单独复盘到期样本
 
 放在 EOD 之后跑（15:45）：EOD 15:30 起，抓数与异动扫描已落定，screener
 和 sentiment.json 都是当天数据。涨停池走 evidence.zt_pool 的单次缓存，
@@ -52,11 +53,11 @@ def main(argv=None) -> int:
               f"请确认当日涨停池与情绪已落盘。", flush=True)
     try:
         import json as _json
-        _sent = _json.load(open(dragon.SENTIMENT_FILE, encoding="utf-8")) or {}
+        with open(dragon.SENTIMENT_FILE, encoding="utf-8") as f:
+            _sent = _json.load(f) or {}
         sent_day = _sent.get("date")
-        if sent_day and sent_day < today:
-            print(f"   ! 情绪数据停在 {sent_day}，晚于交易日 {today}："
-                  f"闸门二会用旧情绪判定冰点/热度，请确认 EOD 已刷新情绪。", flush=True)
+        if sent_day and sent_day != today:
+            print(f"   ! 情绪数据日期 {sent_day} 与交易日 {today} 不符，本次按情绪未知处理。", flush=True)
     except Exception:  # noqa: BLE001 缺文件/解析失败由 sentiment_state 处理
         pass
     zt_today = evidence.zt_pool(today) or {}
@@ -82,13 +83,14 @@ def main(argv=None) -> int:
         print(f"   ○ 无 {prev} 潜龙池，跳过验证（首次运行）", flush=True)
 
     # 闸门一：建今天的新池（宽进）
+    status = 0
     if not args.skip_pool:
         try:
             p = dragon.build_pool(today, verbose=True)
             print(f"   {today} 潜龙池 {p['count']} 只", flush=True)
         except Exception as e:  # noqa: BLE001
             print(f"   ! 闸门一建池失败：{type(e).__name__}: {e}", flush=True)
-            return 1
+            status = 1
 
         # 首板低吸：从同一份涨停池缓存派生明日关注池（零额外东财请求）
         try:
@@ -99,7 +101,18 @@ def main(argv=None) -> int:
                   f"（剔一字{ex['yizi']}/连板{ex['lianban']}/ST{ex['st']}）", flush=True)
         except Exception as e:  # noqa: BLE001 关注池失败不影响主流程
             print(f"   ! 明日关注池派生失败：{type(e).__name__}: {e}", flush=True)
-    return 0
+    # 断板队列跨日独立于新池。即使没有新首板，也要继续观察此前的样本。
+    from scheduler.calendar import CN_TZ, is_trading_day
+    now = datetime.now(CN_TZ)
+    if is_trading_day(today) and (today < now.date().isoformat() or
+            (today == now.date().isoformat() and now.hour >= 15)):
+        try:
+            from engines import dragon_tracking
+            track = dragon_tracking.build(today)
+            print(f"   断板跟踪 {len(track['items'])} 条 · 到期复盘 {len(track['outcomes'])} 条", flush=True)
+        except Exception as e:
+            print(f"   ! 断板跟踪失败：{type(e).__name__}: {e}", flush=True)
+    return status
 
 
 if __name__ == "__main__":

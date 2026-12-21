@@ -27,15 +27,18 @@
   data/dragon/pool-{date}.json       闸门一潜龙池
   data/dragon/verdict-{date}.json    闸门二验证结果（date 是被验证的池子日）
   data/dragon/intraday-{date}.json   盘中验证（date 是当天）
+  data/dragon/tracking-{date}.json   断板观察与到期复盘（date 是观察日）
 """
 from __future__ import annotations
 
 import json
+import math
 import os
 from datetime import datetime
 from pathlib import Path
 
 from data_paths import DATA_DIR, safe_slug
+from scheduler.calendar import CN_TZ, last_trading_day, next_trading_day, prev_trading_day
 
 DRAGON_DIR = Path(DATA_DIR) / "dragon"
 RAW_DIR = Path(DATA_DIR) / "raw"
@@ -98,13 +101,16 @@ def dates(kind: str = "pool", n: int = 20) -> list[str]:
 
 
 # ---------------------------------------------------------------- 情绪档位
-def sentiment_state() -> dict:
+def sentiment_state(as_of: str | None = None) -> dict:
     """读 raw/sentiment.json，给情绪档位。
 
     文件缺失（比如 --no-sentiment 跑的 EOD）时返回 unknown，**不默认成冰点**
     —— Ice 判定要有证据，不能用缺数据冒充冰点把真龙全藏了。
     """
     d = _load(SENTIMENT_FILE) or {}
+    if as_of and d.get("date") != as_of:
+        return {"regime": "unknown", "ice": False, "updown_ratio": None,
+                "source": "无对应日期的情绪快照", "source_date": d.get("date")}
     up, down = d.get("up"), d.get("down")
     lu, ld = d.get("limit_up"), d.get("limit_down")
     if up is None or down is None:
@@ -138,7 +144,8 @@ def limit_price(code: str, prev: float | None) -> float | None:
 
 def _num(v) -> float | None:
     try:
-        return float(v)
+        value = float(v)
+        return value if math.isfinite(value) else None
     except (TypeError, ValueError):
         return None
 
@@ -185,7 +192,7 @@ def build_pool(date: str, verbose: bool = False) -> dict:
     except Exception:
         pass
 
-    sent = sentiment_state()
+    sent = sentiment_state(date)
     items: list[dict] = []
     for code in sorted(set(zt) | set(sc_rows)):
         z = zt.get(code) or {}
@@ -280,7 +287,7 @@ def build_pool(date: str, verbose: bool = False) -> dict:
 
     out = {
         "date": date,
-        "built_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "built_at": datetime.now(CN_TZ).strftime("%Y-%m-%d %H:%M:%S"),
         "gate": "wide",
         "rule": "涨停/触板/首板/炸板全收；不设胜率门槛、不淘汰",
         "sentiment": sent,
@@ -305,6 +312,7 @@ def build_pool(date: str, verbose: bool = False) -> dict:
 # ---------------------------------------------------------------- 四支柱
 def score_one(item: dict, *, zt_today: dict | None = None,
               theme_limits: dict | None = None,
+              theme_heights: dict | None = None,
               sector_rank: list | None = None,
               dragon: dict | None = None,
               flow: dict | None = None,
@@ -349,11 +357,18 @@ def score_one(item: dict, *, zt_today: dict | None = None,
         reasons.append(f"{lbc} 连板，进入高位梯队")
     theme = item.get("hybk") or item.get("industry")
     tl = theme_limits or {}
-    if theme and lbc and lbc >= tl.get(theme, 0) and tl.get(theme, 0) >= 2:
+    # 题材广度与最高板数是两个量。掉队时保留的历史高度不能拿当日空间板分。
+    top = (theme_heights or {}).get(theme)
+    if theme_heights is None and zt_today and theme:
+        # 单股复核也可以只提供完整验证日涨停池。批量打分复用预先计算的最高板数。
+        top = max((int(_num(row.get("lbc")) or 0) for row in zt_today.values()
+                   if (row.get("hybk") or row.get("industry")) == theme), default=0)
+    sealed_lbc = int(_num(z.get("lbc")) or 0) if zt_today is not None else raw_lbc
+    if theme and sealed_lbc >= 2 and sealed_lbc == top:
         before = height
         height = min(25, height + 3)
         detail["height"].append({
-            "name": f"「{theme}」题材空间板（题材内最高 {tl.get(theme, 0)} 板）",
+            "name": f"「{theme}」题材空间板（题材内最高 {top} 板）",
             "pts": height - before, "max": 3,
             "note": "已满 25 封顶" if height == before else ""})
         reasons.append(f"「{theme}」题材空间板")
@@ -413,7 +428,7 @@ def score_one(item: dict, *, zt_today: dict | None = None,
         # 这里只写结论句，避免把整串股票名塞进文字理由里。
         reasons.append(f"同题材 {n_limit} 只涨停，板块联动（下方列出个股，可点击看 K 线）")
     rank = next((r for r in (sector_rank or [])
-                 if str(r.get("name") or "").replace("Ⅱ", "").strip()
+                 if theme and str(r.get("name") or "").replace("Ⅱ", "").strip()
                  == str(theme or "").replace("Ⅱ", "").strip()), None)
     main_net = _num(rank.get("zljlr")) if rank else None
     if main_net is None:
@@ -489,8 +504,9 @@ def score_one(item: dict, *, zt_today: dict | None = None,
             "detail": detail,
             "metrics": {"lbc": lbc, "zbc": zbc, "fbt": item.get("fbt"),
                         "seal_ratio": round(seal_ratio, 3) if seal_ratio else None,
-                        "theme_limits": n_limit,
-                        "sector_main_net": main_net, "main_net": mnet,
+                        "theme_limits": n_limit, "theme_height": top, "theme": theme,
+                        "sector_main_net": main_net, "sector_rank": rank.get("_rank") if rank else None,
+                        "main_net": mnet,
                         "net_buy": net_buy, "turnover": turnover}}
 
 
@@ -507,19 +523,23 @@ def _theme_limit_map(pool: dict) -> dict[str, int]:
     return out
 
 
-def _sector_rank() -> list:
+def _sector_rank(as_of: str | None = None) -> list:
     """读 sectorflow 本地缓存的板块资金排名（零东财请求）。"""
     files = [Path(DATA_DIR) / "cache" / "sectorflow_rank.json"]
     for f in files:
         d = _load(f)
         if not d:
             continue
-        rows = d.get("items") if isinstance(d, dict) else d
+        if as_of and (not isinstance(d, dict) or str(d.get("date") or d.get("saved_at") or "")[:10] != as_of):
+            continue
+        rows = (d.get("items") or d.get("rows")) if isinstance(d, dict) else d
         if isinstance(rows, list):
             for i, r in enumerate(rows):
                 if isinstance(r, dict):
                     r["_rank"] = i + 1
-            return rows
+                    if "zljlr" not in r and "main" in r:
+                        r["zljlr"] = r["main"]
+            return [r for r in rows if isinstance(r, dict)]
     return []
 
 
@@ -542,13 +562,15 @@ def verify_day(prev_date: str, trade_date: str, verbose: bool = False) -> dict:
 
     pool = load_pool(prev_date) or {"items": []}
     zt_now = evidence.zt_pool(trade_date) or {}
-    # 池子里的 quote 来自 screener 行；纯涨停池入池的个股多数没有 screener 行，
-    # 于是换手/成交额为空，strength 的「封单占成交比」和 money 的「换手健康度」
-    # 只能拿中性分（两项各少 4 分）。晋级股最高只到 64，全部够不到
-    # CONFIRM_MIN=68 —— 2026-11-26 池 26 只晋级股 confirmed=0 就是这么来的。
+    if not zt_now:
+        raise ValueError("验证日涨停池为空，保留原有验证记录")
     # 验证前用腾讯批量补一次（1 次请求，零东财），只认验证当日行情。
+    # T 日成交额和换手不能与 T+1 封单混算；补不到当日快照就按缺失处理。
+    for row in pool.get("items") or []:
+        if (row.get("quote") or {}).get("quote_date") != trade_date:
+            row["quote"] = {}
     _attach_quotes(pool.get("items") or [], only_date=trade_date)
-    sent = sentiment_state()
+    sent = sentiment_state(trade_date)
     # 题材统计必须按验证日（T+1）涨停池，不能用建池快照（T）：
     # "同题材涨停 N 只"说的是当天联动，数昨天的票会把板块强度算错。
     # 27 日拓维所属软件开发实际 14 只涨停，26 日池子口径只数出 1 只。
@@ -560,7 +582,7 @@ def verify_day(prev_date: str, trade_date: str, verbose: bool = False) -> dict:
             row["name"] = pool_by_code[c].get("name")
         zt_items.append(row)
     theme_limits = _theme_limit_map({"items": zt_items})
-    rank = _sector_rank()
+    rank = _sector_rank(trade_date)
     # 同题材涨停名单：按题材分组，供前端「板块联动」渲染成可点击列表。
     # 只取涨停（lbc>=1），与 _theme_limit_map 的口径一致；排除自己由前端处理。
     theme_peers_map: dict[str, list[dict]] = {}
@@ -574,6 +596,7 @@ def verify_day(prev_date: str, trade_date: str, verbose: bool = False) -> dict:
         })
     for peers in theme_peers_map.values():
         peers.sort(key=lambda x: -x["lbc"])
+    heights = {theme: peers[0]["lbc"] for theme, peers in theme_peers_map.items()}
 
     # 验证日高度：晋级按晋级后的连板数，未晋级保留池子日高度。
     # 打分用这个口径，避免晋级股被旧高度压分（如 3→4 板仍按 3 板给 18 分）。
@@ -586,7 +609,7 @@ def verify_day(prev_date: str, trade_date: str, verbose: bool = False) -> dict:
     pre: list[tuple[int, dict, dict]] = []
     for it in pool.get("items") or []:
         s = score_one(it, zt_today=zt_now, theme_limits=theme_limits,
-                      sector_rank=rank, effective_lbc=eff_lbc(it))
+                      theme_heights=heights, sector_rank=rank, effective_lbc=eff_lbc(it))
         pre.append((s["total"], it, s))
     pre.sort(key=lambda x: -x[0])
 
@@ -609,7 +632,7 @@ def verify_day(prev_date: str, trade_date: str, verbose: bool = False) -> dict:
             except Exception:
                 flow = {}
             s = score_one(it, zt_today=zt_now, theme_limits=theme_limits,
-                          sector_rank=rank, dragon=dragon, flow=flow,
+                          theme_heights=heights, sector_rank=rank, dragon=dragon, flow=flow,
                           effective_lbc=eff_lbc(it))
             total = s["total"]
         if sent["ice"]:
@@ -631,8 +654,7 @@ def verify_day(prev_date: str, trade_date: str, verbose: bool = False) -> dict:
             # 逐项计分明细（每根柱由哪几个小项加出来），前端悬停直接显示公式
             "score_items": s.get("detail"),
             "reasons": s["reasons"], "metrics": s["metrics"],
-            "theme_peers": theme_peers_map.get(
-                it.get("hybk") or it.get("industry") or "", []),
+            "theme_peers": theme_peers_map.get(s["metrics"]["theme"], []),
             "industry": it.get("industry") or it.get("hybk"),
             "limit_reason": z.get("reason") or it.get("limit_reason") or dragon.get("limit_reason"),
             "stage": it.get("stage"),
@@ -655,8 +677,10 @@ def verify_day(prev_date: str, trade_date: str, verbose: bool = False) -> dict:
             print(f"[擒龙·闸门二] 监管异动计算跳过：{e}")
     out = {
         "pool_date": prev_date,
+        "pool_built_at": pool.get("built_at"),
         "verified_on": trade_date,
-        "built_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "score_version": 2,
+        "built_at": datetime.now(CN_TZ).strftime("%Y-%m-%d %H:%M:%S"),
         "sentiment": sent,
         "confirm_min": CONFIRM_MIN,
         "rule": "晋级+四支柱≥65 且非冰点 → 确认龙；晋级但<65 → 晋级未确认；"
@@ -676,33 +700,72 @@ def verify_day(prev_date: str, trade_date: str, verbose: bool = False) -> dict:
 
 
 # ---------------------------------------------------------------- 盘中验证
+def _dip_check(snap: dict, history: dict, trade_date: str, prior_days: list[str]) -> dict:
+    """尾盘当时可见的信息。盘中量比用腾讯快照，不与完整日成交量相除。"""
+    from engines import regwatch
+    stamp = str(snap.get("quote_time") or "")
+    if (stamp[:12] != trade_date.replace("-", "") + "1445" or
+            snap.get("quote_date") != trade_date):
+        return {"hit": False, "reason": "缺少验证日 14:45 快照"}
+    price, prev, ratio = (_num(snap.get(k)) for k in ("price", "prev", "vol_ratio"))
+    if not all(v and math.isfinite(v) and v > 0 for v in (price, prev, ratio)):
+        return {"hit": False, "reason": "现价、昨收或盘中量比缺失"}
+    closes = dict(zip(history.get("d") or [], history.get("c") or []))
+    prior = []
+    if len(prior_days) != 4:
+        return {"hit": False, "reason": "建池日与验证日不连续"}
+    for day in prior_days:
+        close = _num(closes.get(day))
+        if not close or close <= 0 or regwatch.partial_bar(history, day):
+            return {"hit": False, "reason": "缺少连续四日收盘价"}
+        prior.append(close)
+    if abs(prior[0] - prev) > 0.011:
+        return {"hit": False, "reason": "昨收与日线口径不一致"}
+    ma5 = (sum(prior) + price) / 5
+    gap = price / ma5 - 1
+    hit = price < prev and ratio < 1 and abs(gap) <= 0.01 + 1e-10
+    return {"hit": hit, "ma5": round(ma5, 3), "gap_pct": round(gap * 100, 2),
+            "reason": f"14:45 量比 {ratio:.2f}，距 MA5 {gap:+.2%}"}
+
+
 def intraday_check(slot: str, trade_date: str, pool_date: str | None = None,
                    verbose: bool = False) -> dict:
     """盘中验证：腾讯快照批量查潜龙当日晋级/破板，零东财请求。
 
     slot: open(09:35) / mid(10:00) / close(14:45)
-    pool_date 缺省取最近一期潜龙池（即上一交易日池子）。
+    pool_date 缺省只取上一交易日池子。
     """
     from datasource.tencent import TencentSource
 
-    if pool_date is None:
-        ds = dates("pool", 3)
-        pool_date = ds[0] if ds else trade_date
+    prior = prev_trading_day(trade_date).isoformat()
+    pool_date = pool_date or prior
+    prior_days = []
+    if slot == "close" and pool_date == prior:
+        prior_days = [prior]
+        for _ in range(3):
+            prior_days.append(prev_trading_day(prior_days[-1]).isoformat())
     pool = load_pool(pool_date) or {"items": []}
     codes = [i.get("code") for i in (pool.get("items") or []) if i.get("code")]
     sent = sentiment_state()
 
     snaps = TencentSource().snapshots(codes) if codes else {}
+    from engines import regwatch
+    history = regwatch.ensure_bars(codes, allow_fetch=False) if slot == "close" else {}
     items = []
     for it in pool.get("items") or []:
         code = it.get("code")
         s = snaps.get(code) or {}
+        if s.get("quote_date") != trade_date:
+            s = {}
         price, prev = _num(s.get("price")), _num(s.get("prev"))
         high = _num(s.get("high"))
         lp = limit_price(code, prev)
         touched = bool(lp and high and high >= lp * 0.998)
         sealed = bool(lp and price and price >= lp * 0.998)
-        if sealed:
+        if not all(v and math.isfinite(v) and v > 0 for v in (price, prev, high)):
+            state = "unknown"
+            touched = sealed = False
+        elif sealed:
             state = "sealed"
         elif touched:
             state = "broken"          # 曾涨停但当前不在涨停价 → 炸板
@@ -712,7 +775,10 @@ def intraday_check(slot: str, trade_date: str, pool_date: str | None = None,
             state = "pending"
         items.append({
             "code": code, "name": it.get("name"),
-            "price": price, "chg": s.get("chg"), "vol_ratio": s.get("vol_ratio"),
+            "price": price, "chg": _num(s.get("chg")), "vol_ratio": _num(s.get("vol_ratio")),
+            "quote_time": s.get("quote_time"), "volume": _num(s.get("volume")),
+            "dip": (_dip_check(s, history.get(code) or {}, trade_date, prior_days)
+                    if slot == "close" and state == "pending" else None),
             "limit_price": lp, "touched": touched, "sealed": sealed,
             "state": state, "prev_lbc": it.get("lbc"),
             "observe_only": sent["ice"],
@@ -720,17 +786,24 @@ def intraday_check(slot: str, trade_date: str, pool_date: str | None = None,
 
     out = {
         "trade_date": trade_date, "pool_date": pool_date, "slot": slot,
-        "checked_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "checked_at": datetime.now(CN_TZ).strftime("%Y-%m-%d %H:%M:%S"),
         "source": "tencent.snapshots(零东财请求)",
         "sentiment": sent,
         "counts": {k: sum(1 for i in items if i["state"] == k)
-                   for k in ("sealed", "broken", "weak", "pending")},
+                   for k in ("sealed", "broken", "weak", "pending", "unknown")},
         "items": items,
     }
     path = _path("intraday", trade_date)
     # 三个时点写同一天文件，按 slot 分槽保留
     prev_day = _load(path) or {"trade_date": trade_date, "slots": {}}
-    prev_day.setdefault("slots", {})[slot] = out
+    slots = prev_day.setdefault("slots", {})
+    # 手动刷新也使用 close 槽，不能让早盘/盘后刷新覆盖已采到的尾盘判定。
+    def at_close(batch):
+        return any(str(x.get("quote_time") or "")[8:12] == "1445"
+                   for x in (batch or {}).get("items") or [])
+    if slot == "close" and at_close(slots.get(slot)) and not at_close(out):
+        return slots[slot]
+    slots[slot] = out
     prev_day["updated_at"] = out["checked_at"]
     _dump(path, prev_day)
     if verbose:
@@ -791,6 +864,7 @@ def current(date: str | None = None) -> dict:
     确认龙顶掉。所以默认优先取最近一份带 verdict 的池子；只有一份 verdict 都
     没有时（首次上线）才回退到最新池，并标记 awaiting_verification。
     """
+    from engines import dragon_tracking
     pool_dates = dates("pool", 10)
     latest_pool = pool_dates[0] if pool_dates else None
     if not date:
@@ -802,20 +876,14 @@ def current(date: str | None = None) -> dict:
                 "awaiting_verification": True, "latest_pool_date": None}
     pool = load_pool(date) or {}
     verdict = load_verdict(date)
-    # 盘中验证写在「验证当天」的文件里（如 intraday-2026-11-25.json），
-    # 但验证的是「上一交易日池子」（pool_date=2026-11-24）。所以按 pool_date
-    # 去最近几天的 intraday 文件里找，而不是直接读 intraday-{date}。
-    intraday: dict = {}
-    for d in dates("intraday", 5):
-        cand = load_intraday(d) or {}
-        slots = cand.get("slots") or {}
-        # pool_date 记在每个 slot 里；任一 slot 指向本池，或文件名就是本池日
-        slot_pool = {(v.get("pool_date") if isinstance(v, dict) else None)
-                     for v in slots.values()}
-        if date in slot_pool or d == date:
-            intraday = cand
-            break
-    sent = verdict.get("sentiment") if verdict else (pool.get("sentiment") or sentiment_state())
+    # 盘中验证以交易日为文件名，槽内的建池日和交易日都要匹配。
+    verified = (verdict or {}).get("verified_on")
+    trade_day = verified or next_trading_day(date).isoformat()
+    cand = load_intraday(trade_day) or {}
+    slots = {k: v for k, v in (cand.get("slots") or {}).items()
+             if isinstance(v, dict) and v.get("pool_date") == date
+             and v.get("trade_date") == trade_day}
+    sent = verdict.get("sentiment") if verdict else (pool.get("sentiment") or sentiment_state(date))
 
     confirmed, pending, retired, observing = [], [], [], []
     for it in (verdict or {}).get("items") or []:
@@ -838,10 +906,23 @@ def current(date: str | None = None) -> dict:
     confirmed.sort(key=lambda x: -(x.get("score") or 0))
     pending.sort(key=lambda x: -(x.get("score") or 0))
     retired.sort(key=lambda x: -(x.get("score") or 0))
-    _attach_quotes(confirmed + pending + retired + observing)
+    # 直接按建池日取上一次验证，不依赖矩阵 Top20 截断或当前展示的日期范围。
+    if confirmed:
+        before = load_verdict(prev_trading_day(date).isoformat()) or {}
+        retired_codes = {x.get("code") for x in before.get("items") or []
+                         if before.get("verified_on") == date and lane_status(x) == "retired"}
+        for it in confirmed:
+            it["rebound"] = it["code"] in retired_codes
+    history_view = trade_day < max(latest_pool or "", last_trading_day().isoformat())
+    all_items = confirmed + pending + retired + observing
+    if verified:
+        for it in all_items:
+            if (it.get("quote") or {}).get("quote_date") != verified:
+                it["quote"] = {}
+    if not history_view:
+        _attach_quotes(all_items, only_date=trade_day)
     # 监管异动：正常情况建池/验证时已落盘；旧文件（拆档前写的）现场用本地
     # 日K缓存补算一次，allow_fetch=False 保证接口不为几只缺缓存的票去联网。
-    all_items = confirmed + pending + retired + observing
     if any(not it.get("reg") for it in all_items):
         try:
             from engines import regwatch
@@ -857,6 +938,7 @@ def current(date: str | None = None) -> dict:
     return {
         "date": date,
         "sentiment": sent,
+        "score_version": (verdict or {}).get("score_version", 1) if verdict else None,
         "confirm_min": CONFIRM_MIN,
         "reg_stats": reg_stats,
         "counts": {"confirmed": len(confirmed), "pending": len(pending),
@@ -870,8 +952,10 @@ def current(date: str | None = None) -> dict:
         "verified_on": verdict.get("verified_on") if verdict else None,
         "awaiting_verification": not bool(verdict),
         "latest_pool_date": latest_pool,
-        "intraday": intraday.get("slots") or {},
-        "intraday_date": intraday.get("trade_date"),
+        "historical": history_view,
+        "tracking": dragon_tracking.summary(verified or date),
+        "intraday": slots,
+        "intraday_date": trade_day if slots else None,
         "empty": not (confirmed or pending or retired or observing),
     }
 
@@ -925,8 +1009,11 @@ def evolution(days: int = 10) -> dict:
 
     meta: dict[str, dict] = {}
     cells: dict[str, dict[str, dict]] = {}
+    verified_on = {}
     for d in vdates:
-        for it in (load_verdict(d) or {}).get("items") or []:
+        verdict = load_verdict(d) or {}
+        verified_on[d] = verdict.get("verified_on")
+        for it in verdict.get("items") or []:
             code = it.get("code")
             st = lane_status(it)
             if not code or st not in ("confirmed", "pending", "retired"):
@@ -944,6 +1031,8 @@ def evolution(days: int = 10) -> dict:
         if i == 0:
             continue
         prev_d = vdates[i - 1]
+        if verified_on.get(prev_d) != d or prev_trading_day(d).isoformat() != prev_d:
+            continue
         for code, m in cells.items():
             cur, prev = m.get(d), m.get(prev_d)
             if cur and cur["status"] == "confirmed" and prev and prev["status"] == "retired":
@@ -963,13 +1052,14 @@ def evolution(days: int = 10) -> dict:
 
     # 交接摘要：比较最近两个验证日
     summary = ""
-    if len(vdates) >= 2:
+    if len(vdates) >= 2 and verified_on.get(vdates[-2]) == vdates[-1] and (
+            prev_trading_day(vdates[-1]).isoformat() == vdates[-2]):
         last, prev = vdates[-1], vdates[-2]
         stay, rebound, fresh, pend, retired = [], [], [], [], []
         for r in rows:
             cur, before = r["cells"].get(last), r["cells"].get(prev)
             if cur and cur["status"] in ("confirmed", "rebound"):
-                if before and before["status"] == "confirmed":
+                if before and before["status"] in ("confirmed", "rebound"):
                     stay.append(f"{r['name']}({cur.get('now_lbc') or 0}板)续任")
                 elif cur["status"] == "rebound":
                     rebound.append(f"{r['name']}反包回归")
