@@ -54,6 +54,10 @@ def main() -> dict:
     if integrity.trade_block(SNAP, day) or any(
             r.get("as_of") != day or r.get("batch_id") != market["batch_id"] for r in rows):
         raise RuntimeError("行情过期、缺失或持仓批次不符，暂停盈亏记账")
+    # 盘后自动卖出后重跑时，收盘快照仍含旧仓，须剔除已结转的同一笔。
+    sold = {(r.get("code"), r.get("buy_date") or "") for r in pnl.load_realized()
+            if r.get("date") == day}
+    rows = [r for r in rows if (r.get("code"), str(r.get("added_at") or "")[:10]) not in sold]
     rec = pnl.record(rows, date=day)
     print(f"[持仓盈亏] {rec['date']} 今日 {rec['day_pnl']:+,.2f} 元 · "
           f"持仓 {rec['total_pnl']:+,.2f} 元 · "

@@ -95,7 +95,7 @@ def focus_close(item: dict) -> float | None:
     return None
 
 
-def snapshot_price_map() -> dict[str, float]:
+def _snapshot_rows() -> dict[str, dict]:
     """data/snapshot/holdings.json 的现价表（EOD ② 刚产出的收盘快照）。"""
     p = os.path.join(SNAP, "holdings.json")
     if not os.path.exists(p):
@@ -114,8 +114,12 @@ def snapshot_price_map() -> dict[str, float]:
             continue
         v = _num(r.get("price"))
         if v and v > 0 and r.get("code"):
-            out[str(r["code"])] = v
+            out[str(r["code"])] = dict(r, price=v)
     return out
+
+
+def snapshot_price_map() -> dict[str, float]:
+    return {code: row["price"] for code, row in _snapshot_rows().items()}
 
 
 # ---------------------------------------------------------------- 峰值
@@ -140,11 +144,12 @@ def _holdings_with_price() -> tuple[list[dict], list[str]]:
 
     供止损与换仓共用同一份估值，避免两处各算一遍导致候选不一致。
     """
-    prices = snapshot_price_map()
+    quotes = _snapshot_rows()
     rows, no_price = [], []
     for r in store.load():
         code = str(r.get("code") or "")
-        price = prices.get(code)
+        quote = quotes.get(code, {})
+        price = quote.get("price")
         cost, qty = _num(r.get("cost")), _num(r.get("quantity"))
         if price is None or not cost or cost <= 0 or not qty or qty <= 0:
             no_price.append(code)
@@ -158,6 +163,7 @@ def _holdings_with_price() -> tuple[list[dict], list[str]]:
             except Exception:
                 age = None
         rows.append({"code": code, "name": r.get("name") or code, "price": price,
+                     "prev_close": quote.get("prev_close"),
                      "cost": cost, "quantity": qty, "rate": round(rate, 2),
                      "amount": round(cost * qty, 2), "age_days": age,
                      "group": r.get("group"), "added_at": added})
@@ -168,7 +174,8 @@ def _close_position(r: dict, day: str, reason: str, peaks: dict[str, float]) -> 
     """清仓结转公共函数：写已实现盈亏 + 删持仓 + 清峰值（db 档自动同步）。"""
     code = str(r["code"])
     pnl.record_realized(code, r.get("name"), r["price"], r["cost"], r["quantity"],
-                        date=day, buy_date=r.get("added_at") or "", group=r.get("group"))
+                        date=day, buy_date=r.get("added_at") or "", group=r.get("group"),
+                        prev_close=r.get("prev_close"))
     store.remove(code)
     peaks.pop(code, None)
     return {"code": code, "name": r.get("name") or code, "price": r["price"],

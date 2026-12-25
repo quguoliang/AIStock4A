@@ -1,7 +1,7 @@
 """补齐行业日 K，以沪深300末日为目标。
 
   · 只缺当日一根可取收盘快照。多日缺口走历史接口。
-  · 静态种子仅供无基准的首次历史初始化，禁止冒充最新行情。
+  · 东财与申万分别维护完整历史，不混拼静态种子。
   · 落后 > ALERT_LAG_DAYS 天时打印 [WARN]，防止再次「悄悄停更」（11-25 事故）。
   · 连续失败 STREAK_LIMIT 次才暂停，成功即清零，支持断点续跑。
   · 全程原子写 klines.json；任一步异常都不会损坏现有文件。
@@ -11,7 +11,7 @@
   python -m jobs.fetch_sector_klines --source clist  # 只用 clist 批量快照补当日（1 次请求）
   python -m jobs.fetch_sector_klines --source legacy # 强制旧行为（逐板块抓 kline）
   python -m jobs.fetch_sector_klines --shadow        # 影子比对：两路都抓，不写 klines.json
-  python -m jobs.fetch_sector_klines --no-seed       # 全量补齐时跳过种子，强制走东财
+  python -m jobs.fetch_sector_klines --no-seed       # 兼容旧命令，静态 K 线种子已停用
   python -m jobs.fetch_sector_klines --dry-run       # 只报告待补清单，不抓不写
   python -m jobs.fetch_sector_klines --force         # 忽略新鲜度，全量重抓全部板块
   python -m jobs.fetch_sector_klines --min 60        # 自定义历史充足阈值
@@ -21,7 +21,7 @@
 2026-11-27 改造：clist 批量快照（124 次 → 1 次）
   · `--source auto`（默认，可用 ASTOCK_SECTOR_KLINE_SOURCE 覆盖）：轻量增量优先用
     `sectorflow.sector_snapshot()` 一次取回全部板块的当日 OHLCV + 资金流；
-  · 只有当「板块末日 == 市场末日」（即只差今天这一根）才走 clist，落后多天仍逐板块补历史；
+  · 只有当「板块末日为市场末日的前一交易日」（即只差今天这一根）才走 clist，落后多天仍逐板块补历史；
   · **15:05 前不写库**：盘中 clist 返回的是未收盘的半根 K，写进 klines.json 会污染历史；
   · 九成板块涨跌幅为 0 时判定休市，同样拒写（节假日手动跑的防护）；
   · `--shadow` 让两路同时抓、只落差异报告，用于解封后验证 clist 口径与 kline 一致。
@@ -31,7 +31,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import sys
 import time
 from datetime import datetime
@@ -47,9 +46,6 @@ META_FILE = os.path.join(RAW, "sectors_meta.json")
 # 优先实例目录（运维若手动刷新过），否则回落默认入仓目录。
 MAP_FILE = os.path.join(RAW, "sector_bk_map.json")
 MAP_FILE_FALLBACK = os.path.join(DEFAULT_DATA_DIR, "raw", "sector_bk_map.json")
-# 静态 K 线种子（随代码入仓）：与映射种子同样优先实例目录、回落默认入仓目录
-SEED_FILE = os.path.join(RAW, "sector_klines_seed.json")
-SEED_FILE_FALLBACK = os.path.join(DEFAULT_DATA_DIR, "raw", "sector_klines_seed.json")
 LOG_DIR = os.path.join(DATA_DIR, "logs")
 
 MIN_BARS = 60           # 少于此根数视为历史不足，需要补齐
@@ -94,9 +90,22 @@ def load_store() -> dict[str, list[dict]]:
     return store
 
 
-def save_store(store: dict) -> None:
-    os.makedirs(RAW, exist_ok=True)
-    payload = {c: {"nodes": bars} for c, bars in store.items()}
+def save_store(store: dict, changed=None, original_stat=None) -> None:
+    if original_stat is None:
+        original_stat = os.stat(KLINE_FILE)
+    if changed is None:  # 兼容 slow_backfill_sector_klines 只更新行业的旧调用
+        changed = [code for code in store if code.startswith("pt")]
+    # 只更新本轮核验成功的板块，保留其它标的、未知字段以及旧格式数据。
+    payload = _read(KLINE_FILE)
+    if not isinstance(payload, dict):
+        raise RuntimeError("行情缓存损坏，禁止覆盖")
+    for code in changed:
+        old = payload.get(code)
+        payload[code] = dict(old if isinstance(old, dict) else {}, nodes=store[code])
+    current = os.stat(KLINE_FILE)
+    if (current.st_ino, current.st_mtime_ns, current.st_size) != (
+            original_stat.st_ino, original_stat.st_mtime_ns, original_stat.st_size):
+        raise RuntimeError("补数期间行情缓存已变更，取消写入")
     import integrity
     integrity.publish(KLINE_FILE, payload)
 
@@ -149,12 +158,34 @@ def _trading_gap(a: str, b: str) -> int:
     return n
 
 
+def checked_merge(old, incoming, days):
+    """只接受当日完整、口径一致且足以计算相对强度的序列。"""
+    import integrity
+    from datasource import shenwan
+    if not days or not integrity.valid_bars(incoming) or incoming[-1]["date"] != days[-1]:
+        return None
+    prior = {b["date"]: b["close"] for b in old}
+    if old and old[-1]["date"] > days[-1]:
+        return None
+    if old and incoming[0]["date"] > old[-1]["date"]:
+        if not integrity.positive(old[-1]["close"]):
+            return None
+        if not 0.8 <= incoming[0]["close"] / old[-1]["close"] <= 1.25:
+            return None
+    for bar in incoming:
+        ref = prior.get(bar["date"])
+        if ref and not 0.8 <= bar["close"] / ref <= 1.25:
+            return None
+    merged = merge_bars(old, incoming)
+    return merged if shenwan.aligned(merged, days) else None
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     ap = argparse.ArgumentParser(description="补齐申万二级板块日K（东财BK源）")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--force", action="store_true")
-    ap.add_argument("--no-seed", action="store_true", help="跳过静态种子，强制走东财")
+    ap.add_argument("--no-seed", action="store_true", help="兼容旧命令，静态 K 线种子已停用")
     ap.add_argument("--min", type=int, default=MIN_BARS)
     ap.add_argument("--limit", type=int, default=FULL_LIMIT)
     ap.add_argument("--only", default="")
@@ -179,6 +210,7 @@ def main(argv=None) -> int:
         return 1
 
     only = {c.strip().lower() for c in args.only.split(",") if c.strip()} or None
+    original_stat = os.stat(KLINE_FILE) if os.path.isfile(KLINE_FILE) else None
     store = load_store()
     mdate = (store.get("sh000300") or [{}])[-1].get("date") or market_date(store)
     benchmark_dates = {r["date"] for r in store.get("sh000300", [])}
@@ -188,24 +220,13 @@ def main(argv=None) -> int:
         fh.close()
         return 1
 
-    # 静态种子：优先实例目录，回落默认入仓目录；读失败/禁用则为空
-    seed: dict[str, list[dict]] = {}
-    seed_asof = ""
-    if not args.no_seed:
-        sdoc = _read(SEED_FILE) or _read(SEED_FILE_FALLBACK) or {}
-        seed_raw = sdoc.get("map") or {}
-        seed_asof = sdoc.get("asof") or ""
-        for c, v in seed_raw.items():
-            nodes = v.get("nodes") if isinstance(v, dict) else v
-            bars = [b for b in (nodes or []) if b.get("date")]
-            if len(bars) >= args.min:
-                seed[c] = bars
-    log(f"本地标的 {len(store)} · 市场最新交易日 {mdate} · 映射种子 {len(bk_map)} 条 · "
-        f"静态种子 {len(seed)} 板块(末{seed_asof or '无'}){' [已禁用]' if args.no_seed else ''}", fh)
+    log(f"本地标的 {len(store)} · 市场最新交易日 {mdate} · 映射种子 {len(bk_map)} 条", fh)
 
     # 划分待办：新鲜 → 跳过；落后 1~STALE_DAYS 天 → 轻量增量（抓最近 LIGHT_LIMIT 根）；
-    # 落后 > STALE_DAYS 天或历史不足 → 全量补齐（种子优先）。
+    # 落后 > STALE_DAYS 天或历史不足 → 全量补齐。
     # 关键：不能再把「落后 1 天」当「已最新」跳过——11-25 板块停更事故的根因。
+    from datasource import shenwan
+    days = sorted(benchmark_dates)
     todo, skip, stale_alert = [], [], []
     for pt in meta:
         if only and pt not in only:
@@ -216,13 +237,15 @@ def main(argv=None) -> int:
             continue
         bars = store.get(pt) or []
         lag = _days_between(bars[-1]["date"], mdate) if (mdate and bars) else 0
-        if (not args.force and bars and len(bars) >= max(276, args.min) and lag == 0
-                and [b["date"] for b in bars[-61:]] == sorted(benchmark_dates)[-61:]):
+        if not args.force and len(bars) >= args.min and shenwan.aligned(bars, days):
             skip.append((pt, f"已最新({len(bars)}根,{bars[-1]['date']})"))
             continue
         if lag > ALERT_LAG_DAYS:
             stale_alert.append((pt, lag, bars[-1]["date"] if bars else "无"))
-        if args.force or not bars or len(bars) < max(276, args.min) or lag > STALE_DAYS:
+        present = {b["date"] for b in bars[-61:]}
+        historical_gap = bars and any(d <= bars[-1]["date"] and d not in present
+                                      for d in days[-61:])
+        if args.force or not bars or historical_gap or len(bars) < max(276, args.min) or lag > STALE_DAYS:
             mode = "全量"
         else:
             mode = "轻量"
@@ -294,15 +317,17 @@ def main(argv=None) -> int:
     got, failed, short = 0, 0, 0
     zero_gain = 0                   # 抓回来但不比本地新的板块数（不计成功，见合并处）
     got_light, got_full = 0, 0
-    from_seed = 0                   # 本次由静态种子补齐的板块数（零网络）
+    from_dc = 0
     from_clist = 0                  # 本次由 clist 批量快照补齐的板块数
     shadow_rows: list[dict] = []    # --shadow 比对明细
     streak = 0                      # 连续失败计数（仅东财抓取路径）：单个板块偶发失败跳过即可
     STREAK_LIMIT = 5
+    changed = set()
+    dc_failures = 0
     for i, (pt, bk, n, mode, lag) in enumerate(todo, 1):
         if not bk:
             continue
-        src = "种子"
+        src = ""
         local_last = (store.get(pt) or [{}])[-1].get("date")
         # clist 只覆盖「当日一根」：本地末日必须正好是市场末日（即只差今天），
         # 落后多天说明中间还有缺口，硬用 clist 会留下断档，必须逐板块抓 kline。
@@ -331,126 +356,52 @@ def main(argv=None) -> int:
             time.sleep(REQ_SLEEP)
             continue
 
-        # 轻量增量只抓东财最近 LIGHT_LIMIT 根；不查种子（种子末日期更旧，无意义）。
-        #
-        # 全量模式用种子，但只在「种子确实比本地新」时才用。种子与本地末日相同
-        # 或更旧时，merge 后零增量却仍会 got+=1 记成「补齐成功」——2026-11-27 排查
-        # 发现 49 个板块末日期钉在 11-11 就是这样：每轮 EOD 都报成功，数据一天没动。
-        fresh = []
-        if mode == "全量":
-            # 静态种子口径与申万官方/东财不一致（2026-12-03 事故：乘用车
-            # 种子 3100 vs 官方 12613），先试 Tushare 申万指数整段重建；
-            # 只有 Tushare 不可用时才退回种子，避免脏口径再次并入序列。
-            try:
-                from datasource import tushare
-                if tushare.available():
-                    digits = re.sub(r"\D", "", pt)
-                    sw = digits[-6:] + ".SI" if len(digits) >= 6 else ""
-                    if sw:
-                        rows = tushare.call("sw_daily", {
-                            "ts_code": sw,
-                            "start_date": tushare._start_date(args.limit),
-                            "end_date": datetime.now().strftime("%Y%m%d"),
-                        })
-                        cand = tushare._bars(rows)
-                        cand = [b for b in cand if b.get("date") and b.get("close")]
-                        if (len(cand) >= args.min
-                                and (not local_last or cand[-1]["date"] > local_last)):
-                            fresh, src = cand, "tushare"
-            except Exception:  # noqa: BLE001 - 备源失败继续走种子/东财
-                pass
-            if not fresh:
-                cand = seed.get(pt) or []
-                if cand and not mdate and not local_last:
-                    fresh = cand
+        old = store.get(pt, [])
+        merged = None
         if can_clist:
-            srow = snap["rows"][bk]
-            fresh = [{"date": snap_day, "open": srow["open"], "high": srow["high"],
-                      "low": srow["low"], "close": srow["close"],
-                      "volume": srow["volume"], "amount": srow["amount"]}]
             src = "clist"
-        elif not fresh:
+            srow = snap["rows"][bk]
+            bar = {k: srow.get(k) for k in ("open", "high", "low", "close", "volume", "amount")}
+            merged = checked_merge(old, [dict(bar, date=snap_day)], days)
+        if merged is None and args.source != "clist" and streak < STREAK_LIMIT and not sectorflow.upstream_state().get("blocked"):
             src = "东财"
             limit = min(args.limit, LIGHT_LIMIT) if mode == "轻量" else args.limit
-            fresh = sectorflow.fetch_bk_kline(bk, limit=limit)
-        # 轻量模式只抓 12 根，不适用 MIN_BARS 门槛；只要抓到有效根就合并。
-        min_ok = 1 if mode == "轻量" else args.min
-        if len(fresh) < min_ok:
+            fresh = sectorflow.fetch_bk_kline(bk, limit=limit, allow_tushare=False)
+            merged = checked_merge(old, fresh, days)
+            streak = 0 if fresh else streak + 1
+            if streak == STREAK_LIMIT:
+                log("东财连续失败，暂停东财请求，继续检查备源", fh)
+            time.sleep(REQ_SLEEP)
+        if merged is None and args.source == "auto" and dc_failures < 3:
+            from datasource import tushare
+            if tushare.available():
+                try:
+                    src = "tushare-dc"
+                    # 增量失效时拉整段，兼顾早期缺口与同日不完整的历史。
+                    fresh = tushare.sector_index_bars(bk, args.limit)
+                    merged = checked_merge(old, fresh, days)
+                    dc_failures = 0 if fresh else dc_failures + 1
+                except Exception as exc:
+                    dc_failures += 1
+                    log(f"[dc_daily] {bk} 请求失败 {type(exc).__name__}", fh)
+        if merged is not None and len(merged) < args.min:
             short += 1
-            if src == "东财":
-                streak += 1
-                why = (sectorflow._MEM.get("last_kline_error") or "").strip()
-                extra = f"；上游异常：{why}" if why else ""
-            else:
-                streak = 0          # 种子路径不消耗上游配额
-                extra = ""
-            log(f"   [{i}/{len(todo)}] {pt}←{bk} [{mode}/{src}] 仅 {len(fresh)} 根(<{min_ok})，"
-                f"保留本地 {n} 根（连续失败 {streak}）{extra}", fh)
-            # 底层已判定 IP 风控熔断时立刻停手：剩下的一律不发请求，等解禁重跑
-            if src == "东财" and sectorflow.upstream_state().get("blocked"):
-                log(f"   [{i}/{len(todo)}] 上游已熔断，剩余 {len(todo)-i} 个跳过；"
-                    f"解禁后再跑，本地数据保持原样", fh)
-                failed += len(todo) - i
-                break
-            if src == "东财" and streak >= STREAK_LIMIT:
-                log(f"   [{i}/{len(todo)}] 连续 {streak} 个失败，判定上游不可用，"
-                    f"剩余 {len(todo)-i} 个跳过并保留原数据；下次重跑从未补的继续", fh)
-                failed += len(todo) - i
-                break
-            if src == "东财":
-                time.sleep(min(0.5 * (2 ** (streak - 1)), REQ_SLEEP))
             continue
-        if not integrity.valid_bars(fresh) or (mdate and fresh[-1]["date"] != mdate):
-            log(f"[WARN] {pt} 行情异常或未对齐 {mdate}，拒写", fh)
+        if merged is None:
             failed += 1
+            log(f"[{i}/{len(todo)}] {pt} 无完整同源行情，保留原数据", fh)
             continue
-        if local_last and mode == "轻量":
-            needed = {d for d in benchmark_dates if local_last < d <= mdate}
-            if needed.difference(b["date"] for b in fresh):
-                log(f"[WARN] {pt} 增量数据存在交易日缺口，拒写", fh)
-                failed += 1
-                continue
-        # 入库前量纲闸门：同日值若与本地相差 25% 以上，说明两源口径不同，
-        # 整批拒写。以前是先 merge 再检测、检测完又因「剩<60根」保留原样，
-        # 结果只告警不修，断层永久留库（11-17/11-18 的 106 个板块）。
-        local_byd = {b["date"]: b for b in (store.get(pt) or [])}
-        conflicts = []
-        for b in fresh:
-            lb = local_byd.get(b.get("date")) or {}
-            if lb.get("close") and b.get("close"):
-                ratio = float(b["close"]) / float(lb["close"])
-                if ratio > 1.25 or ratio < 0.8:
-                    conflicts.append((b["date"], round(ratio, 2)))
-                    break
-        if conflicts:
-            log(f"   [量纲拦截] {pt}←{bk} [{mode}/{src}] 同日 {conflicts[0][0]} "
-                f"比值 {conflicts[0][1]} 与本地口径不符，整批拒写（保留本地数据）", fh)
-            failed += 1
-            continue
-
-        streak = 0                  # 成功即清零
-        store[pt] = merge_bars(store.get(pt), fresh)
-        new_last = (store[pt] or [{}])[-1].get("date")
-        if local_last and new_last and new_last <= local_last:
-            # 合了等于没合：拿回来的数据不比本地新。以前这种情况照样 got+=1，
-            # 于是「每天报补齐成功、数据一动不动」——49 个板块钉在 11-11 的元凶。
+        if merged == old:
             zero_gain += 1
-            log(f"   [{i}/{len(todo)}] {pt}←{bk} [{mode}/{src}] 零增量"
-                f"（本地末 {local_last}，新数据末 {new_last}），不计成功", fh)
             continue
+        changed.add(pt)
+        store[pt] = merged
         got += 1
-        if mode == "轻量":
-            got_light += 1
-        else:
-            got_full += 1
-        if src == "种子":
-            from_seed += 1
-        elif src == "clist":
-            from_clist += 1
-        else:
-            time.sleep(REQ_SLEEP)          # 只有逐板块抓 kline 才需要刻意间隔
-        log(f"   [{i}/{len(todo)}] {pt}←{bk} [{mode}/{src}] {len(fresh)} 根 → 合并后 {len(store[pt])} 根"
-            f" (末 {store[pt][-1]['date']})", fh)
+        got_light += int(mode == "轻量")
+        got_full += int(mode == "全量")
+        from_clist += int(src == "clist")
+        from_dc += int(src == "tushare-dc")
+        log(f"[{i}/{len(todo)}] {pt}←{bk} [{mode}/{src}] {len(merged)} 根，末日 {mdate}", fh)
 
     # ---- 影子比对：不写库，只落差异报告，供解封后核对 clist 与 kline 口径 ----
     if args.shadow:
@@ -475,15 +426,15 @@ def main(argv=None) -> int:
     # 用东财重抓整段覆盖——那才是能补回历史的正解。
     from jobs.repair_sector_kline_scale import outlier_indexes
     fixed_jumps = 0
-    for pt in [c for c in store if str(c).lower().startswith("pt")]:
+    for pt in changed:
         nodes = store[pt]
         bad = outlier_indexes(nodes)
         if not bad:
             continue
         bad_dates = {nodes[j]["date"] for j in bad}
         cleaned = [b for b in nodes if b["date"] not in bad_dates]
-        if len(cleaned) < MIN_BARS:
-            log(f"   [量纲校验] {pt} 剔除后仅剩 {len(cleaned)} 根（<{MIN_BARS}），"
+        if not shenwan.aligned(cleaned, days):
+            log(f"   [量纲校验] {pt} 剔除后序列不完整，"
                 f"保留原样并告警；请跑 python -m jobs.repair_sector_kline_scale --only {pt}", fh)
             continue
         store[pt] = cleaned
@@ -491,9 +442,9 @@ def main(argv=None) -> int:
         log(f"   [量纲校验] {pt} 剔除断层 {len(nodes)} → {len(cleaned)} 根", fh)
 
     if got or fixed_jumps:
-        save_store(store)
+        save_store(store, changed, original_stat)
         log(f"③ 写入 {KLINE_FILE}：本次补齐 {got} 个板块（轻量 {got_light} · 全量 {got_full}，"
-            f"其中 clist {from_clist} · 种子 {from_seed} · 东财 {got-from_seed-from_clist}）"
+            f"其中 clist {from_clist} · dc_daily {from_dc} · 东财 {got-from_dc-from_clist}）"
             f"· 历史不足保留 {short} · 失败/熔断 {failed} · 零增量 {zero_gain}", fh)
     else:
         log(f"③ 无板块补齐成功（不足 {short} · 失败 {failed} · 零增量 {zero_gain}），"
@@ -510,13 +461,21 @@ def main(argv=None) -> int:
                 log(f"[申万] 更新 {refreshed} 个行业，使用独立日线", fh)
             except (OSError, ValueError, TypeError, KeyError) as exc:
                 log(f"[申万] 暂不可用 {type(exc).__name__}", fh)
+            from jobs import sector_history
+            try:
+                sector_history.prepare(DATA_DIR, store["sh000300"], missing, lambda msg: log(msg, fh))
+            except (ValueError, OSError, TypeError, KeyError) as exc:
+                log(f"[收盘] {type(exc).__name__}，保留已有行情", fh)
+            recovered = sector_history.supplement(DATA_DIR, mdate).get("rows", {})
+            shenwan.refresh_history(RAW, {k: v for k, v in missing.items() if k not in recovered},
+                                    days, lambda msg: log(msg, fh))
             available = sum(bool(shenwan.cached(RAW, c, days)) for c in missing)
             log(f"[申万] 同日行情 {available}/{len(missing)}，历史缺口不参与阶段计算", fh)
             fh.close()
             return 0 if available == len(missing) else 1
     log(f"完成，耗时 {time.time()-t0:.1f}s", fh)
     fh.close()
-    return 0 if got == len(todo) else 1
+    return 0 if got + zero_gain == len(todo) else 1
 
 
 if __name__ == "__main__":

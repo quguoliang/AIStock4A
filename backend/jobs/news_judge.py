@@ -52,6 +52,9 @@ SNIPPET_LEN = 500
 
 def _load_sectors() -> list[dict]:
     try:
+        import integrity
+        if os.path.isfile(os.path.join(os.path.dirname(SECTORS_JSON), "market.json")):
+            return integrity.overview(os.path.dirname(SECTORS_JSON))[1]
         with open(SECTORS_JSON, encoding="utf-8") as f:
             d = json.load(f)
     except Exception:
@@ -131,22 +134,8 @@ def build_queries(max_queries: int = 4) -> list[str]:
 
 
 def _extract_json(text: str) -> dict | None:
-    """容忍模型把 JSON 包在 ```json 里，或前后带一句解释。"""
-    if not text:
-        return None
-    t = text.strip()
-    m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", t, re.S | re.I)
-    if m:
-        t = m.group(1)
-    else:
-        i, j = t.find("{"), t.rfind("}")
-        if i >= 0 and j > i:
-            t = t[i:j + 1]
-    try:
-        d = json.loads(t)
-    except Exception:
-        return None
-    return d if isinstance(d, dict) else None
+    from jobs.structured_news import decode
+    return decode(text)
 
 
 def _prompt(day: str, items: list[dict], sectors: list[dict], stocks: list[dict],
@@ -272,19 +261,50 @@ def judge(day: str, items: list[dict], cfg: dict | None = None,
     # 校验索引也要用全部板块，和 prompt 的标注范围一致；否则标了证券Ⅱ等
     # Stage3/4 板块会被契约误判为幻觉（实测这一条导致所有 sectors 被清空）。
     sector_index = {s["code"]: s["name"] for s in all_sectors()}
-    message = [{"role": "user", "content": _prompt(day, items, sectors, stocks,
-                                                   all_sectors())}]
-    run_cfg = {**cfg, "max_tokens": int(cfg.get("max_tokens") or max_tokens)}
+    import urllib.error
+    run_cfg = {**cfg, "max_tokens": int(cfg.get("max_tokens") or max_tokens),
+               "json_object": True, "temperature": 0}
+    candidates = items[:MAX_FETCH]
+
+    def ask(batch):
+        prompt = _prompt(day, batch, sectors, stocks, all_sectors())
+        prompt += "\n至多保留 3 条最相关报道。优先保证 JSON 完整，省略冗长解释。"
+        reply = chat(run_cfg, [{"role": "user", "content": prompt}], timeout=105)
+        return _extract_json(reply.get("content"))
+
     try:
-        reply = chat(run_cfg, message, timeout=120)
-    except Exception as e:
-        return None, {"ok": False, "skip": False,
-                      "reason": f"LLM 判断调用失败：{type(e).__name__}: {str(e)[:160]}"}
+        try:
+            raw = ask(candidates)
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (400, 415, 422):
+                raise
+            run_cfg["json_object"] = False
+            raw = ask(candidates)
+        except (TimeoutError, urllib.error.URLError):
+            raw = ask(candidates)
+        if raw is None:
+            # 只拆分一次。半截 JSON 不做推断，也不写入半份分析。
+            size = (len(candidates) + 1) // 2
+            chunks = [ask(candidates[i:i+size]) for i in range(0, len(candidates), size)]
+            if any(chunk is None for chunk in chunks):
+                return None, {"ok": False, "skip": False, "reason": "模型输出不完整，已保留原始新闻"}
+            raw = dict(chunks[0], items=[it for chunk in chunks for it in chunk["items"]])
+    except Exception as exc:
+        return None, {"ok": False, "skip": False, "reason": f"判断请求失败 {type(exc).__name__}"}
 
-    raw = _extract_json(str(reply.get("content") or ""))
-    if raw is None:
-        return None, {"ok": False, "skip": False, "reason": "LLM 输出不是合法 JSON，本轮不写入"}
-
+    # 来源、时间和网址只能引用本轮真实候选。禁止未知链接混入判断层。
+    by_url = {x["url"]: x for x in candidates if x.get("url")}
+    accepted = []
+    for it in raw["items"]:
+        source = by_url.get(str(it.get("url") or ""))
+        refs = it.get("sources")
+        if (not source or not isinstance(refs, list) or not refs or
+                any(not isinstance(ref, dict) or str(ref.get("url")) not in by_url for ref in refs)):
+            continue
+        accepted.append(dict(it, source=source.get("source"), time=source.get("time")))
+    if raw["items"] and not accepted:
+        return None, {"ok": False, "skip": False, "reason": "模型未引用本轮来源，已保留原始新闻"}
+    raw["items"] = accepted
     raw["date"] = day
     # 数字白名单纳入本轮检索语料：候选是搜索真实返回的，其 snippet 里的数字
     # 不算模型编造；只认 sources[].snippet 摘录会误杀摘片段漏掉的真实数字。

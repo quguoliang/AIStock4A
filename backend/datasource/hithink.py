@@ -1,7 +1,7 @@
 """同花顺金融数据（扶摇 Financial-API）统一适配层（纯标准库 urllib，零新增依赖）。
 
 定位：与腾讯 / 东财 / Tushare 互补的官方结构化数据源，统一挂在降级链上：
-  · 凭据优先级：环境变量 HITHINK_FINANCE_API_KEY > 仓库根 .env > data/.secrets/hithink.json
+  · 凭据优先级：data/.secrets/hithink.json > 环境变量 HITHINK_FINANCE_API_KEY > 仓库根 .env
   · 未配置凭据时 available() 返回 False，全站所有调用自动跳过，零影响、零报错
   · 代码转换：sh600519 ↔ 600519.SH（sz920xxx 自动归一为 .BJ；886042.TI 保留 .TI）
   · 单位换算：同花顺成交量 volume 为「股」，统一 ÷100 转为本项目口径「手」；
@@ -70,6 +70,14 @@ def _base_url() -> str:
 
 def _api_key() -> str:
     """读取 API Key（绝不打印、绝不写入日志或快照）。"""
+    try:
+        with open(SECRET_FILE, encoding="utf-8") as f:
+            d = json.load(f)
+        v = (d.get("api_key") or d.get("key") or "").strip()
+        if v:
+            return v
+    except (OSError, ValueError, AttributeError):
+        pass
     env_key = (os.environ.get("HITHINK_FINANCE_API_KEY") or "").strip()
     if env_key:
         return env_key
@@ -98,15 +106,12 @@ def _api_key() -> str:
                             return v
         except OSError:
             continue
-    try:
-        with open(SECRET_FILE, encoding="utf-8") as f:
-            d = json.load(f)
-        v = (d.get("api_key") or d.get("key") or "").strip()
-        if v:
-            return v
-    except (OSError, ValueError, AttributeError):
-        pass
     return ""
+
+
+def credentials_changed():
+    _MEM["auth_failed_until"] = 0.0
+    clear_cache()
 
 
 def available() -> bool:

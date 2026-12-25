@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Request, Response
@@ -45,6 +46,23 @@ def alert_history(request: Request, response: Response, date: str | None = None)
         safe_slug(date, "日期")
     from engines import intraday_alert
     return _ok(response, intraday_alert.load_history(date))
+
+
+@router.get("/chart/{code}")
+def chart_events(code: str, request: Request, response: Response):
+    _require_local(request)
+    if not re.fullmatch(r"(sh|sz|bj)[0-9]{6}", code):
+        raise HTTPException(400, "股票代码无效")
+    from chart_context import events
+    from data_paths import DATA_PATH
+    return _ok(response, events(DATA_PATH, code))
+
+
+@router.get("/benchmark")
+def chart_benchmark(response: Response):
+    from chart_context import benchmark
+    from data_paths import DATA_PATH
+    return _ok(response, benchmark(DATA_PATH))
 
 
 @router.post("/config")

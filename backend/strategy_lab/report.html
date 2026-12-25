@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIStock4A · 策略复盘</title>
+<style>
+:root{--ink:#152b43;--blue:#185ccc;--muted:#526981;--paper:#f1f5fa;--line:#d9e2ed;--bad:#aa3c27;--teal:#08736f}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);font:15px/1.65 -apple-system,"PingFang SC","Microsoft Yahei",sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}main,header{max-width:1170px;padding:0 28px;margin:auto}header,.flex,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,.flex{justify-content:space-between}header{padding-top:25px;padding-bottom:20px}header strong{letter-spacing:.08em}header small{margin-left:12px}h1,h2,h3,p{margin:0}h1,h2{font-family:"Songti SC","STSong",serif;line-height:1.3}h1{font-size:clamp(26px,4vw,38px)}h2{font-size:24px}h3{font-size:16px;margin:22px 0 8px}p,small,.meta,footer{color:var(--muted);font-size:14px}p{margin:10px 0}a{color:var(--blue);text-underline-offset:3px}button,select{font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:7px;padding:6px 12px;color:var(--ink);background:white;max-width:100%}button:hover,select:hover{border-color:var(--blue)}button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:white}button:focus-visible,select:focus-visible,svg:focus-visible{outline:3px solid var(--blue);outline-offset:2px}nav{gap:6px;font-size:14px}section{background:white;padding:26px 30px;margin:0 0 20px;border-radius:16px;box-shadow:0 3px 18px #204d7c08}aside{padding:12px 16px;background:#fff3e6;border-left:3px solid #c06437;color:#853d20;font-size:14px;margin:18px 0}#chart{width:100%;position:relative}svg{display:block;overflow:visible;width:100%;touch-action:pan-y}#tip{position:absolute;pointer-events:none;background:var(--ink);color:white;padding:9px 13px;border-radius:8px;font-size:13px;z-index:2;top:10px;box-shadow:0 4px 15px #233f5d30}#stats{display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--line);padding:12px 0 4px}#stats b{display:block;font:600 clamp(17px,2.1vw,24px)/1.5 "SF Mono",Menlo,monospace}.bad{color:var(--bad)}.line{display:inline-block;width:20px;border-top:3px solid var(--blue);vertical-align:middle;margin:0 6px 3px 12px}.line:nth-of-type(2){border-color:#8a99ad}.meta{margin-top:8px}.scroll{overflow:auto;margin-top:13px}table{width:100%;white-space:nowrap;border-spacing:0;text-align:right;font-size:14px}td,th{padding:8px 12px;border-bottom:1px solid #e9eff6}th{font-size:13px;color:var(--muted);font-weight:500;background:var(--paper)}td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:#fff}th:first-child{background:var(--paper)}td:first-child{font-weight:500}tr.chosen td{background:#e3efff;color:#12479c}tr.chosen .bad{color:var(--bad)}td button{background:none;padding:0;color:var(--blue);border:none;text-align:left}tbody tr:hover td{background:#eef5fc}details{margin-top:12px}summary{cursor:pointer;color:var(--blue)}footer{padding:4px 4px 32px}#lens{font-weight:600;color:var(--ink)}.note{color:var(--teal);font-weight:600}.tag{font:600 13px Menlo,monospace;color:var(--blue);letter-spacing:.05em;margin-bottom:10px}
+@media(max-width:760px){main,header{padding-left:10px;padding-right:10px}section{padding:18px 14px}#stats{grid-template-columns:repeat(3,1fr);gap:8px}small,.meta,td,p{font-size:13px}td,th{padding:8px 9px}h2{font-size:22px}.scroll td:first-child,.scroll th:first-child{max-width:150px;white-space:normal;min-width:92px}nav{gap:4px}header small{margin-left:4px}button,select{font-size:14px;padding:6px 9px}.line{margin-left:2px}}
+</style>
+<header><strong>AIStock4A <small>策略实验室 / 历史回放</small></strong>
+<nav id="period"><button data-key="full">全期</button><button data-key="recent">近期独立起算</button></nav></header>
+<main>
+<section id="top">
+<div class="flex"><h1>收益能否覆盖回撤？</h1><select id="plan" aria-label="切换模拟策略"></select></div>
+<p id="scope"></p>
+<aside id="warning"></aside>
+<div class="flex"><b id="headline"></b><div class="meta"><i class="line"></i>账户累计收益　<i class="line"></i>沪深 300</div></div>
+<div id="chart"><div id="tip" hidden></div><svg id="plot" tabindex="0" aria-label="收益与回撤走势，可用左右方向键查看每日数据"></svg></div>
+<div id="stats"></div>
+<p id="account"></p>
+<div class="scroll" id="years"></div>
+<h3>已平仓交易的盈亏来自哪里？</h3>
+<div class="scroll" id="exits"></div><p id="fills"></p>
+</section>
+<section><div class="flex"><h2>用同一段行情比较策略</h2><label><input type="checkbox" id="safe"> 只看回撤未达 15% 的组合</label></div>
+<p>点选策略名称，查看上方的净值、年度收益和退出明细。单笔统计只含已平仓交易，账户收益包含期末浮盈亏。</p>
+<div class="scroll" id="compare"></div>
+<details><summary>账户和策略如何模拟？</summary>
+<p>默认本金 100 万元，持仓成本上限 60 万元，最多 12 只，单笔预算 5 万元。5 万账户最多 3 只。按开盘原价整手测算，卖出优先，同股平仓后冷却 30 个自然日，不自动换仓。固定金额不会随亏损下降，实际仓位可能超过净值的 60%。随净值调整组按前日净值重新计算新增预算，不强制卖出存量。</p>
+<p>盘后确认信号，下一交易日按开盘价模拟，买入及卖出成本分别假设为 8、13 个基点。停牌、缺价或开盘接近涨跌停跳过买入，缺价或近跌停顺延卖出。按板块涨跌幅估算，缺历史 ST 状态、盘口排队与部分成交。停牌按最后有效收盘估值。无杠杆，闲置资金不计息。沪深 300 为全仓价格指数参照，仓位不匹配。</p>
+<p>默认按成本下跌 8%、峰值收益超过 8% 后回落 8 个百分点、持有满 10 个自然日且收益低于 3% 退出。六档采用确认反转与 10% 止损，断板回踩为日线近似，持有五日。分组条件和样本限制见说明文件。</p>
+<p>风险筛选排除十日涨幅达到 50%、止损距离超过 10% 或平台分低于 5 的信号。温和突破组再要求信号日涨幅低于 5%，每天最多两条，按连续三次下跌 10% 的压力情景收紧新增预算。仅限制新开仓，无法保证回撤不超过 15%。这是看过全期结果后追加的探索，近期区间与全期重叠，均不能视为全新样本外验证。</p>
+</details></section>
+<section><div class="flex"><h2>先看信号本身</h2><select id="hold" aria-label="信号持有期"><option value="5">持有 5 个交易日</option><option value="20">持有 20 个交易日</option><option value="60">持有 60 日 · 阶段组</option><option value="120">持有 120 日 · 阶段组</option><option value="180">持有 180 日 · 阶段组</option><option value="250">持有 250 日 · 阶段组</option></select></div>
+<p>以下统计独立于所选账户。每条信号独立观察，允许重叠，不限本金。超额为相对同期开盘到开盘的沪深 300 涨跌幅。按日等权先对同日信号取平均，再对日期取平均。未成交和期末不足样本不计入均值。</p>
+<div class="scroll" id="events"></div>
+<p id="lens"></p><div class="scroll" id="byyear"></div>
+</section>
+<section id="minutes"><h2>错过几分钟，价格变了多少？</h2>
+<p>仅核对本地有记录的全市场首次成功推送。延迟后取首个五分钟收盘价与提醒价比较，正值表示更贵。即使价格没变，也可能排队无法成交。</p>
+<div class="scroll" id="alerts"></div><h3>华东重机 · 五分钟收盘价</h3><div class="scroll" id="case"></div>
+<p>案例用于检查价格变化和离场风险，未取得个人成交单，无法推断实际成交或损失。</p></section>
+<footer>同花顺日线与复权事件 · 腾讯行情与沪深 300 基准 · 本地离线报告<br>
+<a href="trades.csv">逐笔模拟交易</a>　<a href="focus5.csv">关注池 A 五日样本</a>　<a href="account.csv">基线每日账户</a>　<a href="coverage.csv">行情覆盖</a>　<a href="results.json">完整统计</a></footer>
+</main>
+<script>
+const D=__RESULTS__;
+const $=id=>document.getElementById(id);
+const pct=v=>v==null?'—':v.toFixed(2)+'%', num=v=>v==null?'—':v.toLocaleString('zh-CN',{maximumFractionDigits:2});
+const escapeText=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const alertDD=v=>v<=-15?'<b class="bad">'+pct(v)+'</b>':pct(v);
+let period='full', selected=0, hover;
+function table(id,heads,rows){
+ $(id).innerHTML='<table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+
+ rows.map(r=>'<tr'+(r.selected?' class="chosen"':'')+'>'+r.map(cell=>'<td>'+cell+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+}
+function draw(){
+ const data=D[period], p=data.portfolios[selected], values=p.line, bench=data.index, last=values.length-1;
+ const svg=$('plot'), w=svg.clientWidth, right=w-15, top=28, bottom=w<550?195:230, floor=bottom+110, total=floor+24;
+ const x=i=>48+(right-48)*i/last, lo=Math.floor(Math.min(...values,...bench,0)/10)*10, hi=Math.max(10,Math.ceil(Math.max(...values,...bench)/10)*10);
+ const y=v=>top+(hi-v)*(bottom-top)/(hi-lo);
+ let peak=100;const dd=values.map(v=>{peak=Math.max(peak,100+v);return 100*((100+v)/peak-1)});
+ const risk=v=>bottom+43-62*v/Math.max(-p.dd,25);
+ const label=(x,y,t,color='#526981',anchor='end')=>'<text x="'+x+'" y="'+y+'" font-size="11" fill="'+color+'" text-anchor="'+anchor+'">'+t+'</text>';
+ const path=(a,f)=>a.map((v,i)=>(i?'L':'M')+x(i).toFixed(1)+' '+f(v).toFixed(1)).join('');
+ const rule=(v,style='')=>'<path d="M48 '+v+'H'+right+'" stroke="#d9e2ed" '+style+'/>';
+ let html='';
+ const step=Math.max(10,Math.ceil((hi-lo)/50)*10);
+ for(let v=Math.ceil(lo/step)*step;v<=hi;v+=step){
+   html+=rule(y(v))+label(43,y(v)+4,v+'%');
+ }
+ html+='<path d="'+path(bench,y)+'" stroke="#8a99ad" stroke-width="1.55" fill="none"/>'+
+ '<path d="'+path(values,y)+'" stroke="#185ccc" stroke-width="2" fill="none"/>';
+ html+=label(48,bottom+31,'从历史峰值回撤','#152b43','start')+rule(risk(0))+
+ '<path d="'+path(dd,risk)+'L'+right+' '+risk(0)+'H48Z" fill="#e5effd"/>'+
+ '<path d="'+path(dd,risk)+'" fill="none" stroke="#185ccc" stroke-width="1.3"/>'+
+ '<path d="M48 '+risk(-15)+'H'+right+'" stroke="#aa3c27" stroke-dasharray="5 4"/>'+label(43,risk(-15)+4,'−15%','#aa3c27');
+ const ticks=w<570?2:5;
+ for(let i=0;i<=ticks;i++){
+   const j=Math.round(i*last/ticks);
+   html+=label(x(j),floor+15,data.sessions[j].slice(0,7),'#526981',i===0?'start':i===ticks?'end':'middle');
+ }
+ svg.setAttribute('viewBox','0 0 '+w+' '+total);
+ svg.innerHTML=html+'<g id="cursor" visibility="hidden"><path d="M0 8V'+floor+'" stroke="#526981" stroke-dasharray="2 3"/><circle r="4" fill="#185ccc" stroke="white"/></g>';
+ const hide=()=>{$('tip').hidden=true;$('cursor').setAttribute('visibility','hidden')};
+ function show(i){
+   hover=Math.min(last,Math.max(i,0));const px=x(hover);
+   const cursor=$('cursor');cursor.setAttribute('visibility','visible');cursor.setAttribute('transform','translate('+px+' 0)');
+   cursor.lastChild.setAttribute('cy',y(values[hover]));
+   const tip=$('tip');tip.hidden=false;
+   tip.innerHTML=data.sessions[hover]+'<br>账户　'+pct(values[hover])+'<br>指数　'+pct(bench[hover])+'<br>回撤　'+pct(dd[hover]);
+   tip.style.left=Math.max(0,px+(px>w/2?-tip.offsetWidth-12:12))+'px';
+ }
+ hide();hover=last;
+ svg.onpointermove=e=>show(Math.round((e.clientX-svg.getBoundingClientRect().left-48)*last/(right-48)));
+ svg.onpointerleave=svg.onblur=hide;
+ svg.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();show(hover+(e.key==='ArrowLeft'?-1:1))}};
+}
+function compare(){
+ const rows=[];
+ D[period].portfolios.forEach((p,i)=>{
+   if($('safe').checked && p.dd<=-15)return;
+   const cells=['<button data-plan="'+i+'">'+p.name+'</button>',pct(p.total),pct(p.cagr),alertDD(p.dd),pct(p.exposure),num(p.n),pct(p.win),pct(p.avg),pct(p.worst),num(p.days)];
+   cells.selected=i===selected;rows.push(cells);
+ });
+ table('compare',['策略','累计','年化','最大回撤','平均仓位','平仓','胜率','单笔均值','最差单笔','平均持有日'],rows);
+ if(!rows.length)$('compare').textContent='该区间没有符合条件的组合。';
+}
+function signals(){
+ const s=D[period].signals[$('hold').value];
+ const names={focus:'关注池 A',A:'全部 A',B:'全部 B',ma5:'回踩 MA5',ma10:'回踩 MA10',ma20:'回踩 MA20',retest:'缩量守位',s1:'S1 确认',s2:'S2 确认',up:'S1 放量上攻',down:'S1 放量下跌',flat:'S1 高位放量滞涨',board:'断板回踩近似',key:'六档反转'};
+ const labels=Object.keys(names);
+ labels.splice(1,0,...['涨幅<5%','涨幅≥5%','止损距离≤10%','止损距离>10%','十日涨幅<50%','十日涨幅≥50%','平台<5','平台≥5'].map(k=>'focus·'+k));
+ table('events',['信号组','已观察','按笔平均','按日等权','中位数','平均超额','胜率','亏超 8%','跳过买入','卖出延后'],labels.filter(k=>s[k]).map(k=>{
+  const r=s[k];return [escapeText(names[k]||('A 池 · '+k.split('·')[1])),num(r.n),pct(r.avg),pct(r.equal_day),pct(r.median),pct(r.excess),pct(r.win),pct(r.tail),num(r.counts.skip||0),num(r.counts.delayed||0)]
+ }));
+ $('lens').textContent=s.focus?'按信号年份拆分关注池 A 档，比较当日涨幅两组':'长周期只统计阶段与异动组。持有期越长，近期信号可用样本越少。';
+ $('byyear').innerHTML='';
+ const pair=D[period].matched;
+ if($('hold').value==='5' && pair.days) $('lens').textContent+='。两组同时出现的 '+pair.days+' 天中，低涨幅组日均收益减去高涨幅组为 '+pair.spread.toFixed(2)+' 个百分点，领先天数占 '+pct(pair.positive)+'。';
+ if(s.focus)table('byyear',['信号年','低于 5% 笔数','平均净收益','达到 5% 笔数','平均净收益'],
+ Object.keys(D[period].portfolios[0].years).map(y=>{
+ const a=s['focus·'+y+'·涨幅<5%'],b=s['focus·'+y+'·涨幅≥5%'];return [y,num(a?.n),pct(a?.avg),num(b?.n),pct(b?.avg)]}));
+}
+function render(){
+ const data=D[period], p=data.portfolios[selected], c=p.counts;
+ $('plan').value=selected;
+ document.querySelectorAll('#period button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.key===period));
+ $('scope').textContent=p.start+' 至 '+p.end+'　·　'+data.sessions.length+' 个交易日　·　'+num(D.audit.usable)+' 只股票满足预热要求　·　离线模拟';
+ $('warning').textContent='历史股票池可能遗漏早年退市股，存在幸存者偏差。数据源缺少历史成分变更及完整盘中记录。以下结果只用于比较规则，不能代替实盘业绩。';
+ $('headline').textContent=p.name+'　'+(p.first_breach?'首次触及 15% 回撤于 '+p.first_breach:'区间内未触及 15% 回撤');
+ $('stats').innerHTML=[['累计收益',pct(p.total)],['指数同期',pct(data.index.at(-1))],['最大回撤',alertDD(p.dd)],['平均仓位',pct(p.exposure)],['平仓胜率',pct(p.win)]].map(([k,v])=>'<div><small>'+k+'</small><b>'+v+'</b></div>').join('');
+ $('account').textContent='模拟初始资金 '+num(p.capital)+' 元。最大回撤低点为 '+p.trough+'，相对初始资金最低收益 '+pct(p.min_principal)+'。共平仓 '+p.n+' 笔，期末持有 '+p.open.length+' 只，最长连续亏损 '+p.streak+' 笔。';
+ table('years',['账户年度',...Object.keys(p.years)],[['区间收益',...Object.values(p.years).map(pct)]]);
+ table('exits',['退出原因','笔数','平均持有日','单笔均值','最差单笔','净盈亏（元）'],Object.entries(p.exits).map(([k,x])=>[k,x.n,num(x.days),pct(x.avg),pct(x.worst),num(x.pnl)]));
+ $('fills').textContent='共收到 '+num(c.signals||0)+' 个候选。规则及每日上限排除 '+num((c.filter||0)+(c.daily_cap||0))+' 个，持有或冷却跳过 '+num(c.repeat||0)+' 个，仓位及金额限制 '+num((c.full||0)+(c.lot||0)+(c.capital||0))+' 个，开盘受限 '+num(c.blocked_buy||0)+' 个。平仓中 '+p.blocked_exits+' 笔延期，'+p.below_stop+' 笔净亏损超过 8%。';
+ $('fills').textContent+=' 已平仓净盈亏 '+num(p.pnl)+' 元，其中盈利最高的三笔合计 '+num(p.top3_pnl)+' 元。';
+ draw();compare();signals();
+}
+D.plans.forEach((p,i)=>$('plan').add(new Option(p.name,i)));
+$('plan').onchange=()=>{selected=+$('plan').value;render()};
+$('period').onclick=e=>{if(e.target.dataset.key){period=e.target.dataset.key;render()}};
+$('compare').onclick=e=>{if(e.target.dataset.plan!==undefined){selected=+e.target.dataset.plan;render();$('top').scrollIntoView()}};
+$('safe').onchange=compare;$('hold').onchange=signals;
+table('alerts',['代码','日期','时间','原提醒价','仓位测算','首个 5 分钟价差','延迟 5 分','延迟 15 分','延迟 30 分'],D.minutes.alerts.map(r=>[escapeText(r.code),escapeText(r.day),escapeText(r.time),num(r.price),r.sized?'有股数':'仅观察',...r.drift.map(pct)]));
+table('case',['交易日','09:35','09:40','09:45','09:50','15:00'],Object.entries(D.minutes.case).map(([day,p])=>[day,...Object.values(p).map(v=>v==null?'—':v.toFixed(2))]));
+$('minutes').hidden=!D.minutes.alerts.length&&!Object.keys(D.minutes.case).length;
+window.addEventListener('resize',draw);render();
+</script>
+</html>

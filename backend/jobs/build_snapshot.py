@@ -50,6 +50,8 @@ def norm(nodes):
 
 
 def main(sectors_only=False):
+    import storage_runtime
+    storage_runtime.install_from_env()
     raw = json.load(open(os.path.join(RAW, "klines.json"), encoding="utf-8"))
     _smeta_path = os.path.join(RAW, "sectors_meta.json")
     if os.path.exists(_smeta_path):
@@ -193,6 +195,11 @@ def main(sectors_only=False):
             s.update(kind="stock", close=r["last"]["close"], last_date=day, batch_id=batch)
             signals_all.append(s)
 
+    from jobs import sector_history
+    supplement = sector_history.supplement(DATA_DIR, day)
+    sectors = sector_history.combine(sectors, supplement)
+    recovered = {r["code"] for r in sectors if r.get("chart_type") == "close"}
+    trans_all.extend(t for t in supplement.get("transitions", []) if t["code"] in recovered)
     signals_all.sort(key=lambda s: (s["date"], s.get("quality", 0)), reverse=True)
     trans_all.sort(key=lambda t: t["date"], reverse=True)
 
@@ -288,7 +295,7 @@ def main(sectors_only=False):
     # 持仓动态止损（每日收盘后重算：成本-8% / 滚动-8% / 枢轴破位）
     try:
         import stops
-        sd = stops.recompute()
+        sd = stops.recompute(holdings=store.load())
         n_exit = sum(1 for r in sd.get("items", {}).values() if r.get("status") == "exit")
         n_warn = sum(1 for r in sd.get("items", {}).values() if r.get("status") == "warn")
         print(f"[stops] {len(sd.get('items', {}))} 只 · 触发离场 {n_exit} · 接近预警 {n_warn}")

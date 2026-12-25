@@ -128,7 +128,7 @@ class Scheduler:
             self.state.finish(job_id, key, "error", {"error": "未注册的 job_type",
                                                      "job_type": job["job_type"]})
             return {"ok": False, "error": "未注册的 job_type", "job": job_id}
-        ctx: dict[str, Any] = {"dry_run": self.dry_run, "repo": self.repo,
+        ctx: dict[str, Any] = {"dry_run": self.dry_run, "repo": self.repo, "state": self.state,
                                "trade_date": key, "now": now.isoformat()}
         try:
             result = handler(job.get("params") or {}, ctx)

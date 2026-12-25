@@ -148,12 +148,15 @@ def main(argv=None) -> int:
         if "sh000300" not in idx_data:
             log("[FAIL] 上游未返回有效指数，不能用本地缓存冒充同步成功", fh)
             return 1
-        if idx_data["sh000300"][-1]["date"] != integrity.expected_day():
-            log("[FAIL] 沪深300未对齐最近收盘日，暂停写入盘后行情", fh)
-            return 1
+        expected = integrity.expected_day()
         market_date = idx_data["sh000300"][-1]["date"]
-        if any(not idx_data.get(c) or idx_data[c][-1]["date"] != market_date for c in index_codes):
-            log("[FAIL] 指数日线未全部对齐，拒绝使用旧缓存", fh)
+        if market_date != expected:
+            log(f"[FAIL] 沪深300日线为 {market_date}，应为 {expected}，暂停写入盘后行情", fh)
+            return 1
+        missing = [f"{universe.INDEX_META[c]} {idx_data[c][-1]['date'] if idx_data.get(c) else '缺失'}"
+                   for c in index_codes if not idx_data.get(c) or idx_data[c][-1]["date"] != market_date]
+        if missing:
+            log(f"[FAIL] 指数日线未对齐 {market_date}，{'、'.join(missing)}，暂停写入", fh)
             return 1
         merge(store, idx_data)
         log(f"   最新交易日 = {market_date}", fh)

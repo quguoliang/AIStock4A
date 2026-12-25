@@ -40,6 +40,17 @@ def _fail(e: Exception) -> HTTPException:
     return HTTPException(status_code=400, detail=str(e))
 
 
+@router.get("/health-report")
+def health_report():
+    import integrity
+    from data_paths import DATA_PATH
+    from jobs import system_health
+    report = system_health.live(_sched().state)
+    report["scheduled"] = [integrity.read(DATA_PATH/"health"/(key+".json"), {})
+                           for key in ("preopen", "close", "late")]
+    return _ok(report)
+
+
 @router.get("/status")
 def status():
     try:

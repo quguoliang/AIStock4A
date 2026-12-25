@@ -307,7 +307,6 @@ def scan_live(*, include_near: bool = True, enrich_hithink: bool = True,
     today = datetime.now(CN_TZ).date().isoformat()
     w_items = [r for r in (watch.get("items") or []) if r.get("last_date") == day]
     elapsed, phase, phase_label = _session_clock()
-    scale = 1.0 if (phase == "closed" or elapsed <= 0 or elapsed >= 240) else 240.0 / max(15.0, float(elapsed))
 
     # 收集持仓（顺带检查盘中止损）
     hold_codes: list[str] = []
@@ -360,6 +359,18 @@ def scan_live(*, include_near: bool = True, enrich_hithink: bool = True,
         quotes = integrity.fresh_quotes(quotes, now)
     else:
         quotes = {c: q for c, q in quotes.items() if q.get("quote_date") == today}
+    return evaluate_quotes(watch.get("as_of"), w_items, quotes, clock=(elapsed, phase, phase_label),
+                           hold_names=hold_names, stop_items=stop_items, hold_codes=hold_codes,
+                           used_sources=used_sources, include_near=include_near,
+                           max_dist_near=max_dist_near, enrich_hithink=enrich_hithink)
+
+
+def evaluate_quotes(watch_date, w_items, quotes, *, clock, hold_names, stop_items, hold_codes,
+                    used_sources, include_near=True, max_dist_near=-3.0, enrich_hithink=False):
+    """复用同一套雷达计算，允许手动刷新传入只读快照，跳过建池和重算止损。"""
+    import stops as stops_mod
+    elapsed, phase, phase_label = clock
+    scale = 1.0 if (phase == "closed" or elapsed <= 0 or elapsed >= 240) else 240.0 / max(15.0, float(elapsed))
     results: list[dict] = []
     counts = {"triggered": 0, "breakout_low_vol": 0, "near": 0}
     for w in w_items:
@@ -467,7 +478,7 @@ def scan_live(*, include_near: bool = True, enrich_hithink: bool = True,
         "phase_label": phase_label,
         "elapsed_min": elapsed,
         "vol_scale": round(scale, 2),
-        "watch_date": watch.get("as_of"),
+        "watch_date": watch_date,
         "watch_count": len(w_items),
         "quoted_count": len(quotes),
         "sources": used_sources,

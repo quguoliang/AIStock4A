@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>动态仓位与账户风险 · AIStock4A 策略实验室</title>
+<style>
+:root{--ink:#112f4e;--text:#495f76;--rule:#d0dce9;--blue:#1759ba;--tint:#eaf2ff;--warn:#af341e;--num:Menlo,Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:var(--ink);font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:1152px;margin:auto;padding:0 34px 54px}header,.line,.bar,.key,.toggle,.toolbar,label,.brand{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header,.line,.toolbar{justify-content:space-between}header{border-bottom:2px solid var(--ink);padding:21px 0 13px;font-weight:600}
+.brand svg{height:20px;width:24px;fill:var(--blue)}.mono{font:12px var(--num)}small,.note,footer{font-size:13px;color:var(--text)}
+h1{font-size:clamp(27px,3.55vw,44px);line-height:1.35;margin:27px 0 6px;font-family:"Songti SC","STSong",serif;letter-spacing:.01em}
+h2{font-size:21px;line-height:1.5;margin:0}h3{font-size:16px;line-height:1.5;margin:18px 0 4px}p{margin:6px 0 10px}
+.lead{font-size:16px;color:var(--text)}.toolbar{margin:22px 0 12px;gap:12px}label{font-weight:500;gap:9px}
+button,select{font:inherit;cursor:pointer;color:inherit;border:1px solid var(--rule);background:white;border-radius:6px;padding:7px 13px}
+button:hover,select:hover{border-color:var(--blue);color:var(--blue)}:focus-visible{outline:3px solid #de711e;outline-offset:3px}
+select{font-size:14px;font-weight:600;min-width:170px}#scenario{min-width:238px}
+.toggle{gap:0;flex-wrap:nowrap}.toggle button{border-radius:0;font-size:14px}.toggle button:first-child{border-radius:6px 0 0 6px}
+.toggle button:last-child{border-radius:0 6px 6px 0}.toggle [aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:white}
+.figure,.scroll{background:white;border:1px solid var(--rule);border-radius:9px;overflow:hidden}.figure{box-shadow:0 4px 15px #14346008}
+.figure .line{padding:17px 22px 0}.key{gap:8px 21px;padding:10px 22px 4px}.key button,.link{padding:0;background:transparent;border:none;border-radius:2px;font-size:14px;text-align:left}
+.key button{display:flex;align-items:center;gap:7px}.key button[aria-pressed=true]{font-weight:bold}.key i,.dot{display:inline-block;background:var(--c);width:10px;height:10px;border-radius:50%}.dot{margin-right:8px}
+.graph{position:relative;margin:4px 14px 0}canvas{width:100%;height:268px;display:block;touch-action:pan-y}.tip{position:absolute;background:#102948f5;color:white;padding:12px;border-radius:6px;font-size:13px;pointer-events:none;top:12px;min-width:187px}
+.tip b{font-family:var(--num);float:right}.tip time{display:block;font:12px var(--num);padding-bottom:6px;color:#dce9ff}
+.figfoot{border-top:1px solid var(--rule);background:var(--tint);padding:13px 22px;font-size:14px}.figfoot p{margin:4px 0}
+section{margin-top:28px}.scroll{overflow-x:auto;overscroll-behavior-x:contain;margin:10px 0}
+table{border-spacing:0;width:100%;white-space:nowrap;text-align:right;font:13px/1.52 var(--num)}th,td{padding:11px 12px;background:white;border-bottom:1px solid #e3eaf3}
+th,td:first-child{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;font-weight:500}th{background:#f9fbfe;color:var(--text)}
+tr:last-child td{border-bottom:none}th:first-child,td:first-child{text-align:left;position:sticky;left:0;box-shadow:1px 0 #e2e8f4}
+tr.active td{background:var(--tint);font-weight:600}.link,a{color:var(--blue)}.link:hover,a:hover{text-decoration:underline}
+.warn{color:var(--warn);font-weight:600}.rule{background:#fff0ea;color:var(--warn);font-size:13px;display:inline-block;padding:1px 7px;border-radius:4px}
+.message{background:var(--tint);padding:12px 16px;border-left:3px solid var(--blue);font-size:14px;margin:12px 0}
+details{border-top:1px solid var(--rule);margin-top:23px;padding-top:15px}summary{cursor:pointer;font-weight:bold}
+footer{border-top:2px solid var(--ink);margin-top:26px;padding-top:11px}a{display:inline-block;margin-right:14px;text-underline-offset:3px}
+@media(max-width:830px){.toolbar{align-items:stretch;flex-direction:column;gap:9px}.toolbar select{flex:1}.toggle button{flex:1}.toggle{flex:1}th,td{padding:9px}}
+@media(max-width:600px){main{padding:0 15px 36px}header{padding-top:17px;gap:5px}.mono{font-size:11px}body{font-size:14px}.lead{font-size:15px}h1{margin-top:20px}h2{font-size:18px}
+.toolbar{margin:16px 0 12px}.figure .line{padding:14px 13px 0;gap:4px}.key{display:grid;grid-template-columns:1fr 1fr;padding:10px 13px 3px;gap:5px}
+.graph{margin:3px 5px 0}canvas{height:212px}.figfoot{padding:10px 13px}.dot{margin-right:5px;width:8px;height:8px}#scenario{min-width:0;width:180px}.scroll{border-radius:6px}.message{padding:10px 12px}}
+@media print{main{padding:0}body{background:white}table{font-size:10px}td,th{padding:6px}.scroll{overflow:visible}.figure,tr{break-inside:avoid}}
+
+#policy{min-width:0;width:244px}
+#scenario{min-width:0;width:250px}
+#key span{display:inline-flex;align-items:center;gap:7px}
+#key i{border-radius:1px;width:18px;height:4px}
+button.link{font-size:13px}
+.chartNote{padding:0 22px;margin:7px 0 0}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.pair div{border-left:4px solid var(--blue);padding:7px 16px;background:#e7effa}
+.pair div:last-child{border-color:#aa561d;background:#fff1e6}
+.pair b{display:block;margin-bottom:4px}
+@media(max-width:830px){#scenario,#policy{width:160px}.pair{grid-template-columns:1fr}.chartNote{padding:0 13px}#key{display:flex;gap:6px 22px}.key span{max-width:100%}}
+
+#scenario{width:224px}
+#policy{width:250px}
+.chip{font-size:14px;padding:4px 10px}
+.chip[aria-pressed="true"]{background:var(--ink);color:white}
+#filters{display:flex;gap:6px}
+@media(max-width:830px){#policy,#scenario{width:180px}}
+@media(max-width:480px){#filters{width:100%}.chip{flex:1;font-size:13px}}
+</style>
+</head>
+<body><main>
+<header><div class="brand"><svg viewBox="0 0 24 20" aria-hidden="true"><path d="M0 9h4v10H0zM7 3h4v16H7zM14 6h4v13h-4zM21 0h3v19h-3z"/></svg>AIStock4A　策略实验室 <small>第五阶段</small></div><span class="mono" id="dates"></span></header>
+<h1>多用一部分资金，回撤还能守住 15% 吗？</h1>
+<p class="lead">沿用第四阶段的买卖规则。每个情景都与相同条件下的 60% 预算、12 份仓位比较。所有结果均为离线回放。</p>
+<div class="toolbar">
+<label>仓位方案<select id="policy"></select></label>
+<label>测试情景<select id="scenario"></select></label>
+<div class="toggle" role="group" aria-label="曲线指标"><button data-view="total" aria-pressed="true">累计收益</button><button data-view="expo" aria-pressed="false">实际仓位</button><button data-view="dd" aria-pressed="false">回撤</button></div>
+</div>
+<div class="figure">
+<div class="line"><h2 id="chartTitle"></h2><small id="range"></small></div>
+<p id="desc" class="note chartNote"></p><div class="key" id="key"></div>
+<div class="graph"><canvas id="graph" tabindex="0" role="img" aria-label="第四阶段与所选方案逐日对比，左右键逐日查看"></canvas><div class="tip" id="tip" hidden></div></div>
+<div id="focus" aria-live="polite" class="figfoot"></div>
+</div>
+<section>
+<div class="line"><h2>多赚的部分来自哪里？</h2><span class="rule">回撤超过 15% 标红</span></div>
+<div class="scroll" tabindex="0" id="stats"></div>
+<p id="statNote" class="note"></p>
+<div class="pair" id="stress"></div>
+</section>
+<section>
+<div class="line"><h2>哪些方案扛得住压力？</h2>
+<div id="filters" role="group" aria-label="对比范围"><button class="chip" data-filter="focus" aria-pressed="true">重点对照</button><button class="chip" data-filter="pass" aria-pressed="false">压力未越线</button><button class="chip" data-filter="all" aria-pressed="false">全部方案</button></div></div>
+<p id="scope" class="note"></p>
+<div class="scroll" tabindex="0" id="rules"></div>
+<p class="note">“压力未越线”要求所有情景的历史回撤、两股跌停冲击、全仓同步下跌冲击和已重抽情景的回撤第 95 百分位均在 15% 以内。单次重抽仍有可能越线。这是研究筛选条件，无法保证实盘回撤。</p>
+</section>
+<section>
+<h2>换本金、晚操作、只看前两条</h2>
+<p id="testNote" class="note"></p>
+<div class="scroll" tabindex="0" id="cases"></div>
+</section>
+<section>
+<h2>风控是否真的触发？</h2>
+<p id="brakes"></p>
+<p class="note" id="eventNote"></p>
+</section>
+<details open><summary>读懂开仓预算和风险测试</summary>
+<div class="note">
+<p><b>开仓。</b> 主情景只用沪深 300 在 60 日均线上方、信号日涨幅低于 5% 的关注池新增 A 档。按前日净值确定新开仓的资金上限，先处理卖出，再按候选顺序和整手限制买入。开仓预算不会强制把已有持仓调回目标，实际仓位随市价变化。</p>
+<p><b>退出。</b> 保留 8% 成本止损、曾浮盈超过 8% 后回落 8 个百分点退出、满 20 个自然日收益低于 3% 退出。浮盈达到 10% 后尝试按整手减半一次。账户级风控可以更早触发清仓。收盘决定、下一个可成交开盘执行。</p>
+<p><b>回撤。</b> 每日收盘净值与历史峰值比较。冲击假设在每个持仓日分别施加，取最差回撤。两股冲击假设损失最大的两只持股各再跌三个普通跌停，只有一只时只算一只。同步下跌假设所有持股同时再跌 8%。两项互不叠加，不重跑后续卖出。</p>
+<p><b>重复抽样。</b> 按原季度数有放回抽取 2,000 次，保留季内收益路径，跨季不重新撮合。仅对全期、两种延迟与成本联合压力、5 万及 10 万常规账户计算。相同历史下比较多种方案，不能当作未来概率。</p>
+<p><b>集中度。</b> 以当时能看到的 60 日收益率相关性识别联动个股，另用 124 个申万二级行业指数的相关性估算行业。缺少当时真实成分，行业代理可能误分。已知退市股覆盖不足，历史 ST 身份和真实盘口未完全复原。闲置资金不计息。</p>
+</div></details>
+<footer>导出明细　<a href="accounts.csv">模拟账户</a><a href="equity.csv">每日仓位与净值</a><a href="orders.csv">候选与拦截</a><a href="events.csv">风控事件</a><a href="trades.csv">平仓交易</a><a href="study.json">全部研究数据</a></footer>
+</main><script>
+const D=__STUDY__;
+const el=id=>document.getElementById(id),market=el('policy'),scenario=el('scenario'),canvas=el('graph'),tip=el('tip');
+const n=v=>v==null?'—':v.toLocaleString('zh-CN'),num=v=>v==null?'—':v.toFixed(2);
+const pct=v=>v==null?'—':num(v)+'%',ret=v=>v>0?'+'+pct(v):pct(v);
+const risk=v=>'<span class="'+(v< -15?'warn':'')+'">'+pct(-v)+'</span>';
+const money=v=>(v>0?'+':'')+n(Math.round(v))+' 元';
+const R=D.results,base=R.base,labels=Object.keys(D.rules),cases=Object.keys(D.cases);
+for(const k of labels)market.add(new Option(D.rules[k].name,k));
+for(const k of cases)scenario.add(new Option(D.cases[k],k));
+market.value='bound75';
+let filter='focus',selected='bound75',view='total',plots,calendar,pointer=null,colors={},keys=[];
+el('dates').textContent=D.start+' — '+D.end+'　/　'+n(D.dates.full.length)+' 个交易日';
+function table(id,cols,rows,active=-1){
+ const cells=(a,tag)=>a.map(x=>'<'+tag+'>'+x+'</'+tag+'>').join('');
+ el(id).innerHTML='<table><thead><tr>'+cells(cols,'th')+'</tr></thead><tbody>'+rows.map((r,i)=>'<tr class="'+(i===active?'active':'')+'">'+cells(r,'td')+'</tr>').join('')+'</tbody></table>';
+}
+function draw(){
+ const w=canvas.clientWidth,h=canvas.clientHeight,ratio=Math.min(window.devicePixelRatio||1,2);
+ if(!w||!plots)return;
+ canvas.width=w*ratio;canvas.height=h*ratio;
+ const ctx=canvas.getContext('2d');ctx.scale(ratio,ratio);
+ const l=46,r=w-9,top=16,bottom=h-30,last=calendar.length-1;
+ const mx=Math.max(0,...keys.map(k=>Math.max(...plots[k]))),mn=Math.min(view==='dd'?-16:0,...keys.map(k=>Math.min(...plots[k])));
+ const step=[2,5,10,20,25,50,100,200].find(v=>v>=(mx-mn)/6)||200;
+ const hi=Math.ceil(mx/step)*step,lo=Math.floor(mn/step)*step;
+ const x=i=>l+(r-l)*i/last,y=v=>top+(hi-v)/(hi-lo||1)*(bottom-top);
+ function line(ax,ay,bx,by,c){ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(bx,by);ctx.strokeStyle=c;ctx.stroke()}
+ ctx.font='11px Menlo,monospace';ctx.textAlign='right';ctx.textBaseline='middle';
+ if(view==='dd'){ctx.fillStyle='#fff2ec';ctx.fillRect(l,y(-15),r-l,bottom-y(-15))}
+ for(let a=lo;a<=hi;a+=step){
+   if(view==='dd'&&Math.abs(y(a)-y(-15))<14)continue;
+   line(l,y(a),r,y(a),a===0?'#a2b4c9':'#e1e8f0');ctx.fillStyle='#54667c';ctx.fillText(a+'%',l-6,y(a));
+ }
+ const count=w<500?3:6;
+ for(let j=0;j<count;j++){
+   const i=Math.round(j*last/(count-1));ctx.fillStyle='#54667c';ctx.textAlign=j===0?'left':j===count-1?'right':'center';
+   ctx.fillText(calendar[i].slice(0,7),x(i),h-11);
+ }
+ for(const k of [...keys.filter(k=>k!==selected),selected]){
+   ctx.beginPath();plots[k].forEach((v,i)=>i?ctx.lineTo(x(i),y(v)):ctx.moveTo(x(i),y(v)));
+   ctx.strokeStyle=colors[k];ctx.lineWidth=k===selected?2:1.1;ctx.globalAlpha=k===selected?1:.57;ctx.stroke();
+ }
+ ctx.globalAlpha=1;ctx.lineWidth=1;
+ if(view==='dd'){
+  ctx.setLineDash([5,4]);line(l,y(-15),r,y(-15),'#b9462c');ctx.setLineDash([]);
+  ctx.fillStyle='#b1391e';ctx.textAlign='right';ctx.fillText('-15%',l-6,y(-15));
+ }
+ tip.hidden=pointer===null;
+ if(tip.hidden)return;
+ const q=x(pointer);line(q,top,q,bottom,'#627895');
+ tip.innerHTML='<time>'+calendar[pointer]+'</time>'+keys.map(k=>{
+   ctx.beginPath();ctx.arc(q,y(plots[k][pointer]),3,0,Math.PI*2);ctx.fillStyle=colors[k];ctx.fill();
+   return '<div><b>'+ret(plots[k][pointer])+'</b>'+(k==='base'?'第四阶段':'所选方案')+'</div>';
+ }).join('');
+ tip.style.left=Math.min(w-tip.offsetWidth,Math.max(0,q>w/2?q-tip.offsetWidth-10:q+10))+'px';
+}
+function describe(k){
+ const r=D.rules[k],parts=['开仓预算上限 '+Math.round(r.budget*100)+'%，分 '+r.slots+' 份'];
+ if(r.earn)parts.push('初始为 60%，净值每高于本金 1% 增加 2 个百分点，随净值回落');
+ if(r.market)parts.push('指数短期均线占优、波动较低时用足预算，仅符合一项用三分之二，都不符合用三分之一');
+ if(r.volatility)parts.push('用个股 20 日平均真实波幅调整新仓，单份为标准的 0.5 至 1.25 倍');
+ if(r.shock)parts.push('每只新仓按连续三次普通跌停测算，预计损失不超过前日净值的 '+n(r.shock*100)+'%');
+ if(r.headroom)parts.push('按两股跌停及全仓下跌的压力收紧新仓，距峰值 13% 处预留缓冲，峰值盈利达 10% 后同时参考本金');
+ if(r.cluster)parts.push('与新买入股票联动的持仓和新仓合计超过净值 15% 时跳过');
+ if(r.fill)parts.push('不足一份时允许用剩余额度按整手买入');
+ if(r.drawdown)parts.push('回撤达 6% 时减半新仓预算，达 10% 触发清仓暂停，达 15% 停止开仓');
+ if(r.reserve)parts.push('按持仓同步跌 15% 估算剩余预算，峰值盈利达 10% 后同时参考本金');
+ if(r.streak)parts.push('连续三笔亏损后五个交易日减半新仓预算');
+ return parts.join('。')+'。';
+}
+function worst(k){
+ const w=D.checks[k];return Math.max(-w.dd.value,-w.double.value,-w.system.value,w.p95);
+}
+function render(){
+ const s=scenario.value,k=selected=market.value,a=R[k][s],b=base[s],title=D.rules[k].name;
+ keys=k==='base'?['base']:['base',k];colors={base:'#985719'};if(k!=='base')colors[k]='#135ac2';
+ calendar=D.dates[s];pointer=null;plots={};
+ for(const i of keys){
+  let peak=a.capital;
+  plots[i]=view==='expo'?D.exposure[i][s]:D.equity[i][s].map(v=>{peak=Math.max(peak,v);return 100*(v/(view==='dd'?peak:a.capital)-1)});
+ }
+ el('key').innerHTML=keys.map(i=>'<span><i style="--c:'+colors[i]+'"></i>'+D.rules[i].name+'</span>').join('');
+ el('chartTitle').textContent=({dd:'每日回撤',expo:'收盘实际仓位',total:'累计收益'})[view]+' · '+D.cases[s];
+ el('range').textContent=a.start+' 至 '+a.end+'　本金 '+n(a.capital/10000)+' 万元';
+ el('desc').textContent=describe(k);
+ draw();
+ el('focus').innerHTML='<b>'+title+'</b>　累计 '+ret(a.total)+'，年化 '+ret(a.cagr)+'，最大回撤 '+risk(a.dd)+'，平均仓位 '+pct(a.exposure)+'。'+
+  (k==='base'?'':'相对第四阶段，累计收益变化 '+(a.total>b.total?'+':'')+num(a.total-b.total)+' 个百分点。')+
+  '<p>最低时相对本金 '+ret(a.min_principal)+'，最差一笔 '+ret(a.worst)+'。'+a.idle_days+' 天收盘空仓，有持仓的日子平均仓位 '+pct(a.active_exposure)+'，单只股票最高占比 '+pct(a.peak_stock)+'。</p>';
+ table('stats',['仓位方案','累计收益','最大回撤','平均仓位','最高仓位','资金效率 / 元','已平仓','仓位或资金不足'],keys.map(i=>{
+   const z=R[i][s];return [D.rules[i].name,ret(z.total),risk(z.dd),pct(z.exposure),pct(z.peak_exposure),n(z.efficiency),z.n,z.cap_missed]
+ }),keys.length-1);
+ el('statNote').textContent='资金效率为每万元实际持仓占用 100 个交易日的账户净损益。收盘市值可能高于开仓预算。'+(a.quarters?'季度重抽 '+n(a.quarters.draws)+' 次，所选方案回撤超过 15% 共 '+a.quarters.over+' 次，第四阶段为 '+b.quarters.over+' 次。':'');
+ const w=D.checks[k];
+ el('stress').innerHTML='<div><b>当前情景再叠加冲击</b>一只股票连续三次跌停，账户回撤 '+risk(a.shock_dd)+'。两只股票同时连续三次跌停，回撤 '+risk(a.double)+'。所有持股同步下跌 8%，回撤 '+risk(a.system)+'。</div>'+
+ '<div><b>跨 '+cases.length+' 个情景分别取最差值</b>历史回撤 '+risk(w.dd.value)+'（'+D.cases[w.dd.case]+'）。两股冲击 '+risk(w.double.value)+'（'+D.cases[w.double.case]+'）。同步下跌 '+risk(w.system.value)+'（'+D.cases[w.system.case]+'）。</div>';
+ const watch=['base','fixed75','fixed90','six','market','atr','cluster','protected75','band','band75','bound75','earn_bound'];
+ const choices=labels.filter(i=>filter==='all'||(filter==='pass'?worst(i)<=15:watch.includes(i)));
+ el('scope').textContent='共 '+choices.length+' 个方案。累计收益、平均仓位和回撤按“'+D.cases[s]+'”显示，后三列为跨情景比较。点选名称更新图表。';
+ table('rules',['方案','累计收益','平均仓位','回撤','最差历史回撤','最差冲击回撤','重抽 95% 分位最高值'],choices.map(i=>{
+  const z=R[i][s],v=D.checks[i];return ['<button class="link" data-rule="'+i+'">'+D.rules[i].name+'</button>',ret(z.total),pct(z.exposure),risk(z.dd),risk(v.dd.value),risk(Math.min(v.double.value,v.system.value)),risk(-v.p95)]
+ }),choices.indexOf(k));
+ el('testNote').textContent=title+'。各时段空仓独立起算。晚买或晚卖表示在原开盘日基础上再延后一个交易日，双倍成本含模拟滑点。';
+ table('cases',['情景','原累计','所选累计','原回撤','所选回撤','平均仓位','两股冲击','同步下跌'],cases.map(i=>{
+  const z=R[k][i];return ['<button class="link" data-case="'+i+'">'+D.cases[i]+'</button>',ret(base[i].total),ret(z.total),risk(base[i].dd),risk(z.dd),pct(z.exposure),risk(z.double),risk(z.system)]
+ }),cases.indexOf(s));
+ el('brakes').textContent='当前方案与情景中，因个股冲击或剩余风险额度缩小拟买金额 '+a.downsized+' 次，受联动限制跳过 '+a.blocked_cluster+' 次，因剩余风险额度不足跳过 '+a.blocked_room+' 次。回撤减仓预算 '+a.brake_days+' 天，连亏缩减预算 '+a.slow_days+' 天，盈利后预留规则限制预算 '+a.reserve_days+' 天，暂停开仓 '+a.pause_days+' 天。账户清仓信号覆盖 '+a.cuts+' 笔持仓。';
+ el('eventNote').textContent='未启用的规则计零。预算收紧日可能重叠，也可能当天没有买点。触发清仓仍要等下一可成交开盘，交易受阻的仓位继续估值。'+(a.locked?'此情景触发停止开仓，之后不恢复。':'')+(a.events.length?'最近事件为 '+a.events.slice(-3).map(x=>x[0]+' '+x[1]).join('，')+'。':'');
+}
+document.addEventListener('click',e=>{
+ const btn=e.target.closest('button');if(!btn)return;
+ const data=btn.dataset;
+ if(data.view){view=data.view;document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)))}
+ if(data.filter){filter=data.filter;document.querySelectorAll('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)))}
+ if(data.rule)market.value=data.rule;
+ if(data.case)scenario.value=data.case;
+ render();if(data.case||data.rule){market.focus({preventScroll:true});document.querySelector('.toolbar').scrollIntoView({block:'start'})}
+});
+
+market.onchange=scenario.onchange=render;
+canvas.onpointermove=canvas.onpointerdown=e=>{
+ const dx=e.clientX-canvas.getBoundingClientRect().left-46;
+ pointer=Math.max(0,Math.min(calendar.length-1,Math.round(dx/(canvas.clientWidth-55)*(calendar.length-1))));draw();
+};
+canvas.onpointerleave=canvas.onblur=()=>{pointer=null;draw()};
+canvas.onkeydown=e=>{
+ if(e.key==='Escape'){pointer=null;draw();return}
+ if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
+ e.preventDefault();pointer=Math.max(0,Math.min(calendar.length-1,(pointer??0)+(e.key==='ArrowLeft'?-1:1)));draw()
+};
+render();new ResizeObserver(draw).observe(canvas);
+</script>
+</body></html>

@@ -104,10 +104,12 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
 code{background:var(--card2);padding:1px 5px;border-radius:4px;color:var(--amber);font-size:11px}
 a{color:var(--blue);text-decoration:none}
 </style>
+<link rel="stylesheet" href="/static/workspace.css?v=1">
 </head>
-<body>
+<body class="utility">
 <div class="wrap">
 <header>
+  <a class="home-mark" aria-label="返回主界面" href="/">AI</a>
   <h1>运行监控 <span>/ OPS</span></h1>
   <span class="badge"><i class="dot" id="healthDot"></i><span id="healthText">检查中…</span></span>
   <span class="badge" id="schedBadge"><i class="dot"></i>调度：检查中…</span>

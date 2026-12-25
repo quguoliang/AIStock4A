@@ -32,6 +32,7 @@ def build() -> None:
 
     fe: dict[str, str] = {}
     for name in ("index.html", "auth.js", "echarts.min.js",
+                 "workspace.css", "workspace.js", "kline.css", "kline.js", "hithink_ui.js",
                  "autotrade.html", "config.html", "jobs.html", "ops.html"):
         p = FRONTEND / name
         if p.is_file():

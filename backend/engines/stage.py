@@ -49,7 +49,8 @@ def _sma(vals, n, i):
 
 
 def _atr(rows, n, i):
-    if i < 1 or i + 1 < n:
+    # 第一根 TR 也需要前收。否则 i == n-1 时会把 rows[-1] 的未来收盘读进来。
+    if n <= 0 or i < n:
         return None
     trs = []
     for k in range(i - n + 1, i + 1):

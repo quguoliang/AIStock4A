@@ -3,10 +3,11 @@
 为什么是 POST-only：在线查询能力全部走 **GET**、配置写入走 **POST**，
 职责分离且配置端点不会扩张在线查询的路由面。
 
-为什么写这两个文件而不是只写 .env：
+为什么写这些文件而不是只写 .env：
   * ``ai.config()`` 每次调用重读 ``data/.secrets/llm.json``（**文件优先**）；
   * ``jobs.fetch_news._cfg()`` 每次调用重读 ``data/.secrets/search.json``（环境变量为空时）；
-  两者都是运行时读，写入即生效，不需要重启。档位类（PRODUCER / SEARCH_PROVIDER）
+  * ``datasource.hithink._api_key()`` / ``datasource.tushare._token()`` 每次重读各自 .secrets 文件；
+  四者都是运行时读，写入即生效，不需要重启。档位类（PRODUCER / SEARCH_PROVIDER）
   由 ``app_profile`` / ``get_provider()`` 从 ``os.environ`` 读，所以写 .env 持久化后
   还要同步当前进程的环境变量，才能「保存即生效」。
 
@@ -21,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 import re
 from typing import Any
 
@@ -35,6 +37,8 @@ ROOT = os.path.dirname(HERE)
 SECRETS_DIR = os.path.join(DATA_DIR, ".secrets")
 LLM_FILE = os.path.join(SECRETS_DIR, "llm.json")
 SEARCH_FILE = os.path.join(SECRETS_DIR, "search.json")
+HITHINK_FILE = os.path.join(SECRETS_DIR, "hithink.json")
+TUSHARE_FILE = os.path.join(SECRETS_DIR, "tushare.json")
 ENV_FILE = os.path.join(ROOT, ".env")
 
 router = APIRouter(prefix="/api/config", tags=["config"])
@@ -56,6 +60,13 @@ SEARCH_DEFAULTS: dict[str, Any] = {
     "max_queries": 4,
     "max_results": 5,
 }
+# 同花顺金融数据 API Key：只存 .secrets/hithink.json，不写 .env。
+# 本页与 tools/set_hithink_key.py / tools/probe_hithink.py 共用同一文件。
+HITHINK_DEFAULTS: dict[str, Any] = {"api_key": ""}
+# Tushare token：只存 .secrets/tushare.json，不写 .env。
+# datasource.tushare._token() 每次调用重读该文件（文件优先），保存即生效；
+# 无文件时回退环境变量 / .env，保证历史部署平滑迁移。
+TUSHARE_DEFAULTS: dict[str, Any] = {"token": ""}
 
 # 服务商预设：只含公开的接口地址与模型名，绝不含任何密钥
 PRESETS: list[dict[str, str]] = [
@@ -78,6 +89,8 @@ ENV_FIELDS: dict[str, dict[str, Any]] = {
 LLM_FIELDS = ("base_url", "model", "api_key", "temperature")
 SEARCH_FIELDS = ("backend", "api_key", "url", "results_path",
                 "max_queries", "max_results")
+HITHINK_FIELDS = ("api_key",)
+TUSHARE_FIELDS = ("token",)
 URL_FIELDS = {"base_url", "url"}
 INT_FIELDS = {"max_queries", "max_results"}
 SECRET_FIELDS = {"api_key"}
@@ -126,14 +139,14 @@ def _read_json(path: str) -> dict:
 
 def _atomic_json(path: str, obj: dict) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
     try:
-        os.chmod(path, 0o600)
-    except Exception:
-        pass                              # Windows 上 chmod 可能无意义，忽略
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def _quote(value: str) -> str:
@@ -181,10 +194,19 @@ def upsert_env(pairs: dict[str, str], path: str | None = None) -> dict:
 def _state() -> dict:
     llm = {**LLM_DEFAULTS, **_read_json(LLM_FILE)}
     search = {**SEARCH_DEFAULTS, **_read_json(SEARCH_FILE)}
+    hithink = {**HITHINK_DEFAULTS, **_read_json(HITHINK_FILE)}
+    tushare = {**TUSHARE_DEFAULTS, **_read_json(TUSHARE_FILE)}
     env_llm = (os.environ.get("LLM_API_KEY") or "").strip()
     env_search = (os.environ.get("SEARCH_API_KEY") or "").strip()
+    env_hithink = (os.environ.get("HITHINK_FINANCE_API_KEY") or "").strip()
+    env_tushare = (os.environ.get("TUSHARE_TOKEN") or "").strip()
     llm_key = str(llm.get("api_key") or "").strip() or env_llm
     search_key = str(search.get("api_key") or "").strip() or env_search
+    # 配置页写入要即时生效 → 文件优先，环境变量兜底（与 datasource.hithink._api_key / tushare._token 一致）
+    hithink_file_key = str(hithink.get("api_key") or hithink.get("key") or "").strip()
+    hithink_key = hithink_file_key or env_hithink
+    tushare_file_key = str(tushare.get("token") or "").strip()
+    tushare_key = tushare_file_key or env_tushare
     return {
         "enabled": True,
         "local_only": True,
@@ -212,6 +234,22 @@ def _state() -> dict:
                        else "env" if env_search else "file" if str(search.get("api_key") or "").strip()
                        else "none"),
             "file": "data/.secrets/search.json",
+        },
+        "hithink": {
+            "configured": bool(hithink_key),
+            "masked": mask(hithink_key),
+            "source": ("both" if env_hithink and hithink_file_key
+                       else "file" if hithink_file_key else "env" if env_hithink
+                       else "none"),
+            "file": "data/.secrets/hithink.json",
+        },
+        "tushare": {
+            "configured": bool(tushare_key),
+            "masked": mask(tushare_key),
+            "source": ("both" if env_tushare and tushare_file_key
+                       else "file" if tushare_file_key else "env" if env_tushare
+                       else "none"),
+            "file": "data/.secrets/tushare.json",
         },
         "switches": {k: (os.environ.get(k) or v_default(k))
                      for k in ENV_FIELDS},
@@ -315,8 +353,10 @@ def save(request: Request, payload: dict = Body(...)):
 
         {"llm": {"base_url": "...", "model": "...", "api_key": "..."},
          "search": {"backend": "tavily", "api_key": "..."},
+         "hithink": {"api_key": "..."},
+         "tushare": {"token": "..."},
          "switches": {"PRODUCER": "llm_direct", "SEARCH_PROVIDER": "none"},
-         "clear": ["llm.api_key", "search.api_key"]}
+         "clear": ["llm.api_key", "search.api_key", "hithink.api_key", "tushare.token"]}
 
     ``api_key`` 留空表示**保持原值**（页面只显示掩码，不回传明文）；要删除必须
     走 ``clear``。返回只含键名与掩码。
@@ -327,16 +367,21 @@ def save(request: Request, payload: dict = Body(...)):
 
     llm_in = payload.get("llm") or {}
     search_in = payload.get("search") or {}
+    hithink_in = payload.get("hithink") or {}
+    tushare_in = payload.get("tushare") or {}
     switches = payload.get("switches") or {}
     ui_in = payload.get("ui") or {}
     clear = payload.get("clear") or []
-    if not all(isinstance(x, dict) for x in (llm_in, search_in, switches, ui_in)):
-        raise HTTPException(400, "llm / search / switches / ui 必须是对象")
+    if not all(isinstance(x, dict) for x in (llm_in, search_in, hithink_in, tushare_in,
+                                             switches, ui_in)):
+        raise HTTPException(400, "llm / search / hithink / tushare / switches / ui 必须是对象")
     if not isinstance(clear, list):
         raise HTTPException(400, "clear 必须是数组")
 
     llm = {**LLM_DEFAULTS, **_read_json(LLM_FILE)}
     search = {**SEARCH_DEFAULTS, **_read_json(SEARCH_FILE)}
+    hithink = {**HITHINK_DEFAULTS, **_read_json(HITHINK_FILE)}
+    tushare = {**TUSHARE_DEFAULTS, **_read_json(TUSHARE_FILE)}
     changed: list[str] = []
 
     for field, raw in llm_in.items():
@@ -359,6 +404,23 @@ def save(request: Request, payload: dict = Body(...)):
             _check_url("url", v)                # 同上：检索密钥也只发给白名单地址
         search[field] = v
         changed.append("search." + field)
+    for field, raw in hithink_in.items():
+        if field not in HITHINK_FIELDS:
+            raise HTTPException(400, f"不允许的同花顺字段：{field}")
+        v = _clean_value(field, raw)
+        if field == "api_key" and v == "":      # 空 = 保持原值
+            continue
+        hithink.pop("key", None)
+        hithink[field] = v
+        changed.append("hithink." + field)
+    for field, raw in tushare_in.items():
+        if field not in TUSHARE_FIELDS:
+            raise HTTPException(400, f"不允许的 Tushare 字段：{field}")
+        v = _clean_value(field, raw)
+        if v == "":                         # 空 = 保持原值
+            continue
+        tushare[field] = v
+        changed.append("tushare." + field)
 
     for item in clear:
         if item == "llm.api_key":
@@ -367,6 +429,13 @@ def save(request: Request, payload: dict = Body(...)):
         elif item == "search.api_key":
             search["api_key"] = ""
             changed.append("search.api_key(清空)")
+        elif item == "hithink.api_key":
+            hithink.pop("key", None)
+            hithink["api_key"] = ""
+            changed.append("hithink.api_key(清空)")
+        elif item == "tushare.token":
+            tushare["token"] = ""
+            changed.append("tushare.token(清空)")
         else:
             raise HTTPException(400, f"不支持的清除项：{item}")
 
@@ -390,8 +459,14 @@ def save(request: Request, payload: dict = Body(...)):
             raise HTTPException(400, str(e)) from e
 
     try:
-        _atomic_json(LLM_FILE, llm)
-        _atomic_json(SEARCH_FILE, search)
+        # 各分区独立保存，避免更新行情密钥时重写其他配置。
+        for prefix, path, data in (("llm", LLM_FILE, llm), ("search", SEARCH_FILE, search),
+                                   ("hithink", HITHINK_FILE, hithink), ("tushare", TUSHARE_FILE, tushare)):
+            if any(c.startswith(prefix + ".") for c in changed):
+                _atomic_json(path, data)
+                if prefix == "hithink":
+                    from datasource import hithink as provider
+                    provider.credentials_changed()
         env_result = upsert_env(env_pairs) if env_pairs else {"written": []}
     except HTTPException:
         raise

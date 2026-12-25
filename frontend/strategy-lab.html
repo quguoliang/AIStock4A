@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>策略实验室 · AIStock4A</title>
+<script>try { if (localStorage.getItem('astock_theme') === 'dark') document.documentElement.dataset.theme = 'dark' } catch {}</script>
+<link rel="stylesheet" href="/static/workspace.css?v=1">
+<link rel="stylesheet" href="/static/strategy-lab.css?v=filter3">
+<script src="/static/auth.js"></script>
+<script defer src="/static/echarts.min.js"></script>
+<script defer src="/static/strategy-filter.js?v=3"></script>
+<script defer src="/static/strategy-lab.js?v=filter4"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <a href="/" class="back"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5l-7 7 7 7M3 12h18"/></svg>返回首页</a>
+  <h1>策略实验室</h1><span class="badge">仅模拟</span>
+  <small id="stamp"></small>
+  <button id="refresh" type="button" aria-label="刷新数据"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v5h5M20 19v-5h-5M4 10a8 8 0 0 1 15-2M20 14a8 8 0 0 1-15 2"/></svg><span>刷新</span></button>
+</div></header>
+<main class="wrap">
+  <p id="notice" role="status">正在读取模拟账本…</p>
+  <div id="content" hidden>
+    <section class="ticket" aria-label="推送跟随进度">
+      <div id="balance"></div>
+      <div id="progress"></div>
+    </section>
+    <section class="panel">
+      <div class="heading"><h2>收益对比</h2><small id="cutoff"></small>
+        <button id="curve" type="button" aria-expanded="false" aria-controls="chart">查看曲线</button>
+      </div>
+      <div id="compare"></div>
+      <div id="chart" hidden aria-label="各账户每日收盘累计收益率曲线"></div>
+      <div id="insight"></div>
+    </section>
+    <section class="panel" id="tailPanel" aria-label="分歧过滤对照">
+      <div class="heading"><h2>分歧过滤对照</h2><small>与一席埋伏组合比较 · 涨停分歧 / 炸板排除（post_zt_div）</small>
+        <button id="tailCaseToggle" hidden aria-expanded="false" aria-controls="tailCases">查看拦截记录</button>
+      </div>
+      <div id="tailStats" role="status">正在核对独立账本…</div>
+      <div id="tailCases" hidden></div>
+      <details id="tailRules"><summary>分歧/炸板过滤条件与对照口径</summary>
+        <p>自 2026-12-25 起，分歧过滤仓独立使用 100 万模拟本金，共用一席埋伏组合的候选、仓位、成本与退出规则。仅依据截至信号日收盘的前复权日线判定（不依赖龙虎榜或财报）：触发「当日炸板」（盘中触及涨停且收盘未封板），或「近 3 个交易日有涨停且今日未封板，同时满足量比 ≥ 2.0 倍 / 振幅 ≥ 8.0% / 上影线 ≥ 3.0% 之一」时跳过本次买入。</p>
+        <p>优先读取同日正式风险报告中的日线特征，未覆盖或无报告时直接用同花顺盘后前复权日线补算。若日线不足 21 个交易日或行情异常，按原规则处理并记录，绝不因缺数据强行拦截，保留埋伏周名额的原始使用记录。</p>
+        <p>避损、错过利润与 20 日重挫/大涨归因采用与风险过滤仓完全一致的配对口径。独立账户不发送飞书买卖推送，不参与 10 万跟随仓。<a href="/static/risk-review.html">查看个股风险评测 ↗</a></p>
+      </details>
+    </section>
+    <section class="panel" id="filterPanel" aria-label="风险过滤对照">
+      <div class="heading"><h2>风险过滤对照</h2><small>与一席埋伏组合比较</small>
+        <button id="caseToggle" hidden aria-expanded="false" aria-controls="cases">查看拦截记录</button>
+      </div>
+      <div id="filterStats" role="status">正在核对独立账本…</div>
+      <div id="cases" hidden></div>
+      <details id="filterRules"><summary>过滤条件与对照口径</summary>
+        <p>自 2026-12-22 起，风险过滤仓独立使用 100 万模拟本金，共用原组合的候选、仓位、成本与退出规则。只在新买入前检查当日正式风险报告，未覆盖的候选尝试同日补评。风险分达到 60、完整度至少 80% 且关键资料齐全才跳过。资料不足时按原规则处理并记录，保留埋伏周名额的原始使用记录。</p>
+        <p>原组合次日开盘确实买入，且过滤仓单独取消该笔拦截也能买入，才计入避损和错过的机会。金额按原组合整笔交易结算，包含减仓和费用。资金再分配产生的影响看两本账的实际收益差和回撤差。</p>
+        <p>从原组合买入开盘价起，按复权口径观察含买入日在内的 20 个交易日。任一收盘跌幅达到 15%，或连续至少两个交易日开盘接近跌停、模拟无法卖出，计为重挫。任一收盘涨幅达到 20% 计为大涨。两种情况可同时出现，持仓已经卖出也继续观察。缺行情、未满期及事后补记的信号不算完整样本。</p>
+        <p>晚间原组合完成结算后自动核对。独立账户不发送买卖推送，不参与 10 万跟随仓。<a href="/static/risk-review.html">查看个股风险评测 ↗</a></p>
+      </details>
+    </section>
+    <section class="panel" id="ledger">
+      <div class="heading">
+        <h2>账户明细</h2>
+        <select id="account" aria-label="筛选模拟账户">
+          <option value="all">全部账户</option><option value="follow">10 万跟随仓</option>
+          <option value="early_one">一席埋伏组合</option><option value="tail_guard" disabled>分歧过滤仓</option><option value="filtered" disabled>风险过滤仓</option><option value="core">趋势基准</option>
+        </select>
+      </div>
+      <nav id="views" aria-label="账本类型">
+        <button type="button" data-view="decisions" aria-pressed="true">每日决策</button>
+        <button type="button" data-view="holdings" aria-pressed="false">当前持仓</button>
+        <button type="button" data-view="fills" aria-pressed="false">交易记录</button>
+      </nav>
+      <div id="detail"></div>
+    </section>
+    <details><summary>模拟成交和风控规则</summary>
+      <p>跟随仓初始资金 100,000 元。只接收飞书确认送达并列明的一席埋伏组合买点，包含组合内的趋势和埋伏信号。两账户共同列出的同一买点只记一次。仅基准、消息省略项、未确认推送和补记日都不触发买入。</p>
+      <p>交易日 20:45 开始盘后计算，必要时 21:45 复核。下一交易日 09:31 起按开盘价暂记，缺报价时等待核对。盘后以日线为准，开盘暂记会被确认结果替换。买不进不追，无法卖出则保留持仓并继续等候。模拟买卖成本分别按 0.08% 和 0.13% 计算。</p>
+      <p>跟随仓按自己的现金、整手、仓位和回撤独立计算。总预算上限为净值的 75%，分 12 份，埋伏最多占一席。回撤达到 6% 时新仓预算减半，10% 时暂停并按规则处理持仓，15% 为停开仓线。跳空、停牌或连续跌停可能使实际模拟回撤超过 15%。</p>
+      <p>按收盘价检查止损和利润保护。亏损达到 8% 触发退出，峰值收益超过 8% 后回落 8 个百分点触发退出。浮盈达到 10% 且股数允许时减半一次，满 20 个自然日收益低于 3% 退出。只处理模拟持仓。</p>
+    </details>
+    <footer>各账户独立核算 · 仅供模拟观察 · 不向券商提交订单</footer>
+  </div>
+</main>
+</body>
+</html>

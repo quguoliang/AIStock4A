@@ -555,7 +555,7 @@ def history(bk: str, days: int = 30) -> dict:
     raise RuntimeError("板块资金流历史取数失败，且无本地缓存")
 
 
-def fetch_bk_kline(bk: str, limit: int = 500) -> list[dict]:
+def fetch_bk_kline(bk: str, limit: int = 500, *, allow_tushare: bool = True) -> list[dict]:
     """抓单个东财板块（BKxxxx）的日 K 线，返回标准 bar（升序）。
 
     用于补齐本地 pt 板块的 K 线：腾讯 pt 源在全新安装时只回 1 根，算不出
@@ -573,6 +573,8 @@ def fetch_bk_kline(bk: str, limit: int = 500) -> list[dict]:
              f"&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61"
              f"&klt=101&fqt=1&lmt={int(limit)}&end=20500101")
         data = (_get(KLINE_URL + q, timeout=10).get("data") or {})
+        if str(data.get("code") or "").upper() != bk:
+            raise ValueError("东财行业代码不匹配")
         bars = []
         for line in (data.get("klines") or []):
             p = line.split(",")
@@ -581,12 +583,12 @@ def fetch_bk_kline(bk: str, limit: int = 500) -> list[dict]:
             close = _num(p[2])
             if not close or close <= 0:
                 continue
+            op, high, low = _num(p[1]), _num(p[3]), _num(p[4])
+            if not (op and high and low and 0 < low <= min(op, close) <= max(op, close) <= high):
+                continue
             bars.append({
                 "date": p[0],
-                "open": _num(p[1]) or close,
-                "close": close,
-                "high": _num(p[3]) or close,
-                "low": _num(p[4]) or close,
+                "open": op, "close": close, "high": high, "low": low,
                 "volume": _num(p[5]) or 0,
                 "amount": _num(p[6]),
             })
@@ -608,7 +610,7 @@ def fetch_bk_kline(bk: str, limit: int = 500) -> list[dict]:
             fallback.Provider("eastmoney", em_kline,
                               available=fallback.em_available("push2his.eastmoney.com", "kline")),
             fallback.Provider("tushare", lambda: tushare.sector_index_bars(bk, limit),
-                              available=tushare.available),
+                              available=lambda: allow_tushare and tushare.available()),
         ])
     except fallback.FallbackError:
         return []

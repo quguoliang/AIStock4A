@@ -1,0 +1,37 @@
+[Unit]
+Description=Read-only stock risk review after the published close
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=aistock
+Group=aistock
+WorkingDirectory=/opt/aistock4a/backend
+Environment=TZ=Asia/Shanghai
+Environment=PYTHONPATH=/opt/aistock4a-risk
+Environment=RISK_INPUT=/opt/aistock4a/backend/data
+Environment=RISK_OUTPUT=/var/lib/aistock4a-risk
+Environment=ASTOCK_DATA_DIR=/var/lib/aistock4a-risk/private
+Environment=RISK_FEISHU=0
+Environment=HITHINK_RPM=72
+ExecStart=/opt/aistock4a/.venv/bin/python -B -m risk_review.daily
+UMask=0077
+TimeoutStartSec=18min
+Nice=15
+CPUQuota=35%
+MemoryMax=384M
+TasksMax=24
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+InaccessiblePaths=-/var/lib/aistock4a-paper7 -/var/lib/aistock4a-lab -/opt/aistock4a-paper7
+ReadWritePaths=/var/lib/aistock4a-risk/public /var/lib/aistock4a-risk/private

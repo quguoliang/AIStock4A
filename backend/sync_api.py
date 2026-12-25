@@ -1,13 +1,13 @@
-"""本地一键数据同步（EOD / 快照构建）后台触发与状态查询路由（仅本机）。
+"""手动同步。上海交易时段仅刷新页面，收盘后才允许启动 EOD。
 
 路由（前缀 /api/sync）：
   GET  /api/sync/status   当前同步状态、阶段、最近日志与 market.json 就绪情况
-  POST /api/sync/run      启动一次后台同步（mode: quick | eod | full | rebuild，单实例防重）
+  POST /api/sync/run      live 只读刷新，quick 按时段切换，eod / full / rebuild 限盘后
   POST /api/sync/cancel   终止当前运行中的同步进程组（含子进程）
 
 安全约束（与 config_api.py / intraday_alert_api.py 一致）：
   1. 严格白名单 mode → 固定命令参数，绝不拼接 shell 或透传任意参数。
-  2. 仅本机可访问（同时校验 HOST 与 client.host）；CONFIG_API_ENABLED=0 或 HOST 非本机时不挂载路由。
+  2. 复用 require_local_or_admin 的本机或登录管理员校验。
   3. 子进程设 ASTOCK_OPS_SNAPSHOT=0，避免覆盖常驻服务实例快照；服务退出时自动回收子进程组。
 """
 from __future__ import annotations
@@ -29,6 +29,7 @@ from typing import Any
 from fastapi import APIRouter, Body, HTTPException, Request, Response
 
 from data_paths import DATA_DIR
+import sync_live
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SNAP = os.path.join(DATA_DIR, "snapshot")
@@ -88,7 +89,30 @@ def _market_info() -> tuple[bool, str | None, str | None]:
             return True, d.get("date"), d.get("generated_at")
     except (OSError, ValueError):
         pass
-    return True, None, None
+    return False, None, None
+
+
+def _scheduled_close_running(day):
+    from scheduler import api
+    scheduler = api._holder.get("scheduler")
+    return bool(scheduler and (scheduler.state.get_run("eod_close", day) or {}).get("status") == "running")
+
+
+def _failure_hint(logs, rc):
+    # 仅回显已知的数据校验提示，不把第三方异常或完整日志放入标题。
+    for line in reversed(logs):
+        if "情绪抓取失败" in line:
+            return "市场情绪缺失或日期、涨跌家数异常，保留上次收盘快照。"
+        if "[FAIL] " not in line:
+            continue
+        msg = line.split("[FAIL] ", 1)[1]
+        if msg.startswith(("沪深300", "指数日线", "未取得 ", "上游未返回有效指数", "基准日期不符")):
+            return msg + "。本轮已停止，未继续运行后续任务。"
+    if rc == 3:
+        return "盘后行情未通过校验，后续任务已停止。请检查行情日期及下方日志。"
+    if rc == 2:
+        return "快照构建失败，后续任务已停止。请检查下方日志。"
+    return f"同步失败（退出码 {rc}），请检查下方日志。"
 
 
 def _kill_group(proc: subprocess.Popen, sig: int) -> None:
@@ -112,6 +136,7 @@ class SyncRunner:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._proc: subprocess.Popen | None = None
+        self._refreshing = False
         self._cancel_requested = False
         self.run_id: str | None = None
         self.mode: str | None = None
@@ -129,7 +154,7 @@ class SyncRunner:
         return self._proc is not None and self._proc.poll() is None
 
     def _snapshot_locked(self) -> dict[str, Any]:
-        running = self._is_running_locked()
+        running = self._refreshing or self._is_running_locked()
         elapsed = 0.0
         if self._started_ts:
             end_ts = time.time() if running else (self._finished_ts or time.time())
@@ -139,7 +164,8 @@ class SyncRunner:
         return {
             "run_id": self.run_id,
             "mode": self.mode,
-            "mode_label": meta.get("label") or "",
+            "mode_label": "盘中行情刷新" if self.mode == "live" else meta.get("label") or "",
+            "window": sync_live.window(),
             "status": "running" if running else self.status,
             "running": running,
             "step": self.step,
@@ -163,46 +189,78 @@ class SyncRunner:
             return self._snapshot_locked()
 
     def start(self, mode: str) -> tuple[bool, str, dict[str, Any]]:
-        if mode not in MODES:
+        if mode not in MODES and mode != "live":
             raise ValueError(f"不支持的同步模式：{mode}（可选：{', '.join(MODES)}）")
         with self._lock:
-            if self._is_running_locked():
+            if self._refreshing or self._proc is not None:
                 return False, "已有同步任务正在运行，请等待完成或先取消", self._snapshot_locked()
-            args = MODES[mode]["args"]
-            env = dict(os.environ)
-            env["PYTHONUNBUFFERED"] = "1"
-            env["ASTOCK_OPS_SNAPSHOT"] = "0"
-            popen_kw: dict[str, Any] = {
-                "cwd": HERE,
-                "stdout": subprocess.PIPE,
-                "stderr": subprocess.STDOUT,
-                "text": True,
-                "encoding": "utf-8",
-                "errors": "replace",
-                "bufsize": 1,
-                "env": env,
-            }
-            if os.name != "nt":
-                popen_kw["start_new_session"] = True
-            proc = subprocess.Popen([sys.executable, *args], **popen_kw)
-            rid = uuid.uuid4().hex[:10]
-            self._proc = proc
-            self._cancel_requested = False
-            self.run_id = rid
-            self.mode = mode
-            self.status = "running"
-            self.step = f"正在启动：{MODES[mode]['label']}"
-            self.started_at = _now_str()
-            self.finished_at = None
-            self._started_ts = time.time()
-            self._finished_ts = 0.0
-            self.exit_code = None
-            self.log_file = f"logs/eod-{_today_str()}.log"
-            self._logs.clear()
-            self._logs.append(f"[{datetime.now(CN_TZ):%H:%M:%S}] 已启动：{MODES[mode]['label']}")
-            t = threading.Thread(target=self._watch, args=(proc, rid), name=f"sync-eod-{rid}", daemon=True)
-            t.start()
-            return True, "", self._snapshot_locked()
+            window = sync_live.window()
+            if window["kind"] == "live" and mode in ("quick", "live"):
+                self._refreshing = True
+                self.run_id = uuid.uuid4().hex[:10]
+                self.mode, self.status = "live", "running"
+                self.started_at, self._started_ts = _now_str(), time.time()
+                self.finished_at, self._finished_ts = None, 0.0
+                self.log_file = self.exit_code = None
+                self.step = "正在核对盘中报价和雷达候选…"
+                self._logs.clear()
+            elif window["kind"] != "eod" or mode == "live":
+                return False, window["hint"], self._snapshot_locked()
+            elif _scheduled_close_running(window["today"]):
+                return False, "自动收盘任务正在运行，请等待完成再同步。", self._snapshot_locked()
+            else:
+                return self._start_eod_locked(mode)
+
+        # 网络请求期间允许查询状态。私有数据仅返回给发起请求，绝不保存在全局进度中。
+        try:
+            status, step, live = sync_live.refresh(window)
+        except Exception as exc:
+            status, step, live = "failed", f"实时行情刷新失败（{type(exc).__name__}），保留原页面和收盘快照。", None
+        with self._lock:
+            self._refreshing = False
+            self.status, self.step = status, step
+            self.finished_at, self._finished_ts = _now_str(), time.time()
+            snap = self._snapshot_locked()
+            if live is not None:
+                snap["live"] = live
+            return True, "", snap
+
+    def _start_eod_locked(self, mode):
+        args = MODES[mode]["args"]
+        env = dict(os.environ)
+        env["PYTHONUNBUFFERED"] = "1"
+        env["ASTOCK_OPS_SNAPSHOT"] = "0"
+        popen_kw: dict[str, Any] = {
+            "cwd": HERE,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.STDOUT,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "bufsize": 1,
+            "env": env,
+        }
+        if os.name != "nt":
+            popen_kw["start_new_session"] = True
+        proc = subprocess.Popen([sys.executable, *args], **popen_kw)
+        rid = uuid.uuid4().hex[:10]
+        self._proc = proc
+        self._cancel_requested = False
+        self.run_id = rid
+        self.mode = mode
+        self.status = "running"
+        self.step = f"正在启动：{MODES[mode]['label']}"
+        self.started_at = _now_str()
+        self.finished_at = None
+        self._started_ts = time.time()
+        self._finished_ts = 0.0
+        self.exit_code = None
+        self.log_file = f"logs/eod-{_today_str()}.log"
+        self._logs.clear()
+        self._logs.append(f"[{datetime.now(CN_TZ):%H:%M:%S}] 已启动：{MODES[mode]['label']}")
+        t = threading.Thread(target=self._watch, args=(proc, rid), name=f"sync-eod-{rid}", daemon=True)
+        t.start()
+        return True, "", self._snapshot_locked()
 
     def _watch(self, proc: subprocess.Popen, rid: str) -> None:
         try:
@@ -248,10 +306,13 @@ class SyncRunner:
                     self.step = "同步完成"
                 elif rc == 1:
                     self.status = "partial"
-                    self.step = "部分抓取失败，已用可用数据生成快照"
+                    failed = [line.split("[FAIL] ", 1)[1].split(" 失败（")[0]
+                              for line in self._logs if "[FAIL] " in line and " 失败（exit " in line]
+                    self.step = ("未完成：" + "、".join(dict.fromkeys(failed)) if failed
+                                 else "部分数据或任务未通过检查，请查看日志中的告警。")
                 else:
                     self.status = "failed"
-                    self.step = f"同步失败（退出码 {rc}）"
+                    self.step = _failure_hint(self._logs, rc)
 
     def cancel(self) -> tuple[bool, str, dict[str, Any]]:
         with self._lock:

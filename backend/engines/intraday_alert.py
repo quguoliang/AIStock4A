@@ -1476,6 +1476,20 @@ def _observe_breakouts(events, old, now, interval, quotes):
     return ready, state
 
 
+def _price_conflicts(primary, secondary, now):
+    """同一交易日且两源时间差不超过 5 秒才比较，错开时间的报价不可直接比较。"""
+    other = integrity.fresh_quotes(secondary, now)
+    conflicts = set()
+    for code, q in integrity.fresh_quotes(primary, now).items():
+        alt = other.get(code)
+        if not alt or q.get("source") != "tencent" or alt.get("source") != "hithink":
+            continue
+        seconds = abs((integrity.fresh_tick(q, now) - integrity.fresh_tick(alt, now)).total_seconds())
+        if seconds <= 5 and abs(q["price"] - alt["price"]) > max(.02, .01 * alt["price"]):
+            conflicts.add(code)
+    return conflicts
+
+
 def scan_once(*, push: bool = True, force_session: bool = False,
               now: datetime | None = None, allow_hydrate: bool = True,
               include_market: bool = False) -> dict[str, Any]:
@@ -1901,9 +1915,23 @@ def scan_once(*, push: bool = True, force_session: bool = False,
         except Exception:
             pass
 
+    conflicts = set()
+    if is_open and push and new_events:
+        codes = sorted({e["code"] for e in new_events
+                        if (event_quotes.get(e["code"]) or {}).get("source") == "tencent"})
+        if codes:
+            try:
+                from datasource import hithink
+                if hithink.available():
+                    check = hithink.snapshots(codes)
+                    conflicts = _price_conflicts(event_quotes, check, scan_clock())
+            except Exception as exc:
+                print("[雷达] 补充比价不可用", type(exc).__name__)
     if is_open:
         checked = scan_clock()
         valid = integrity.fresh_quotes(event_quotes, checked)
+        for code in conflicts:
+            valid.pop(code, None)
         for ev in candidates:
             q = valid.get(ev["code"])
             if q:
@@ -1945,7 +1973,9 @@ def scan_once(*, push: bool = True, force_session: bool = False,
             push_reason = "未配置任何 Webhook 通道"
 
     error = ""
-    if all_codes and len(quotes) == 0:
+    if conflicts:
+        error = f"{len(conflicts)} 只股票双源报价冲突，暂停本轮对应信号，下一轮复核"
+    elif all_codes and len(quotes) == 0:
         error = "无有效实时行情（缺失、过期或时间戳异常）"
     elif want_market and market_quoted_count == 0:
         error = market_note or "雷达池为空或无有效时间戳，暂停本轮判断"

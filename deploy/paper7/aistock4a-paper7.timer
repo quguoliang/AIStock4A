@@ -1,0 +1,12 @@
+[Unit]
+Description=Run independent paper accounts at Shanghai close and retry incomplete data
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 20:45:00 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 21:45:00 Asia/Shanghai
+AccuracySec=15s
+Persistent=false
+Unit=aistock4a-paper7.service
+
+[Install]
+WantedBy=timers.target

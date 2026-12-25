@@ -152,7 +152,15 @@ def collect(day: str, dry_run: bool = False) -> dict:
                 "patch": None}
     hot = _hot_from_market(day)
     prompt = _build_prompt(day, hot)
-    patch, info = websearch_client.call(cfg, prompt, timeout=TIMEOUT)
+    import time
+    deadline = time.monotonic() + min(320, TIMEOUT)
+    patch, info = websearch_client.call(cfg, prompt, timeout=min(TIMEOUT, 200))
+    remaining = int(deadline - time.monotonic())
+    if not patch and info.get("retryable") and remaining > 20:
+        patch, info = websearch_client.call(
+            cfg, prompt + "\n本次最多返回两条。没有可靠原始链接就返回 {\"items\":[]}。只输出完整 JSON。",
+            timeout=remaining)
+        info["retried"] = True
     raw_path = write_raw(day, patch, info) if not dry_run else None
     if patch is None:
         return {"ok": False, "skip": False, "raw_file": raw_path,

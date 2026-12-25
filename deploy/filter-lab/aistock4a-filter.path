@@ -1,0 +1,9 @@
+[Unit]
+Description=Update risk-filter comparison after paper close
+
+[Path]
+PathChanged=/var/lib/aistock4a-paper7/paper7/status.json
+Unit=aistock4a-filter.service
+
+[Install]
+WantedBy=multi-user.target

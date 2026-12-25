@@ -240,15 +240,18 @@ def h_sector_kline_retry(params: dict, ctx: dict) -> dict:
     # 数据层变更后必须重建下游：18:30 补数若真写进 klines.json，页面阶段仍
     # 停在 15:30 的快照，用户看到「今天没有板块变化」而重算却有——这是
     # 2026-12-07 实证的假象。零增量（上游还没出数）时无需重建。
-    tail = (result.get("stdout_tail") or "")
-    wrote = ("本次补齐" in tail) or ("写入" in tail and "klines.json 未改动" not in tail)
-    if (result.get("returncode") in (0, 1)
-            and (wrote or "[申万] 同日行情" in tail)):
+    # 不依赖 stdout 尾部文案。即使上次补数后发布中断，仍要重新核验并补发。
+    if result.get("returncode") in (0, 1):
         try:
             result["snapshot"] = _subprocess("jobs.build_snapshot", ["--sectors-only"],
                                              {**ctx, "timeout": 600})
             if result["snapshot"].get("returncode") != 0:
                 result["error"] = "行业快照补发失败"
+            else:
+                import integrity
+                m, _ = integrity.overview(os.path.join(DATA_DIR, "snapshot"))
+                if m["coverage"]["sectors_current"] != m["coverage"].get("sectors_total"):
+                    result["error"] = "行业阶段覆盖仍不完整"
         except Exception as e:
             result["error"] = "行业快照补发失败"
             result["snapshot"] = {"ok": False, "reason": f"{type(e).__name__}: {e}"[:140]}
@@ -540,8 +543,39 @@ def h_market_dump(params: dict, ctx: dict) -> dict:
                        {**ctx, "timeout": int(params.get("timeout") or 600)})
 
 
+def h_system_health(params: dict, ctx: dict) -> dict:
+    from jobs import system_health
+    from data_paths import DATA_PATH
+    import integrity
+    phase = params.get("phase", "close")
+    if phase not in ("preopen", "close", "late"):
+        return {"error": "未知巡检周期"}
+    guard = _guard(ctx, "system_health")
+    if guard:
+        return guard
+    backup = None
+    if phase in ("close", "late"):
+        from jobs.portfolio_backup import create
+        try:
+            backup = create(DATA_PATH, integrity.today(), ctx["repo"].cfg.path)
+        except Exception as exc:
+            backup = type(exc).__name__
+    report = system_health.live(ctx["state"], probe=phase == "preopen")
+    if backup is not None:
+        report["checks"].append(dict(label="业务备份", ok=isinstance(backup, int),
+                                     detail=f"已校验 {backup} 项" if isinstance(backup, int) else backup))
+        report["ok"] = all(r["ok"] for r in report["checks"])
+    report["phase"] = phase
+    folder = DATA_PATH/"health"
+    integrity.publish(folder/(integrity.today()+"-"+phase+".json"), report)
+    integrity.publish(folder/(phase+".json"), report)
+    issues = [r["label"] for r in report["checks"] if not r["ok"]]
+    return {"ok": True, "as_of": report["as_of"]} if not issues else {"error": "、".join(issues)}
+
+
 JOB_HANDLERS: dict[str, Callable[[dict, dict], dict]] = {
     "noop": h_noop,
+    "system_health": h_system_health,
     "eod": h_eod,
     "sector_kline_retry": h_sector_kline_retry,
     "sector_map": h_sector_map,
@@ -565,6 +599,12 @@ JOB_HANDLERS: dict[str, Callable[[dict, dict], dict]] = {
 
 # 固定 job：数量恒定，新增标的只往表里插一行，不 add_job
 FIXED_JOBS: tuple[dict, ...] = (
+    {"id": "health_preopen", "job_type": "system_health", "cron": "10 9 * * 1-5",
+     "params": {"phase": "preopen"}, "catchup": False, "note": "盘前核验行情、持仓、止损和通知配置"},
+    {"id": "health_close", "job_type": "system_health", "cron": "45 16 * * 1-5",
+     "params": {"phase": "close"}, "catchup": False, "note": "核对收盘快照、持仓日报与雷达复盘"},
+    {"id": "health_late", "job_type": "system_health", "cron": "55 22 * * 1-5",
+     "params": {"phase": "late"}, "catchup": False, "note": "晚间补数后复核数据质量"},
     # 周字段一律用**标准 crontab 口径**：0/7=周日、1=周一 … 5=周五。
     # 历史上这里按 APScheduler 的 0=Mon 写成 0-4，而 builtin 后端按标准 crontab
     # 解释，结果 builtin 下周五漏跑、周日空跑（已被交易日过滤吞掉，表现为

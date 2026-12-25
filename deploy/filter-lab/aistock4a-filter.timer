@@ -1,0 +1,12 @@
+[Unit]
+Description=Retry independent risk-filter comparison after evening runs
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 21:25:00 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 22:35:00 Asia/Shanghai
+AccuracySec=10s
+Persistent=false
+Unit=aistock4a-filter.service
+
+[Install]
+WantedBy=timers.target

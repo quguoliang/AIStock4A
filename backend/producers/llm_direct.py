@@ -43,6 +43,8 @@ def chat(cfg: dict, messages: list[dict], tools: list[dict] | None = None,
         "temperature": cfg.get("temperature", 0.2),
         "max_tokens": int(cfg.get("max_tokens", 1200)),
     }
+    if cfg.get("json_object") and not tools:
+        body["response_format"] = {"type": "json_object"}
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "auto"

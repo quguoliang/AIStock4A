@@ -98,6 +98,7 @@ def _wrap_write(mod: ModuleType, name: str, repo, src: str,
                 tables: tuple[str, ...], after: Callable | None = None) -> None:
     """保留原写函数（含备份 / 审计日志 / 原子替换），只在其成功后追加一次库同步。"""
     original = getattr(mod, name)
+    _originals.setdefault(mod.__name__, {}).setdefault(name, original)
 
     @functools.wraps(original)
     def wrapper(*args, **kwargs):
@@ -238,11 +239,14 @@ def install(cfg=None, src: str | None = None, repo=None, force: bool = False) ->
                            force: bool = False) -> dict:
                 """库读 + 保留原懒重算规则（交易日变更 / 持仓变更 / force）。"""
                 data = b.db_stops_get(active_repo)
-                stale = stops._needs_recompute(data, b.db_holdings_load(active_repo))
+                db_holdings = b.db_holdings_load(active_repo)
+                stale = stops._needs_recompute(data, db_holdings)
                 if (force or stale or not data
                         or (current_trade_date and data.get("date") != current_trade_date)):
                     try:
-                        data = stops.recompute()
+                        # 传 db 持仓重算：recompute 默认读文件 holdings.json，
+                        # 与 db 不同步时会永远只算文件里那几只（2026-12-19 事故）。
+                        data = stops.recompute(holdings=db_holdings)
                     except Exception as exc:
                         print(f"[stops] 重算失败：{type(exc).__name__}: {exc}")
                         data = data or {"date": None, "items": {}, "history": {}}

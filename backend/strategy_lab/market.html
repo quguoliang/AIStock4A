@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>市场环境与赚钱效应 · AIStock4A 策略实验室</title>
+<style>
+:root{--ink:#102948;--muted:#4d6179;--blue:#2257ac;--light:#e7effc;--orange:#ac4818;--line:#d1dbe8;--paper:#f3f6fa;--data:Menlo,Consolas,monospace}
+*{box-sizing:border-box}body{color:var(--ink);margin:0;background:var(--paper);font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:1152px;margin:auto;padding:0 34px 55px}header,.line,.controls,.choices,.mast{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header,.line,.mast{justify-content:space-between}header{border-bottom:2px solid var(--ink);padding:23px 0 14px;font-weight:600}.mast{gap:10px}
+.logo{height:20px;width:24px;fill:var(--blue)}.stamp,small,.note,footer{font-size:13px;color:var(--muted)}.stamp{font:12px var(--data)}
+h1{font-size:clamp(29px,3.65vw,45px);font-family:"Songti SC","STSong",serif;letter-spacing:.015em;line-height:1.35;margin:30px 0 8px}
+h2{font-size:21px;line-height:1.45;margin:0}h3{font-size:16px;margin:22px 0 6px}p{margin:6px 0 10px}
+.lead{font-size:16px;max-width:60em;color:var(--muted)}section{margin-top:28px}button,select{font:inherit;color:inherit;background:white;border:1px solid var(--line);border-radius:6px;padding:8px 12px;cursor:pointer}
+button:hover,select:hover{border-color:var(--blue);color:var(--blue)}:focus-visible{outline:3px solid #ed842e;outline-offset:3px}
+.controls{margin:23px 0 12px;gap:10px;justify-content:space-between;scroll-margin-top:14px}.choices{display:inline-flex;gap:0;flex-wrap:nowrap}
+.choices button{border-radius:0;padding:8px 14px;font-size:14px}.choices button:first-child{border-radius:6px 0 0 6px}
+.choices button:last-child{border-radius:0 6px 6px 0}.choices [aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}
+label{display:flex;align-items:center;gap:10px}select{font-weight:600;font-size:14px;min-width:200px}
+.focus{background:white;box-shadow:0 3px 12px #1739660b;border:1px solid var(--line);border-radius:11px;overflow:hidden}
+.intro{padding:18px 25px;background:var(--light)}.intro p{margin:4px 0 0}.intro .line{gap:6px}
+.figure{display:grid;grid-template-columns:1.25fr 1fr;gap:32px;align-items:center;padding:20px 25px 22px}
+.track{background:#e5eaf2;border-radius:2px;height:14px;margin:6px 0 15px;overflow:hidden;position:relative}
+.track:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(to right,transparent 0 calc(10% - 1px),#fff9 calc(10% - 1px) 10%)}
+.track i{display:block;background:var(--blue);height:100%}.cost i{background:var(--orange)}.rate{font:bold 17px var(--data)}.cost .rate,.warn{color:var(--orange)}
+.rate,.better,a{color:var(--blue)}.figure .note{margin:0}.sub{border-top:1px solid var(--line);padding:13px 25px;color:var(--muted);font-size:14px}
+.scroll{overflow-x:auto;overscroll-behavior-x:contain;border:1px solid var(--line);background:white;border-radius:7px;margin:10px 0 0}
+.figtable{border:none;margin:0;border-radius:0}table{border-collapse:separate;border-spacing:0;width:100%;text-align:right;white-space:nowrap;font:13px/1.5 var(--data)}
+th,td{padding:10px 13px;border-bottom:1px solid #e2e9f1}th,tbody td:first-child{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;font-weight:500}
+th{color:var(--muted);background:#f9fbfe}td{background:white}tr:last-child td{border-bottom:0}th:first-child,td:first-child{text-align:left;position:sticky;left:0}
+.figtable td,.figtable th{padding:9px 5px}.figtable th{background:white}.figtable td:nth-child(3){font-weight:bold;color:var(--blue)}
+.active td{background:var(--light);font-weight:bold}.active td:first-child{box-shadow:inset 3px 0 var(--blue)}
+.link{border:none;text-align:left;padding:0;background:transparent;color:var(--blue);border-radius:0;font-weight:inherit}.link:hover{text-decoration:underline}
+#rules tbody tr:hover td{background:#edf3fb}.summary{font-size:14px;margin:14px 0;padding:10px 15px;background:var(--light);border-left:3px solid var(--blue)}
+details{margin:25px 0 0;border-top:1px solid var(--line);padding-top:18px}summary{font-weight:bold;cursor:pointer}
+footer{margin-top:28px;border-top:2px solid var(--ink);padding-top:12px}footer a{margin-right:16px;display:inline-block}a{text-underline-offset:3px}
+@media(max-width:850px){.figure{grid-template-columns:1fr;gap:7px}.controls{justify-content:flex-start}label{margin-left:auto}.intro{padding:14px 18px}.sub{padding:13px 18px}.figure{padding:18px}.choices button{padding:8px 11px}}
+@media(max-width:630px){main{padding:0 15px 35px}body{font-size:14px}.lead{font-size:15px}header{gap:7px;padding-top:17px}.stamp{font-size:11px}h1{margin-top:21px}h2{font-size:18px}.controls{margin-top:18px;gap:8px;display:grid;grid-template-columns:1fr}.choices{display:flex}.choices button{flex:1}label{margin:0}select{flex:1}.intro,.figure,.sub{padding:14px}th,td{padding:9px}.scroll:not(.figtable) :is(td,th):first-child{box-shadow:1px 0 var(--line)}.figtable table{font-size:12px}.rate{font-size:15px}.line{gap:5px}.bar small{display:block;font-size:12px}.sub{font-size:13px}.figure{gap:6px}.track{height:12px}}
+@media print{body{background:white}main{padding:0}table{font-size:10px}th,td{padding:5px}.scroll{overflow:visible}button,select{border:none}*{print-color-adjust:exact}tr,.figure{break-inside:avoid}}
+</style>
+</head>
+<body><main>
+<header><div class="mast"><svg class="logo" viewBox="0 0 24 20" aria-hidden="true"><path d="M0 9h4v10H0zM7 3h4v16H7zM14 6h4v13h-4zM21 0h3v19h-3z"/></svg>AIStock4A　策略实验室 <small>第二阶段</small></div><span class="stamp" id="period"></span></header>
+<h1>市场过滤能避开多少亏损？</h1>
+<p class="lead">比较避开的亏损、错过的盈利和账户回撤。以下是历史模拟，未改动线上推送。</p>
+<div class="controls" id="controls">
+<div class="choices" role="group" aria-label="信号范围"><button data-pool="full" aria-pressed="true">全部 A 档</button><button data-pool="quiet" aria-pressed="false">当日涨幅 &lt; 5%</button></div>
+<div class="choices" role="group" aria-label="回放区间"><button data-era="full" aria-pressed="true">2022 年起</button><button data-era="recent" aria-pressed="false">2025 年起</button></div>
+<label>市场条件<select id="rule"></select></label>
+</div>
+<div class="focus" aria-live="polite">
+<div class="intro" id="intro"></div>
+<div class="figure"><div id="impact"></div><div id="metrics" class="scroll figtable"></div></div>
+<div class="sub" id="interval"></div>
+</div>
+<section>
+<div class="line"><h2>同一笔本金，回撤能否控制在 15% 以内？</h2><small id="accountLabel"></small></div>
+<p class="note">初始 100 万，最多 12 只，按昨日净值的 60% 控制开仓预算。卖出由止损、回撤和持仓时长触发。模拟账户与上方固定持有五日的信号分开统计。</p>
+<div id="account" class="scroll" tabindex="0"></div>
+<p id="risk" class="summary"></p>
+<div id="stress"></div>
+<p id="notification" class="note"></p>
+</section>
+<section>
+<h2>哪些条件挑出了更好的信号？</h2>
+<p class="note">点选条件可查看详细结果。收益变化和深亏率变化均以百分点计，相对各自数据齐全时的基线计算。深亏指五日净亏损超过 8%。</p>
+<div class="scroll" id="rules" tabindex="0"></div>
+<p class="note" id="walk"></p>
+</section>
+<section>
+<h2>逐年看，效果是否一致？</h2>
+<div class="scroll" id="annual" tabindex="0"></div>
+<p class="note" id="more"></p>
+</section>
+<section>
+<h2>少交易本身能解释多少改善？</h2>
+<p class="note" id="randomNote"></p>
+<div class="scroll" id="placebo" tabindex="0"></div>
+<h3>改变沪深 300 均线周期</h3>
+<p class="note">同样使用 2022 年以来涨幅低于 5% 的信号。主规则固定为 60 日，其他周期在看到结果后补测，仅检验对参数的敏感程度。</p>
+<div class="scroll" id="windows" tabindex="0"></div>
+</section>
+<details open><summary>数据范围与局限</summary><div id="method" class="note"></div></details>
+<footer>导出明细　<a href="market.csv">每日环境</a><a href="signals.csv">逐笔信号</a><a href="groups.csv">信号分组</a><a href="accounts.csv">模拟账户</a><a href="equity.csv">每日净值</a><a href="trades.csv">已平仓交易</a><a href="study.json">研究数据</a></footer>
+</main>
+<script>
+const D=__STUDY__;
+const el=id=>document.getElementById(id), R=D.results;
+const nameOf=k=>k==='all'?'不做市场过滤':D.rules[k][0];
+const num=n=>n==null?'—':n.toLocaleString('zh-CN');
+const val=(n,sign=false)=>n==null?'—':(sign&&n>0?'+':'')+n.toFixed(2);
+const pct=(n,sign=false)=>n==null?'—':val(n,sign)+'%';
+const ret=n=>pct(n,true);
+const tone=(n,reverse=false)=>'<span class="'+(n==null||n===0?'':(reverse?-n:n)>0?'better':'warn')+'">'+val(n,true)+'</span>';
+const dd=n=>'<span class="'+(n<=-15?'warn':'')+'">'+pct(-n)+'</span>';
+function table(id,head,rows,selected=-1){
+  const line=(a,tag)=>a.map(x=>'<'+tag+'>'+x+'</'+tag+'>').join('');
+  el(id).innerHTML='<table><thead><tr>'+line(head,'th')+'</tr></thead><tbody>'+
+    rows.map((a,i)=>'<tr class="'+(i===selected?'active':'')+'">'+line(a,'td')+'</tr>').join('')+'</tbody></table>';
+}
+function bar(label,rejected,total,ratio,cost=false){
+  return '<div class="bar '+(cost?'cost':'')+'"><div class="line"><span>'+label+'　<small>'+num(rejected)+' / '+num(total)+' 笔</small></span><span class="rate">'+pct(ratio)+'</span></div><div class="track"><i style="width:'+(ratio||0)+'%"></i></div></div>';
+}
+function range(ci){return ci?val(ci[0],true)+' 至 '+val(ci[1],true):'样本不足'}
+let pool='full',era='full';
+el('period').textContent=D.start+' — '+D.end+'　/　'+num(D.sessions)+' 个交易日';
+for(const [key,[label]] of Object.entries(D.rules))el('rule').add(new Option(label,key));
+el('rule').value='turnover';
+function render(){
+  const key=el('rule').value, v=R[key], quiet=pool==='quiet', recent=era==='recent';
+  const group=quiet?(recent?'quiet_recent':'quiet'):era;
+  const q=v.samples[group], b=q.base, a=q.kept, r=q.rejected;
+  const desc=(recent?'2025 年起':'2022 年起')+' · '+(quiet?'当日涨幅低于 5%':'全部 A 档');
+  el('intro').innerHTML='<div class="line"><h2>'+nameOf(key)+'</h2><small>'+desc+'　保留 '+num(a.n)+' / '+num(b.n)+' 笔</small></div><p>'+D.rules[key][1]+'。'+(q.missing?'另有 '+num(q.missing)+' 笔缺测，已从两组同时排除。':'')+'</p>';
+  el('impact').innerHTML=bar('避开的亏损',r.loss,b.loss,q.loss_avoided)+bar('避开的深亏',r.tail,b.tail,q.tail_avoided)+bar('错过的盈利',r.wins,b.wins,q.missed,true)+
+    '<p class="note">深亏指期末净亏损超过 8%，已计入亏损。每条以对应类别总笔数为分母。</p>';
+  table('metrics',['五日信号','过滤前','保留','剔除'],[
+    ['信号笔数',... [b,a,r].map(x=>num(x.n))],['平均净收益',... [b,a,r].map(x=>ret(x.avg))],
+    ['亏损率',... [b,a,r].map(x=>pct(x.loss_pct))],['深亏率',... [b,a,r].map(x=>pct(x.tail_pct))],
+    ['途中曾亏超 8%',... [b,a,r].map(x=>pct(x.path_pct))],
+    ['按日等权收益',... [b,a,r].map(x=>ret(x.day_avg))]]);
+  el('interval').innerHTML='保留组有 '+num(a.path)+' 笔曾亏超 8%，其中 '+num(a.path-a.tail)+' 笔到卖出时已回到这条线以内。共 '+num(a.delayed)+' 笔卖出顺延，最差一笔期末净收益 '+ret(a.worst)+'。<br>保留组平均净收益变化 <b>'+tone(q.gain)+' 个百分点</b>，月度重抽样 95% 区间为 '+range(q.ci.gain)+'。深亏率变化 <b>'+tone(q.tail_delta,true)+' 个百分点</b>，区间为 '+range(q.ci.tail)+'。区间跨零时，改善的方向仍有不确定性。';
+  const account=v.accounts[group],n=v.alerts[group];
+  el('accountLabel').textContent=desc+' · '+nameOf(key);
+  const row=(label,x)=>[label,ret(x.ref_total),ret(x.total),dd(x.ref_dd),dd(x.dd),pct(x.exposure),num(x.n)];
+  const scenarios=[row('常规执行',account)];
+  if(!recent){
+    for(const [s,label] of [['delay','晚一天入场'],['double','成本翻倍'],['stress','两者同时发生']]){
+      scenarios.push(row(label,v.accounts[(quiet?'quiet_':'')+s]));
+    }
+  }
+  table('account',['情景','基线累计','过滤后累计','基线回撤','过滤后回撤','平均仓位','已平仓'],scenarios);
+  el('risk').innerHTML='常规执行下，最大回撤 <b>'+dd(account.dd)+'</b>，发生在 '+account.trough+'。'+
+    (account.min_principal<0?'最低时较初始本金亏损 <b>'+pct(-account.min_principal)+'</b>。':'每日收盘净值未低于本金。')+
+    '最差一笔 '+ret(account.worst)+'，有 '+account.blocked_exits+' 笔触发退出后卖出受阻。'+
+    (account.first_breach?'首次触及 15% 回撤线为 '+account.first_breach+'。':'样本内未触及 15% 回撤线，未来仍可能突破。');
+  el('stress').innerHTML=recent?'<p class="note">近期从空仓独立起算。切回 2022 年起，可比较延迟和交易成本的影响。</p>':'';
+  el('notification').textContent='若按收盘汇总候选，'+num(n.sessions)+' 个有数据的交易日中有 '+num(n.days)+' 天会提醒，共 '+num(n.n)+' 条，单日最多 '+num(n.peak)+' 条。包含次日受限和期末未完成的信号。';
+  const keys=Object.keys(R);
+  table('rules',['条件','保留笔数','平均净收益','收益变化','深亏率','深亏率变化','错过盈利','账户累计','最大回撤'],keys.map(k=>{
+    const s=R[k].samples[group],ac=R[k].accounts[group];
+    return [k==='all'?nameOf(k):'<button class="link" data-rule="'+k+'">'+nameOf(k)+'</button>',num(s.kept.n),ret(s.kept.avg),
+      tone(s.gain),pct(s.kept.tail_pct),tone(s.tail_delta,true),pct(s.missed),ret(ac.total),dd(ac.dd)];
+  }),keys.indexOf(key));
+  el('walk').textContent='行业相关条件因数据不足，另排除 '+R.rotation.samples[group].missing+' 笔。逐年滚动选择仅使用年初前已平仓的全部 A 档信号。'+
+    Object.entries(D.selected).map(([y,k])=>y+' 年用'+nameOf(k)).join('，')+'。';
+  const yearly=quiet?v.quiet_years:v.years;
+  table('annual',['信号年份','保留 / 有效','基线均值','保留均值','收益变化','深亏率变化','当年账户收益'],D.years.filter(y=>!recent||y>=D.recent.slice(0,4)).map(y=>{
+    const s=yearly[y];
+    return [y,num(s.kept.n)+' / '+num(s.base.n),ret(s.base.avg),ret(s.kept.avg),tone(s.gain),tone(s.tail_delta,true),ret(account.years[y])];
+  }));
+  let detail='五日收益按信号日期归年。账户按每年最后一个样本日计价，年间连续持仓。';
+  if(quiet&&v.prior){
+    const p=v.prior;
+    detail+='补充核对 '+D.prior_start+' 至 '+D.prior_end+'，只限制涨幅的可比账户累计 '+ret(p.base.total)+'、回撤 '+pct(-p.base.dd)+'，叠加该条件后累计 '+ret(p.account.total)+'、回撤 '+pct(-p.account.dd)+'。';
+  }else if(!quiet&&!recent){
+    detail+='仅看涨幅达到 5% 的信号，过滤后五日平均为 '+ret(v.samples.hot.kept.avg)+'。全部 A 档改持有 20 个开盘间隔，过滤后平均为 '+ret(v.samples.hold20.kept.avg)+'。';
+  }
+  el('more').textContent=detail;
+}
+function diagnostics(){
+  const trials=R.trend.placebo.draws;
+  el('randomNote').textContent='固定使用 2022 年以来当日涨幅低于 5% 的组。每条规则做 '+trials+' 次随机对照，每年保持相同的入选天数和候选数，成交笔数和仓位可不同。随机重排打乱了行情的连续性，最后一列不能解释成未来胜率。';
+  table('placebo',['条件','实际累计','随机累计中位','实际回撤','随机回撤中位','随机收益不低于实际'],['trend','breadth','broad','turnover'].map(k=>{
+    const p=R[k].placebo,a=R[k].accounts.quiet;
+    return [nameOf(k),ret(a.total),ret(p.medians.total),dd(a.dd),dd(p.medians.dd),p.better+' / '+p.draws];
+  }));
+  table('windows',['均线周期','信号笔数','五日均值','深亏率','账户累计','最大回撤'],D.windows.map(x=>
+    [x.window+' 日',x.n,ret(x.avg),pct(x.tail),ret(x.total),dd(x.dd)]),D.windows.findIndex(x=>x.window===60));
+  const c=D.counts;
+  el('method').innerHTML='<p>全期重建 '+num(Object.values(c).reduce((a,b)=>a+b,0))+' 条关注池 A 档信号，'+num(c.skip)+' 条未能买入，'+num((c.incomplete||0)+(c.pending||0))+' 条尚未完成，'+num(c.delayed)+' 条延后卖出且已计入。'+(D.reference?'已核对第一阶段逐笔账本。':'未附第一阶段账本。')+'</p>'+
+    '<p>在收盘后计算条件，次日开盘尝试买入，第六个交易日开盘尝试卖出。缺价或接近跌停时卖出顺延。买卖单边成本分别为 0.08% 和 0.13%。途中亏损以买入日至卖出前的有效收盘和实际卖出开盘测算，包含双边成本，未覆盖盘中最低价。模拟账户独立执行成本止损、利润回撤和时间退出，延迟测试只改变入场日。回撤取每日收盘净值，盘中跌幅可能更大。</p>'+
+    '<p>同日信号可能集中，按日等权先平均同日收益再平均各日。区间按自然月成组重抽 1,500 次，未校正多项比较。近期和全期重叠。低涨幅组及参数敏感性均属探索性分析，没有全新的样本外验证。</p>'+
+    '<p>行情覆盖 '+num(D.audit.symbols)+' 只股票，历史退市股覆盖不足，存在幸存者偏差。逐日 ST 身份、实际排队成交与历史推送名单无法完全复原。行业取申万现有 '+D.sectors+' 个二级行业收盘序列，两个五日区间共同可用不足 110 个行业时不作判断。</p>';
+}
+for(const attr of ['pool','era']){
+  const buttons=document.querySelectorAll('[data-'+attr+']');
+  for(const button of buttons)button.addEventListener('click',()=>{
+    if(attr==='pool')pool=button.dataset.pool;else era=button.dataset.era;
+    for(const other of buttons)other.setAttribute('aria-pressed', String(other===button));
+    render();
+  });
+}
+el('rule').addEventListener('change',render);
+el('rules').addEventListener('click',e=>{
+  const button=e.target.closest('button[data-rule]');
+  if(!button)return;
+  el('rule').value=button.dataset.rule;
+  render();
+  el('rule').focus({preventScroll:true});
+  el('controls').scrollIntoView();
+});
+render();
+diagnostics();
+</script>
+</body></html>

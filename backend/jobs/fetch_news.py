@@ -304,6 +304,27 @@ def _hithink_flash(query: str, limit: int, label: str) -> list[dict]:
         return []
     out: list[dict] = []
     seen: set[str] = set()
+    try:
+        topics = hithink.news_topics(limit=min(10, max(1, limit))) or []
+    except Exception:
+        topics = []
+    words = [w for w in re.split(r"[\s,，]+", query) if len(w) >= 2]
+    for topic in topics:
+        if not isinstance(topic, dict):
+            continue
+        title = str(topic.get("title") or topic.get("name") or "")
+        summary = str(topic.get("summary") or topic.get("description") or "")
+        if words and not any(w in title or w in summary for w in words):
+            continue
+        url = topic.get("url") or topic.get("link_url") or topic.get("jump_url")
+        when = topic.get("source_created_at") or topic.get("source_updated_at") or topic.get("create_time")
+        if not when or not isinstance(url, str) or url in seen:
+            continue
+        it = make_item(title=title, url=url, source=topic.get("source") or "同花顺专题",
+                       time=when, raw_summary=summary, provider="hithink", query=query)
+        if it:
+            seen.add(url)
+            out.append(it)
     for tag_name in ("a_share", "notice", "anomaly", "us"):
         tid = hithink.FLASH_TAGS[tag_name]
         try:
@@ -346,7 +367,7 @@ class NoneProvider(SearchProvider):
             if not fn:
                 errors.append(f"{src['name']}: 未知适配器 {src.get('kind')}")
                 continue
-            q_list = queries[:1] if src.get("kind") == "hithink_flash" else queries
+            q_list = [" ".join(queries)] if queries and src.get("kind") == "hithink_flash" else queries
             for q in q_list:
                 try:
                     got = fn(q, limit, src.get("label") or src["name"],
@@ -657,6 +678,8 @@ def main() -> int:
 
     # 显式要求 patch 却没写出来时判失败，避免调度器把「空产出」当成成功。
     ok = not (a.emit_patch and not a.dry_run and not patch_path)
+    if (merged is not None and not merged.get("ok")) or (not items and errors):
+        ok = False
     if judge_on and judge_info and not judge_info.get("ok") and not skip_apply:
         ok = False  # 无 Key / 调用失败 / 契约拒绝：必须让调度器记为失败
     out = {

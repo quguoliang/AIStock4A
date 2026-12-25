@@ -66,6 +66,7 @@
   let liveFilter = 'all';   // all | triggered | breakout_low_vol | near | A
   let liveData = null;
   let liveTimer = null;
+  let liveSequence = 0;
 
   function applyFocusModeVisibility() {
     const isLive = focusMode === 'live';
@@ -163,12 +164,16 @@
   }
 
   async function loadLiveRadar(rebuild) {
+    const sequence = ++liveSequence;
     const tbody = $('#focusLiveTable');
     if (tbody && !liveData) tbody.innerHTML = `<tr><td colspan="11" style="color:var(--muted);text-align:center;padding:20px">正在拉取盘中实时快照…</td></tr>`;
     try {
-      liveData = await req('/api/signals/live?near=1&enrich=1' + (rebuild ? '&rebuild=1' : ''));
+      const next = await req('/api/signals/live?near=1&enrich=1' + (rebuild ? '&rebuild=1' : ''));
+      if (sequence !== liveSequence) return;
+      liveData = next;
       renderLiveRadar();
     } catch (e) {
+      if (sequence !== liveSequence) return;
       if (tbody) tbody.innerHTML = `<tr><td colspan="11" style="color:#f06464;padding:16px">扫描失败：${esc(e.message)}</td></tr>`;
     }
   }
@@ -641,6 +646,12 @@
   else init();
 
   window.HithinkUI = {
+    applyLiveSnapshot: data => {
+      if (!data || (liveData?.generated_at && liveData.generated_at > data.generated_at)) return;
+      ++liveSequence;
+      liveData = data;
+      renderLiveRadar();
+    },
     isFocusLive: () => focusMode === 'live',
     applyFocusModeVisibility,
     loadAuction,

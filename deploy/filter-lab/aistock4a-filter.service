@@ -1,0 +1,39 @@
+[Unit]
+Description=AIStock4A independent risk-filter simulation
+After=network-online.target aistock4a-paper7.service
+
+[Service]
+Type=oneshot
+User=aistockpaper
+Group=aistockpaper
+SupplementaryGroups=www-data
+WorkingDirectory=/opt/aistock4a-filter/backend
+Environment=PYTHONPATH=/opt/aistock4a-paper7/backend
+Environment=ASTOCK_DATA_DIR=/var/lib/aistock4a-filter/private
+Environment=TZ=Asia/Shanghai
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=HITHINK_RPM=50
+LoadCredential=market:/etc/aistock4a-paper7/market
+LoadCredential=names:/opt/aistock4a/backend/data/snapshot/stock_names.json
+LoadCredential=calendar:/opt/aistock4a/backend/data/calendar/holidays.json
+ExecStart=/opt/aistock4a-paper7/venv/bin/python -B -m filter_lab.runner
+UMask=0077
+TimeoutStartSec=5min
+Nice=15
+CPUQuota=50%
+MemoryMax=384M
+TasksMax=32
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+InaccessiblePaths=/opt/aistock4a /etc/aistock4a-paper7 /var/lib/aistock4a-lab /var/lib/aistock4a-risk/private
+ReadOnlyPaths=/var/lib/aistock4a-paper7 /var/lib/aistock4a-risk/public /opt/aistock4a-paper7
+ReadWritePaths=/var/lib/aistock4a-filter/private /var/lib/aistock4a-filter/public

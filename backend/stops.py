@@ -201,12 +201,16 @@ def compute_one(code: str, item: dict, chart: dict | None) -> dict | None:
 
 
 # ---------------------------------------------------------------- 全量重算
-def recompute(force: bool = False, save: bool = True) -> dict:
+def recompute(force: bool = False, save: bool = True,
+              holdings: list[dict] | None = None) -> dict:
     """对全部持仓重算止损；数据已是当日时可跳过（force=True 强制）。
 
+    holdings: 可选的持仓清单。db 读路径下由调用方传入 db 里的持仓，
+    避免本函数默认读文件 holdings.json 时与 db 不同步（2026-12-19 事故：
+    db 10 只、文件仅 1 只，止损永远只算 1 只）。files 模式不传则读文件。
     save=False 只算不落盘；落盘失败也不影响本次返回（读路径不该被写权限挡住）。
     """
-    holdings = _load_json(STORE_PATH, [])
+    holdings = holdings if holdings is not None else _load_json(STORE_PATH, [])
     out = _load_json(OUT_PATH, {})
     import integrity
     today = integrity.read(os.path.join(DATA_DIR, "snapshot", "market.json"), {}).get("date")

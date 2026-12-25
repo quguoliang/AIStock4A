@@ -1,0 +1,37 @@
+[Unit]
+Description=AIStock4A strategy lab and simulated follower
+After=network-online.target aistock4a-paper7.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=aistockpaper
+Group=aistockpaper
+WorkingDirectory=/opt/aistock4a-paper7/backend
+Environment=ASTOCK_DATA_DIR=/var/lib/aistock4a-paper7
+Environment=TZ=Asia/Shanghai
+Environment=OPENBLAS_NUM_THREADS=1
+LoadCredential=market:/etc/aistock4a-paper7/market
+LoadCredential=names:/opt/aistock4a/backend/data/snapshot/stock_names.json
+LoadCredential=calendar:/opt/aistock4a/backend/data/calendar/holidays.json
+ExecStart=/opt/aistock4a-paper7/venv/bin/python -B -m jobs.paper_lab
+UMask=0077
+TimeoutStartSec=5min
+Nice=15
+CPUQuota=50%
+MemoryMax=384M
+TasksMax=32
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+InaccessiblePaths=/opt/aistock4a /etc/aistock4a-paper7
+ReadWritePaths=/var/lib/aistock4a-paper7/paper7 /var/lib/aistock4a-lab
+ReadOnlyPaths=/var/lib/aistock4a-paper7/paper7/sessions

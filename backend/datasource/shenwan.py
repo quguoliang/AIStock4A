@@ -17,7 +17,8 @@ CERT_SHA256 = "05dc9edc0fddfa975a1432ef806ec780078b5362ad45af76db15c907630db25d"
 
 
 def request(ctx, endpoint, **params):
-    url = BASE + endpoint + "/?" + urllib.parse.urlencode(params)
+    base = BASE.replace("index_publish", "index_analysis") if endpoint == "index_analysis_report" else BASE
+    url = base + endpoint + "/?" + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept-Encoding": "gzip"})
     with urllib.request.urlopen(req, context=ctx, timeout=12) as response:
         raw = response.read()
@@ -63,6 +64,8 @@ def parse(rows, code):
         result.append(dict(date=item["bargaindate"], open=float(item["openindex"]),
                            high=float(item["maxindex"]), low=float(item["minindex"]),
                            close=float(item["closeindex"]),
+                           change=float(item["hike"]) if item.get("hike") is not None else None,
+                           change_pct=float(item["markup"]) if item.get("markup") is not None else None,
                            volume=round(float(item["bargainamount"])*1e6, 2),
                            amount=round(float(item["bargainsum"])*1e8, 2)))
     return result
@@ -102,3 +105,39 @@ def refresh(root, targets, days, log=print):
                 break
         time.sleep(.3)
     return count
+
+
+def refresh_history(root, targets, days, log=print):
+    """补申万整段历史。保留官方同日行情，拒绝错码、不完整或收盘价不符的替代序列。"""
+    from datasource import tushare
+    if not tushare.available():
+        return
+    failures = 0
+    for pt, name in targets.items():
+        if not (pt.startswith("pt01") and len(pt) == 10 and pt[4:].isdigit()):
+            continue
+        prior = cached(root, pt, days)
+        if aligned(prior, days):
+            continue
+        symbol = pt[-6:] + ".SI"
+        try:
+            rows = tushare.call("sw_daily", {"ts_code": symbol,
+                                "start_date": tushare._start_date(500), "end_date": days[-1].replace("-", "")})
+            if not rows or any(r.get("ts_code") != symbol for r in rows):
+                raise ValueError("申万代码不一致")
+            bars = tushare._bars(rows)
+            if not aligned(bars, days) or (prior and abs(bars[-1]["close"] - prior[-1]["close"]) > .1):
+                log(f"[申万] {pt} 历史不完整或收盘价不符")
+                continue
+            for b in bars:
+                b["volume"] *= 10000
+                if b["amount"] is not None:
+                    b["amount"] *= 10000
+            integrity.publish(Path(root)/"shenwan"/(pt+".json"),
+                              dict(code=pt, name=name, source="tushare-sw", nodes=bars))
+            failures = 0
+        except Exception as exc:
+            log(f"[申万] {pt} 备源失败 {type(exc).__name__}")
+            failures += 1
+            if failures >= 3:
+                break

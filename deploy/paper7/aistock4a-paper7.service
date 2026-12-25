@@ -1,0 +1,42 @@
+[Unit]
+Description=AIStock4A independent paper accounts after close
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=aistockpaper
+Group=aistockpaper
+WorkingDirectory=/opt/aistock4a-paper7/backend
+Environment=ASTOCK_DATA_DIR=/var/lib/aistock4a-paper7
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=TZ=Asia/Shanghai
+Environment=OPENBLAS_NUM_THREADS=1
+LoadCredential=market:/etc/aistock4a-paper7/market
+LoadCredential=notify:/opt/aistock4a/backend/data/.secrets/notify.json
+LoadCredential=names:/opt/aistock4a/backend/data/snapshot/stock_names.json
+LoadCredential=calendar:/opt/aistock4a/backend/data/calendar/holidays.json
+ExecStart=/opt/aistock4a-paper7/venv/bin/python -B -m jobs.paper_cloud --deliver
+UMask=0077
+TimeoutStartSec=30min
+Nice=15
+CPUQuota=65%
+CPUWeight=10
+IOWeight=10
+MemoryHigh=440M
+MemoryMax=560M
+MemorySwapMax=96M
+TasksMax=48
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+InaccessiblePaths=/opt/aistock4a /etc/aistock4a-paper7
+ReadWritePaths=/var/lib/aistock4a-paper7

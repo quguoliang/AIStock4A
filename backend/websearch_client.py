@@ -46,22 +46,8 @@ def search_config(base: dict | None) -> dict | None:
 
 
 def extract_json(text: str) -> dict | None:
-    """从模型输出里抠出第一个合法 JSON 对象（兼容 ```json 代码块）。"""
-    if not text:
-        return None
-    t = str(text).strip()
-    m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", t, re.S | re.I)
-    if m:
-        t = m.group(1)
-    else:
-        i, j = t.find("{"), t.rfind("}")
-        if i >= 0 and j > i:
-            t = t[i:j + 1]
-    try:
-        d = json.loads(t)
-    except Exception:
-        return None
-    return d if isinstance(d, dict) else None
+    from jobs.structured_news import decode
+    return decode(text)
 
 
 def call(cfg: dict, prompt: str, timeout: int = 180,
@@ -94,11 +80,12 @@ def call(cfg: dict, prompt: str, timeout: int = 180,
         with urllib.request.urlopen(req, timeout=timeout) as r:
             doc = json.loads(r.read().decode("utf-8", "ignore"))
     except urllib.error.HTTPError as e:
-        detail = e.read().decode("utf-8", "ignore")[:300]
-        return None, {"ok": False, "reason": f"联网搜索 HTTP {e.code}: {detail}"}
+        return None, {"ok": False, "reason": f"联网搜索 HTTP {e.code}",
+                      "retryable": e.code in (502, 503, 504)}
     except Exception as e:
         return None, {"ok": False,
-                      "reason": f"联网搜索失败：{type(e).__name__}: {str(e)[:200]}"}
+                      "reason": f"联网搜索失败 {type(e).__name__}",
+                      "retryable": isinstance(e, (TimeoutError, urllib.error.URLError))}
 
     ch = (doc.get("choices") or [{}])[0]
     content = str((ch.get("message") or {}).get("content") or "")
@@ -114,7 +101,7 @@ def call(cfg: dict, prompt: str, timeout: int = 180,
 
     patch = extract_json(content)
     if patch is None:
-        return None, {"ok": False, "reason": "模型输出不是合法 JSON，本轮不写入",
+        return None, {"ok": False, "retryable": True, "reason": "模型输出不是合法 JSON，本轮不写入",
                       "queries": queries, "raw_sources": raw_sources, "usage": usage}
     info = {"ok": True, "queries": queries, "raw_sources": raw_sources,
             "usage": usage, "finish_reason": ch.get("finish_reason")}

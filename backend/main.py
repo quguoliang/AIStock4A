@@ -202,7 +202,15 @@ def sectors(stage: int | None = None, sub: str | None = None, sort: str = "rs60"
 @app.get("/api/transitions")
 def transitions(days: int = 60, kind: str | None = None, type: str | None = None):
     rows = _load("transitions.json") or []
-    current = {s["code"] for s in integrity.overview(SNAP)[1] if s["data_status"] == "ok"}
+    m, industries = integrity.overview(SNAP)
+    current = {s["code"] for s in industries if s["data_status"] == "ok"}
+    recovered = {s["code"] for s in industries if s.get("chart_type") == "close"}
+    if recovered:
+        from jobs import sector_history
+        doc = sector_history.supplement(DATA_DIR, m["date"])
+        rows = [r for r in rows if r.get("code") not in recovered]
+        rows.extend(t for t in doc.get("transitions", []) if t["code"] in recovered)
+        rows.sort(key=lambda t: t["date"], reverse=True)
     rows = [r for r in rows if r.get("kind") != "sector" or r.get("code") in current]
     if kind:
         rows = [r for r in rows if r.get("kind") == kind]
@@ -314,6 +322,14 @@ def holdings():
     return {"code": 0, "data": _holdings_view(), "meta": _meta()}
 
 
+def _pnl_date(rows):
+    import pnl
+    dates = [(_load("market.json") or {}).get("date")]
+    dates.extend(r.get("as_of") for r in rows)
+    dates.extend(r.get("date") for r in pnl.load_realized() if r.get("day_pnl") is not None)
+    return max((str(d)[:10] for d in dates if d), default=None)
+
+
 @app.get("/api/holdings/pnl")
 def holdings_pnl():
     """持仓盈亏汇总：今日盈亏 / 累计盈亏 / 覆盖率 / 各股贡献 + 每日历史
@@ -322,11 +338,10 @@ def holdings_pnl():
     """
     import pnl
     rows = _holdings_view()
-    live_dates = [str(r.get("as_of") or "")[:10] for r in rows if r.get("as_of")]
-    as_of = max(live_dates) if live_dates else (_load("market.json") or {}).get("date")
+    as_of = _pnl_date(rows)
     summary = pnl.summarize(rows, as_of=as_of)
     hist = [dict(h) for h in (pnl.history(10) or []) if isinstance(h, dict)]
-    if as_of and summary.get("covered"):
+    if as_of and (summary.get("covered") or summary["sold_items"]):
         for h in hist:
             if str(h.get("date") or "")[:10] == str(as_of)[:10]:
                 h["day_pnl"] = summary.get("day_pnl")
@@ -363,7 +378,7 @@ def holdings_groups():
     """
     import pnl
     rows = _holdings_view()
-    as_of = (_load("market.json") or {}).get("date")
+    as_of = _pnl_date(rows)
     items = [pnl.row_pnl(r, ref_date=as_of) for r in rows]
     summary = pnl.group_summary(items, pnl.load_realized(), as_of=as_of)
     stats = pnl.stats()
@@ -383,9 +398,9 @@ def holdings_pnl_calendar(month: str | None = None):
     明细从 EOD 开始落盘的那天起才有，早期日期只返回汇总，前端会标注「无个股明细」。
     """
     import pnl
-    as_of = (_load("market.json") or {}).get("date")
+    rows = _holdings_view()
     return {"code": 0,
-            "data": pnl.calendar(month, rows=_holdings_view(), as_of=as_of),
+            "data": pnl.calendar(month, rows=rows, as_of=_pnl_date(rows)),
             "meta": _meta()}
 
 
@@ -552,10 +567,11 @@ def holdings_delete(code: str):
     if not store.remove(norm):
         raise HTTPException(404, f"{code} 不在持仓列表里")
     import pnl
-    as_of = (_load("market.json") or {}).get("date")
+    as_of = row.get("as_of") or (_load("market.json") or {}).get("date")
     realized = pnl.record_realized(norm, row.get("name"), row.get("price"),
                                    row.get("cost"), row.get("quantity"), date=as_of,
-                                   buy_date=row.get("added_at"), group=row.get("group"))
+                                   buy_date=row.get("added_at"), group=row.get("group"),
+                                   prev_close=row.get("prev_close"))
     # 删掉持仓 = 不再跟踪这只股票：方案停用 + 专属 job 撤掉。
     # 历史期次和简报保留，随时能查，只是不再往里追加新的一期。
     tracked = bool(tracking.load(norm))
@@ -874,6 +890,80 @@ def alerts():
     return {"code": 0, "data": out[:30], "meta": _meta()}
 
 
+@app.get("/api/framework/{code}")
+def framework_eval(code: str, date: str = ""):
+    """买点评测：读取已落盘的定价框架 + 筹码/股东/VWAP + 风险评测结果。
+
+    评测由 jobs/build_framework_eval.py 按需生成，落盘在
+    {DATA_DIR}/reports/framework_traces/{code}_{date}.json。
+    date 为空时取该标的最新一份；没跑过评测返回 exists=False，
+    前端降级为「未跑评测」提示并支持手动重跑，不报错、不阻塞图表。
+    """
+    import glob as _glob
+    base = os.path.join(DATA_DIR, "reports", "framework_traces")
+    slug = safe_slug(code, "股票代码")
+    day = safe_slug(date, "日期") if date else ""
+    if not os.path.isdir(base):
+        return {"code": 0, "data": {"exists": False, "code": code, "date": day or None,
+                                    "dates": []}}
+
+    all_files = _glob.glob(os.path.join(base, f"{slug}_*.json"))
+    date_re = re.compile(r"^" + re.escape(slug) + r"_(\d{4}-\d{2}-\d{2})\.json$")
+    avail_dates = sorted((m.group(1) for p in all_files
+                          if (m := date_re.match(os.path.basename(p)))),
+                         reverse=True)
+
+    if day:
+        p = os.path.join(base, f"{slug}_{day}.json")
+        files = [p] if os.path.exists(p) else []
+    else:
+        files = sorted(all_files, reverse=True)
+    if not files:
+        return {"code": 0, "data": {"exists": False, "code": code,
+                                    "date": day or None, "dates": avail_dates}}
+    p = files[0]
+    try:
+        with open(p, encoding="utf-8") as f:
+            d = json.load(f)
+        d["exists"] = True
+        d["dates"] = avail_dates
+        d["trace_date"] = os.path.basename(p)[len(slug) + 1:-5]
+        d.setdefault("eval_date", d["trace_date"])
+        return {"code": 0, "data": d}
+    except Exception as e:
+        return {"code": 0, "data": {"exists": False, "code": code,
+                                    "dates": avail_dates, "error": str(e)}}
+
+
+@app.post("/api/framework/scan")
+def framework_scan(source: str = "all", date: str = "", codes: str = "", limit: int = 0):
+    """按需触发买点评测（单票或关注买点/异动个股）。"""
+    import subprocess
+    import sys
+    if date:
+        safe_slug(date, "日期")
+    for c in [x.strip() for x in codes.split(",") if x.strip()]:
+        safe_slug(c, "股票代码")
+    if source not in ("all", "focus", "screener"):
+        raise HTTPException(400, "source 只支持 all / focus / screener")
+    limit = max(0, min(int(limit), 300))
+    cmd = [sys.executable, "-m", "jobs.build_framework_eval", "--source", source]
+    if limit > 0:
+        cmd += ["--limit", str(limit)]
+    if date:
+        cmd += ["--date", date]
+    if codes:
+        cmd += ["--codes", codes]
+    try:
+        p = subprocess.run(cmd, cwd=HERE,
+                           capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=1800)
+        return {"code": 0, "data": {"ok": p.returncode == 0, "tail": (p.stdout or "")[-800:],
+                                    "error": (p.stderr or "")[-300:]}, "meta": _meta()}
+    except Exception as e:
+        raise HTTPException(500, f"评测任务执行失败：{type(e).__name__}: {e}")
+
+
 @app.get("/api/chart/{code}")
 def chart(code: str, response: Response, refresh: int = 0, period: str = "day"):
     """K 线图数据。
@@ -893,6 +983,15 @@ def chart(code: str, response: Response, refresh: int = 0, period: str = "day"):
     # 避免前端拿到 null 再 .slice() 崩；绝不现场走腾讯 pt 源（只回 1 根）。
     if str(code).lower().startswith("pt"):
         try:
+            sector = next((r for r in integrity.overview(SNAP)[1] if r["code"] == code
+                           and r["data_status"] == "ok"), None)
+            if sector and sector.get("chart_type") == "close":
+                p = os.path.join(DATA_DIR, "sector_history", safe_slug(sector["as_of"]), f"{safe_slug(code)}.json")
+                d = integrity.read(p, {})
+                if (d.get("code") == code and d.get("dates") and d["dates"][-1] == sector["as_of"]
+                        and d["close"][-1] == sector["price"]):
+                    return {"code": 0, "data": d, "meta": _meta()}
+                raise ValueError("收盘序列日期或收盘价不一致")
             p = os.path.join(CHARTS, f"{safe_slug(code)}.json")
             if os.path.exists(p):
                 with open(p, encoding="utf-8") as f:
@@ -978,6 +1077,34 @@ def _name_of(code: str) -> str:
     # 异动页下钻 / 全局搜索点进来的成分股往往不在自选与持仓快照里，
     # 以前会退化成代码显示；这里用全市场名称表兜底。
     return _all_stock_names().get(code) or code
+
+
+@app.get("/api/stock/news")
+def stock_news(code: str, size: int = 10):
+    from datasource import evidence
+    code = store.norm_code(code)
+    if not re.fullmatch(r"(?:sh|sz|bj)[0-9]{6}", code):
+        raise HTTPException(400, "无效股票代码")
+    limit = max(1, min(30, size))
+    name = _name_of(code)
+    try:
+        rows = evidence.news(code, name if name != code else code[2:], limit=limit)
+    except Exception:
+        raise HTTPException(503, "个股新闻暂不可用") from None
+    items = []
+    seen = set()
+    for row in rows or []:
+        title = str(row.get("title") or "").strip()
+        if not title or title in seen:
+            continue
+        seen.add(title)
+        url = str(row.get("url") or "").strip()
+        items.append(dict(title=title, source=str(row.get("source") or "东方财富"),
+                          time=str(row.get("date") or row.get("time") or ""),
+                          url=url if url.startswith(("https://", "http://")) else None))
+        if len(items) >= limit:
+            break
+    return {"code": 0, "data": {"code": code, "items": items}, "meta": _meta()}
 
 
 def _resolve_name(code: str) -> str | None:
@@ -2310,14 +2437,27 @@ def ai_chat(code: str, body: ChatIn):
 
 
 @app.get("/")
-def index():
-    p = os.path.join(FRONTEND, "index.html")
+def index(request: Request):
+    """按 UA / Cookie / 参数选择桌面端或移动端首页。
+
+    手机访问根路径直接返回 frontend/mobile.html，地址栏保持根路径无闪烁；
+    ?view=desktop|mobile 与 Cookie astock_view=desktop|mobile 可手动覆盖（查询参数优先）。
+    """
+    ua = (request.headers.get("user-agent") or "").lower()
+    view = request.query_params.get("view") or request.cookies.get("astock_view") or ""
+    mobile_ua = any(k in ua for k in ("mobile", "android", "iphone", "ipod", "micromessenger"))
+    want_mobile = (view == "mobile") or (view != "desktop" and mobile_ua)
+    fname = "mobile.html" if want_mobile else "index.html"
+    p = os.path.join(FRONTEND, fname)
+    if not os.path.exists(p):
+        p = os.path.join(FRONTEND, "index.html")
     if not os.path.exists(p):
         return JSONResponse({"code": 404, "message": "frontend/index.html 不存在"}, status_code=404)
-    # 页面迭代频繁：禁用缓存，确保浏览器每次都拿最新 HTML/JS，
-    # 避免旧脚本 + 新接口/新数据结构组合导致的"图表空白"类问题。
+    # 页面迭代频繁：禁用缓存，确保浏览器每次都拿最新 HTML/JS；
+    # Vary 防止反代把桌面版缓存发给手机。
     return FileResponse(p, media_type="text/html; charset=utf-8",
-                        headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+                        headers={"Cache-Control": "no-cache, no-store, must-revalidate",
+                                 "Vary": "User-Agent, Cookie"})
 
 
 if os.path.isdir(FRONTEND):

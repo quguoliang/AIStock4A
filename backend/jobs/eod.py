@@ -193,6 +193,10 @@ def main(argv=None) -> int:
             cmd.append("--force")
         fetch_ok = run(cmd, fh, "① 抓取行情与情绪")
         if not fetch_ok:
+            log("抓取失败，30 秒后仅重试行情步骤一次", fh)
+            time.sleep(30)
+            fetch_ok = run(cmd, fh, "① 重试行情与情绪")
+        if not fetch_ok:
             log("[FAIL] 行情或情绪获取失败，保留已发布批次，暂停本次后续任务", fh)
             fh.close()
             return 3
@@ -303,8 +307,9 @@ def main(argv=None) -> int:
     #     注意：当天新建仓不在 ② 的 holdings.json 里 → 无当日收盘价 → 止损自动跳过，
     #     符合「当天建仓、次日起盯止损」。
     auto_ok = True
-    if skip_fetch or skip_members or not (sector_ok and pool_ok and pnl_ok) or market["health"]["issues"]:
-        log("○ 跳过模拟交易（未完整同步或数据质量未通过）", fh)
+    if (skip_fetch or skip_members or not (sector_ok and pool_ok and pnl_ok)
+            or market["health"]["issues"] or market["coverage"].get("implied_sectors")):
+        log("○ 跳过模拟交易（未完整同步、含反算前收或数据质量未通过）", fh)
     else:
         auto_ok = run([sys.executable, "-m", "jobs.autotrade_daily"], fh, "⑧b 自动交易（建仓+止损）")
 

@@ -136,6 +136,9 @@ def overview(root):
             chart = read(root / "charts" / (r["code"] + ".json")) or {}
             dates = chart.get("dates") or [None]
             rows.append(sector(r, day, dates[-1] if r.get("has_chart") else None))
+    if any(r.get("data_status") == "quote_only" for r in rows):
+        from jobs import sector_history
+        rows = sector_history.combine(rows, sector_history.supplement(root.parent, day))
     valid = [r for r in rows if r["data_status"] == "ok"]
     counts = Counter(r["stage"] for r in valid)
     for d in m.get("distribution", []):
@@ -143,6 +146,9 @@ def overview(root):
     m["s2_list"] = [r["name"] for r in valid if r["stage"] == 2]
     coverage = m.setdefault("coverage", {})
     coverage["sectors_current"] = len(valid)
+    coverage["sectors_with_chart"] = sum(bool(r.get("has_chart")) for r in rows)
+    coverage["implied_sectors"] = sum(bool(r.get("implied_dates")) for r in valid)
+    coverage["close_only_charts"] = sum(r.get("chart_type") == "close" for r in valid)
     coverage["quotes_current"] = sum(r["data_status"] in ("ok", "quote_only") for r in rows)
     s = m["sentiment"] = sentiment(m.get("sentiment"), day)
     expected = expected_day()
@@ -259,6 +265,8 @@ def trade_block(root, day, pool=None):
     if market.get("holdings_missing"):
         return "持仓收盘价不完整"
     if pool is not None:
+        if market["coverage"].get("implied_sectors"):
+            return "行业含反算前收，仅供阶段观察"
         if market["health"]["issues"]:
             return "；".join(market["health"]["issues"])
         if not assess(pool, market)["meta"]["current"]:

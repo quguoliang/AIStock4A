@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>个股风险评测 · AIStock4A</title>
+<script>try{if(localStorage.getItem('astock_theme')==='dark') document.documentElement.dataset.theme='dark'}catch{}</script>
+<link rel="stylesheet" href="/static/workspace.css?v=1">
+<link rel="stylesheet" href="/static/risk-review.css?v=4">
+<script src="/static/auth.js"></script>
+<script defer src="/static/risk-review.js?v=3"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <a href="/" class="back">← 返回首页</a>
+  <h1>个股风险评测</h1><span class="stamp">只读</span>
+  <div class="tools"><label>评测日期 <select id="day" disabled aria-label="评测日期"><option>加载中</option></select></label>
+  <button id="reload" type="button" aria-label="刷新报告">刷新</button></div>
+</div></header>
+<main class="wrap">
+  <p id="status" role="status">正在核对报告日期…</p>
+  <button id="unlock" hidden>仅本次显示持仓与报告</button>
+  <div id="review" hidden>
+    <div class="meta"><span id="asof"></span><span id="generated"></span></div>
+    <div class="layout">
+      <section class="panel library" aria-label="评测清单" id="library">
+        <nav id="groups" aria-label="股票来源"></nav>
+        <div class="query">
+          <input type="search" id="search" aria-label="搜索股票名称或代码" placeholder="搜索股票名称或代码" autocomplete="off">
+          <select id="filter" aria-label="风险筛选">
+            <option value="">全部状态</option><option value="hit">中高风险</option>
+            <option value="high">高风险</option><option value="zt_div">涨停分歧/炸板</option>
+            <option value="unknown">资料不全</option><option value="enough">资料较齐</option>
+          </select>
+        </div>
+        <div class="head columns"><span id="count"></span><span>风险分</span><span>完整度</span><span>状态</span></div>
+        <div id="list"></div>
+      </section>
+      <section class="panel" id="detail" aria-label="个股风险详情" tabindex="-1"></section>
+    </div>
+    <div class="bottom">
+      <details class="panel"><summary>评分口径与数据限制</summary>
+        <p>筹码、情绪、基本面、事件和位置各最多 20 分。风险分累计已触发的信号，30 分起为中风险，60 分起为高风险。分数不代表下跌概率。</p>
+        <p>完整度取五项资料覆盖率的平均值。缺失项不加分，也不推断为安全。低于 80%、某一维度不足一半，或缺少有效收盘价、关键财务同比或事件资料时，未达 30 分的股票标为待补资料。比较历史分数时请同时看完整度。</p>
+        <p>日线成交均价仅反映成交成本。未取得真实筹码分布时，不推算获利盘和集中度。龙虎榜、公告关键词及资讯仅用于复核。评测不改变现有信号、止损、持仓或模拟计划。</p>
+        <p>独立尾部风险警示「近 3 日涨停后放量分歧 / 炸板」按当日收盘日线判定（当日炸板，或近 3 日曾封涨停且今日未封板并伴随放量 ≥ 2 倍 / 振幅 ≥ 8% / 上影 ≥ 3%），仅作标红复核提示，不计入原五维风险分，也不改变风险过滤仓的 60 分冻结口径。</p>
+      </details>
+      <details class="panel"><summary id="delivery">飞书风险摘要</summary><div id="digest"></div></details>
+    </div>
+  </div>
+</main>
+</body>
+</html>

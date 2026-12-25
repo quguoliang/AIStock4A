@@ -1,0 +1,12 @@
+[Unit]
+Description=Publish daily risk review after close and retry missing batches
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 17:15:00 Asia/Shanghai
+OnCalendar=Mon..Fri *-*-* 19:15:00 Asia/Shanghai
+AccuracySec=15s
+Persistent=false
+Unit=aistock4a-risk.service
+
+[Install]
+WantedBy=timers.target

@@ -137,11 +137,21 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   th,td{padding:7px 8px}
   .actions button{flex:1 1 auto}
 }
+  .health-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0}
+  .health-cell{padding:10px 12px;border:1px solid var(--line);border-radius:9px}
+  .health-cell span{display:block;margin-top:5px;font-size:12px;line-height:1.5;color:var(--muted)}
+  .health-cell b{font-size:13px}
+  .health-cell.alerting{border-color:#c07c28}
+  .health-grid .kv b{font-size:17px}
+  #recentChecks{font-size:12px;line-height:1.8;overflow-wrap:anywhere}
+  @media(max-width:520px){.health-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
+<link rel="stylesheet" href="/static/workspace.css?v=1">
 </head>
-<body>
+<body class="utility">
 <div class="wrap">
 <header>
+  <a class="home-mark" aria-label="返回主界面" href="/">AI</a>
   <h1>调度任务 <span>/ JOBS</span></h1>
   <span class="badge"><i class="dot" id="schedDot"></i><span id="schedText">检查中…</span></span>
   <span class="badge">实例 <span id="inst">—</span></span>
@@ -154,6 +164,14 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
 
 <div id="alert"></div>
 <div class="grid4" id="overview"></div>
+<section class="card" id="healthPanel">
+  <h2>运行检查 <span class="sub" id="healthStamp"></span></h2>
+  <div id="recentChecks" class="mut"></div>
+  <div class="health-grid" id="healthCells" aria-live="polite"></div>
+  <h2>雷达触发后表现 <span class="sub" id="sampleCount"></span></h2>
+  <div class="health-grid" id="radarStats"></div>
+  <p class="desc">以触发价为起点，每日每股仅计首条，正收益占比只统计已到期且有收盘价的样本。观察信号也在统计内，未计交易成本。</p>
+</section>
 
 <section class="card">
   <h2>任务列表 <span class="sub" id="jobsCount"></span></h2>
@@ -163,7 +181,7 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
 
 <section class="card" id="editorCard">
   <h2 id="editorTitle">新增自定义任务</h2>
-  <p class="desc">自定义任务是固定 7 个 job 之外的补充；<code>job_type</code> 必须是已注册的处理器，<code>params</code> 必须是 JSON 对象。</p>
+  <p class="desc">自定义任务是固定任务之外的补充；<code>job_type</code> 必须是已注册的处理器，<code>params</code> 必须是 JSON 对象。</p>
   <form id="jobForm" autocomplete="off">
     <div class="row">
       <div><label>任务 ID <b>id</b></label><input id="f_id" class="mono" placeholder="my_custom_job"></div>
@@ -199,7 +217,7 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
 
 <div class="safe">
   <b>操作提醒</b>：手工触发会清掉该任务当日的去重锁并立即执行，可能覆盖当天已有结果；若任务处于真实执行档（<code>dry_run=0</code>），会真的抓数并写入本机库。
-  本页所有写操作都走同源 <code>/api/jobs/*</code>，不会碰到生产 8000 上的调度。定时任务默认关闭，需要以 <code>SCHEDULER_ENABLED=1</code> 启动服务。
+  本页写操作会直接影响当前连接实例的调度。定时任务默认关闭，需要以 <code>SCHEDULER_ENABLED=1</code> 启动服务。
 </div>
 
 <footer>
@@ -362,7 +380,28 @@ function renderRuns(d) {
     }).join('') + '</tbody></table>';
 }
 
+function renderHealth(d) {
+  if (!d || d.__error || !d.radar) {
+    $('healthStamp').textContent = '未能读取巡检结果';
+    ['healthCells','recentChecks','radarStats','sampleCount'].forEach(id => $(id).textContent='');
+    return;
+  }
+  $('healthStamp').textContent = (d.ok ? '检查通过' : '有待处理项') + ' · 收盘日 ' + d.as_of;
+  const phases = {preopen:'盘前',close:'盘后',late:'晚间'};
+  const past = (d.scheduled || []).filter(r => r.phase).map(r => {
+    const problems = r.checks.filter(c => !c.ok).map(c => c.label);
+    return phases[r.phase] + ' ' + r.generated_at.slice(0,16).replace('T',' ') + ' ' + (problems.join('、') || '通过');
+  });
+  $('recentChecks').textContent = past.join(' · ') || '交易日 09:10 盘前检查，16:45 盘后检查，22:55 补数复核';
+  $('healthCells').innerHTML = d.checks.map(c => '<div class="health-cell ' + (c.ok ? '' : 'alerting') +
+    '"><b>' + (c.ok ? '✓ ' : '需检查 · ') + esc(c.label) + '</b><span>' + esc(c.detail) + '</span></div>').join('');
+  $('sampleCount').textContent = d.radar.samples + ' 个样本 · 其中观察信号 ' + d.radar.observe_only + ' 个';
+  $('radarStats').innerHTML = d.radar.periods.map(p => kv(p.period + ' 正收益占比',
+    p.covered ? p.win_rate + '%' : '待验证', p.covered ? p.positive + '/' + p.covered + ' · 均值 ' + p.mean + '%' : '暂无到期且有报价的样本')).join('');
+}
+
 async function loadAll() {
+  safe('/api/jobs/health-report').then(renderHealth);
   const [st, defs, runs] = await Promise.all([
     safe('/api/jobs/status'), safe('/api/jobs'), safe('/api/jobs/runs?limit=50')
   ]);

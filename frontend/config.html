@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Key 配置 · 股票跟踪分析平台</title>
+<title>系统设置 · AIStock4A</title>
 <script src="/static/auth.js"></script>
 <script>
   // 首屏先按本地缓存上色，随后由 fill() 用服务端配置校准。
@@ -12,191 +12,211 @@
     if (__t === 'light' || __t === 'dark') document.documentElement.dataset.theme = __t;
   } catch (e) {}
 </script>
+<link rel="stylesheet" href="/static/workspace.css?v=1">
 <style>
-:root{
-  --bg:#0a0f1c; --card:#111a2c; --card2:#0e1727; --line:rgba(120,160,220,.16);
-  --txt:#e6edfb; --sub:#8fa2c4; --blue:#5aa9ff; --cyan:#45d6c8;
-  --violet:#a78bfa; --amber:#ffc069; --ok:#45d6c8; --warn:#ffc069; --err:#ff7a8a;
-  --sb-thumb:rgba(148,163,184,.28); --sb-thumb-hover:rgba(148,163,184,.54);
-  --sb-thumb-active:rgba(148,163,184,.72); --sb-track:transparent;
-  color-scheme:dark;
-}
-/* 浅色风格：与主界面同一套暖橙日间色（参考支付宝余额宝），共用 astock_theme 缓存键 */
-html[data-theme="light"]{
-  --bg:#f2ede6; --card:#ffffff; --card2:#faf7f3; --line:#e6ddd2;
-  --txt:#26221e; --sub:#7a726a; --blue:#d9550f; --cyan:#0b7a52;
-  --violet:#b6551a; --amber:#b26a00; --ok:#0b7a52; --warn:#b26a00; --err:#e0392b;
-  --sb-thumb:rgba(120,96,74,.26); --sb-thumb-hover:rgba(120,96,74,.48);
-  --sb-thumb-active:rgba(120,96,74,.65); --sb-track:transparent;
-  color-scheme:light;
-}
-html{background:var(--bg)}
-::-webkit-scrollbar{width:8px;height:8px}
-::-webkit-scrollbar-track{background:var(--sb-track)}
-html::-webkit-scrollbar-track{background:var(--bg)}
-::-webkit-scrollbar-thumb{background:var(--sb-thumb);border-radius:999px;border:2px solid transparent;background-clip:content-box}
-::-webkit-scrollbar-thumb:hover{background:var(--sb-thumb-hover);border:1px solid transparent;background-clip:content-box}
-::-webkit-scrollbar-thumb:active{background:var(--sb-thumb-active);border:1px solid transparent;background-clip:content-box}
-::-webkit-scrollbar-corner{background:transparent}
-html::-webkit-scrollbar-corner{background:var(--bg)}
-::-webkit-scrollbar-button{display:none;width:0;height:0}
-@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--sb-thumb) var(--sb-track)}}
-html[data-theme="light"] body{background-image:none}
-html[data-theme="light"] input::placeholder{color:#a99e93}
-html[data-theme="light"] h1{border-bottom:0}
-html[data-theme="light"] button.primary{background:linear-gradient(135deg,#ec7240,#e05d20);color:#fff;border-color:#e05d20}
-html[data-theme="light"] button.primary:hover{color:#fff;border-color:#c94a10}
-html[data-theme="light"] .card h2::before{background:var(--blue)}
-html[data-theme="light"] .card{box-shadow:0 2px 12px rgba(120,86,52,.07)}
-html[data-theme="light"] .dot.ok{box-shadow:0 0 8px rgba(11,122,82,.45)}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--txt);
-  font:13px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;
-  background-image:radial-gradient(900px 420px at 12% -8%,rgba(90,169,255,.10),transparent),
-                   radial-gradient(760px 380px at 92% 0%,rgba(167,139,250,.09),transparent);}
-.wrap{max-width:960px;margin:0 auto;padding:18px 20px 30px}
-header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
-h1{font-size:18px;margin:0;letter-spacing:.4px;font-weight:650}
-h1 span{color:var(--violet)}
-.badge{font-size:11px;padding:3px 9px;border:1px solid var(--line);border-radius:20px;color:var(--sub);background:var(--card2)}
-.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:var(--sub)}
-.dot.ok{background:var(--ok);box-shadow:0 0 8px rgba(69,214,200,.6)}
+[hidden]{display:none!important}
+body.settings{margin:0;padding-left:216px;font-size:14px;line-height:1.55}
+a{color:inherit;text-decoration:none}
+.settings-nav{position:fixed;inset:0 auto 0 0;background:#101c32;color:#c7d2e5;width:216px;display:flex;flex-direction:column;padding:0 14px;overflow-y:auto}
+.settings-nav .brand{display:flex;align-items:center;gap:10px;color:white;font-size:20px;font-weight:700;letter-spacing:-.5px;padding:18px 10px}
+.settings-nav .group{font-size:12px;color:#97aac8;padding:22px 13px 9px}
+.settings-nav nav{display:grid;gap:5px}
+.settings-nav nav a,.back,.mobile-tools a{display:flex;align-items:center;gap:13px;padding:12px 14px;font-weight:500;border-radius:9px}
+.settings-nav nav a:hover,.back:hover{color:white;background:#20304b}
+.settings-nav nav a[aria-current]{color:white;background:#325feb;font-weight:600}
+#categories a{position:relative}
+#categories a.unsaved::after{content:'';position:absolute;right:12px;width:7px;height:7px;border-radius:50%;background:#ffc471}
+.back{margin-top:auto;padding:20px 14px;border-top:1px solid #ffffff1a;border-radius:0}
+.mobile-tools,.settings-header a{display:none}
+.settings-header{display:flex;align-items:center;gap:16px;min-height:70px;padding:12px 32px;border-bottom:1px solid var(--line);background:var(--panel)}
+h1{font-size:21px;letter-spacing:-.4px;margin:0}
+.connection,#inst{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:12px}
+.connection{margin-left:auto}
+.dot{width:7px;height:7px;background:var(--muted);border-radius:50%}
+.dot.ok{background:var(--ok);box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 11%,transparent)}
 .dot.warn{background:var(--warn)}
-.grow{flex:1}
-button{background:var(--card);color:var(--txt);border:1px solid var(--line);border-radius:7px;
-  padding:7px 14px;cursor:pointer;font-size:12px}
-button:hover{border-color:var(--blue);color:var(--blue)}
-button.primary{background:linear-gradient(135deg,rgba(90,169,255,.24),rgba(167,139,250,.22));
-  border-color:rgba(90,169,255,.5);font-weight:600;padding:9px 22px}
-button.primary:hover{color:#fff;border-color:var(--violet)}
-button:disabled{opacity:.5;cursor:not-allowed}
-a{color:var(--blue);text-decoration:none}
-.card{background:var(--card);border:1px solid var(--line);border-radius:11px;padding:14px 16px;
-  margin-bottom:12px;box-shadow:0 6px 24px rgba(0,0,0,.22)}
-.card h2{font-size:12px;margin:0 0 3px;color:var(--txt);font-weight:650;letter-spacing:.6px;
-  display:flex;align-items:center;gap:8px}
-.card h2::before{content:"";width:3px;height:13px;border-radius:2px;background:var(--blue)}
-.card:nth-of-type(2) h2::before{background:var(--violet)}
-.card:nth-of-type(3) h2::before{background:var(--cyan)}
-.card .desc{color:var(--sub);font-size:11px;margin:0 0 12px}
-.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:11px}
-label{display:block;font-size:11px;color:var(--sub);margin-bottom:4px}
-label b{color:var(--txt);font-weight:500}
-input,select{width:100%;background:var(--card2);color:var(--txt);border:1px solid var(--line);
-  border-radius:7px;padding:8px 10px;font-size:12px;font-family:inherit;outline:none}
-input:focus,select:focus{border-color:var(--blue);box-shadow:0 0 0 2px rgba(90,169,255,.14)}
-input::placeholder{color:#5f7394}
-input.mono,select.mono{font-family:ui-monospace,Consolas,monospace;font-size:11px}
-.chip{display:inline-block;font-size:11px;padding:2px 8px;border-radius:5px;
-  background:rgba(69,214,200,.12);color:var(--ok);border:1px solid rgba(69,214,200,.28)}
-.chip.no{background:rgba(143,162,196,.10);color:var(--sub);border-color:var(--line)}
-.chip.warn{background:rgba(255,192,105,.12);color:var(--warn);border-color:rgba(255,192,105,.3)}
-.status{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:11px;color:var(--sub);
-  margin-bottom:11px;padding-bottom:10px;border-bottom:1px solid rgba(120,160,220,.09)}
-.actions{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-top:14px}
-.hint{font-size:11px;color:var(--sub);line-height:1.7}
-.msg{margin-top:11px;padding:9px 12px;border-radius:8px;font-size:12px;line-height:1.6;display:none;
-  border:1px solid rgba(69,214,200,.32);background:rgba(69,214,200,.08);color:var(--ok)}
-.msg.err{border-color:rgba(255,122,138,.38);background:rgba(255,122,138,.08);color:var(--err)}
-.msg.warn{border-color:rgba(255,192,105,.35);background:rgba(255,192,105,.08);color:var(--warn)}
-.safe{margin-top:14px;padding:11px 13px;border-radius:9px;font-size:11px;line-height:1.75;
-  border:1px solid rgba(255,192,105,.3);background:rgba(255,192,105,.06);color:var(--sub)}
-.safe b{color:var(--warn)}
-code{background:var(--card2);padding:1px 5px;border-radius:4px;color:var(--amber);font-size:11px}
-.clear{background:none;border:none;color:var(--sub);font-size:11px;padding:2px 4px;text-decoration:underline}
-.subhead{font-size:11px;font-weight:600;color:var(--txt);margin:14px 0 8px;padding-top:11px;
-  border-top:1px dashed var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.subhead span{font-weight:400;color:var(--sub)}
-.regime-bar{margin:11px 0 2px;padding:7px 10px;border-radius:7px;font-size:11px;color:var(--sub);
-  background:var(--card2);border:1px solid var(--line);display:flex;align-items:center;gap:6px;flex-wrap:wrap;line-height:1.6}
-.regime-bar b{color:var(--txt);font-weight:600}
-.regime-bar.s4{border-color:rgba(255,192,105,.4);background:rgba(255,192,105,.08)}
-.regime-bar.s2{border-color:rgba(69,214,200,.34);background:rgba(69,214,200,.06)}
-.clear:hover{color:var(--err)}
-footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
-  border-top:1px solid var(--line);padding-top:11px}
-@media (max-width:680px){
-  .wrap{padding:12px 12px 24px}
-  header{gap:8px}
-  header h1{font-size:16px}
-  header .grow{display:none}
-  header a button{margin-left:0 !important;padding:6px 10px}
-  .card{padding:12px}
-  .row{grid-template-columns:1fr;gap:10px}
-  input,select{font-size:15px;padding:9px 10px}
-  input.mono,select.mono{font-size:13px}
-  .actions{gap:8px}
-  .actions button{flex:1 1 auto;padding:8px 12px}
+#inst{border-left:1px solid var(--line);padding-left:16px}
+main{max-width:958px;margin:0 auto;padding:38px 30px 30px;min-width:0}
+.card{margin-bottom:18px;padding:29px 32px;overflow-wrap:anywhere}
+h2{font-size:23px;letter-spacing:-.5px;margin:0 0 5px;font-weight:650}
+.desc,.hint,.safety,.status,.subhead span{color:var(--muted);font-size:13px;line-height:1.75}
+.desc{margin:0 0 22px}
+.status{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:13px 16px;background:var(--panel2);border-radius:10px;margin:0 0 24px}
+.status span:empty{display:none}
+.status button.clear{margin-left:auto}
+.chip{font-weight:550;font-size:12px;color:var(--ok);background:color-mix(in srgb,var(--ok) 9%,transparent);border-radius:6px;padding:3px 9px}
+.chip.no{background:var(--track);color:var(--muted)}
+.chip.warn,.msg.warn{color:var(--warn)}
+.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:21px 24px}
+.row>div{min-width:0}
+.row>div:only-child,.row>div:has(#llm_api_key){grid-column:1/-1}
+.row>div:has(#llm_api_key){order:1}
+label{display:block;margin-bottom:7px;font-size:14px;font-weight:550}
+label b{font-size:12px;color:var(--muted);font-weight:400;margin-left:4px}
+button,input,select{color:var(--text);border:1px solid var(--line);background:var(--panel);border-radius:9px;font-size:14px;padding:10px 14px;min-height:42px}
+input,select{width:100%;min-width:0;border-color:color-mix(in srgb,var(--line) 84%,var(--muted));background:var(--panel)}
+input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--tint);outline:none!important}
+input[type=password],input[type=number],#llm_base_url,#llm_model{font-family:ui-monospace,Menlo,monospace;font-size:13px}
+button{font-weight:550;white-space:nowrap}
+button:hover:not(:disabled){color:var(--accent);border-color:var(--accent);background:var(--tint)}
+button:disabled{opacity:.55;cursor:not-allowed}
+button.primary,#tushareSaveBtn,#hithinkSaveBtn{color:white;background:var(--action);border-color:transparent;padding-inline:22px}
+button.primary:hover:not(:disabled),#tushareSaveBtn:hover,#hithinkSaveBtn:hover{color:white;background:#204ac7}
+button.clear{background:none;padding:5px 6px;min-height:30px;font-size:12px;color:var(--err);border-color:transparent}
+button.clear:hover:not(:disabled){color:var(--err);background:color-mix(in srgb,var(--err) 8%,transparent);border-color:transparent}
+.actions,.save-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.actions{margin-top:24px}
+.actions span{flex:1 1 160px}
+.save-bar{position:sticky;bottom:12px;padding:14px 20px;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 4px 16px #15274708;z-index:2}
+.save-row{justify-content:space-between}
+#draftHint{color:var(--muted);font-size:13px;flex:1;min-width:100px}
+#draftHint.dirty{color:var(--warn)}
+.msg{display:none;padding:12px 14px;font-size:13px;line-height:1.65;color:var(--ok);background:var(--panel2);border-radius:9px;margin:12px 0;overflow-wrap:anywhere}
+.msg.err{color:var(--err)}
+.save-bar .msg{margin-top:0}
+.safety{display:flex;align-items:flex-start;gap:8px;font-size:12px;margin:20px 4px}
+.safety svg{width:15px}
+code{font-family:ui-monospace,monospace;color:var(--metric)}
+.advanced{border-top:1px solid var(--line);padding:15px 0}
+#notify .row+.advanced{margin-top:24px}
+.advanced summary{cursor:pointer;font-weight:600;font-size:15px}
+.subhead,.regime-bar{font-size:13px;line-height:1.8;color:var(--metric);margin:12px 0}
+.subhead span{display:block}
+.regime-bar{background:var(--panel2);border-radius:9px;padding:12px 16px}
+#ntHistory{overflow-wrap:anywhere;color:var(--muted)}
+@media(max-width:1020px){
+ body.settings{padding-left:176px}
+ .settings-nav{width:176px;padding-inline:10px}
+ .settings-nav .brand{font-size:17px}
+ main{padding:22px 18px}
+ .card{padding:22px}
+ .row{gap:16px}
+ .status button.clear{margin-left:0}
+}
+@media(max-width:800px){
+ body.settings{padding:0;display:flex;flex-direction:column}
+ .settings-header{order:-1;min-height:56px;padding:10px 16px;gap:9px}
+ h1{font-size:18px}
+ .settings-header a{display:flex;padding:5px}
+ #inst,.settings-nav :is(.brand,.group,.back,.tools){display:none}
+ .settings-nav{position:sticky;top:0;z-index:4;width:100%;background:var(--panel);border-bottom:1px solid var(--line);padding:0;color:var(--muted)}
+ #categories{display:grid;grid-template-columns:repeat(5,1fr);gap:0}
+ #categories a{display:flex;flex-direction:column;gap:5px;font-size:12px;padding:10px 0;border-radius:0;border-bottom:2px solid transparent}
+ #categories a:hover,#categories a[aria-current]{background:var(--tint);color:var(--accent);border-bottom-color:var(--accent)}
+ #categories a.unsaved::after{right:9px;top:8px;background:var(--orange)}
+ main{width:100%;padding:14px 12px 24px}
+ .card{padding:18px;margin-bottom:12px}
+ h2{font-size:19px}
+ .desc{margin-bottom:14px}
+ .status{gap:6px;padding:10px;margin-bottom:17px;font-size:12px}
+ .status>span:first-child{display:none}
+ .status button.clear{margin-left:auto}
+ .actions{margin-top:16px;gap:8px}
+ .actions button{font-size:13px}
+ .save-bar{bottom:0;border-radius:12px;padding:11px 14px calc(11px + env(safe-area-inset-bottom));box-shadow:0 -3px 18px #0b163509}
+ #draftHint{font-size:12px}
+ .mobile-tools{display:flex;justify-content:space-around;gap:6px;border-top:1px solid var(--line);padding:12px 0}
+ .mobile-tools a{font-size:12px;padding:8px 2px;gap:4px;color:var(--metric)}
+ .mobile-tools .ui-icon{width:16px}
+ input,select,input.mono,select.mono{font-size:16px;min-height:44px}
+}
+@media(max-width:600px){
+ .row{grid-template-columns:minmax(0,1fr);gap:12px}
+ .card{padding:15px}
+ label{margin-bottom:4px}
+ .status{padding:8px;margin-bottom:12px}
+ .desc{font-size:12px;margin-bottom:10px}
+ .save-bar{position:static}
+ .safety{margin:12px 2px}
+ .status [id$="Mask"]{display:none}
+ .status button.clear{margin-left:auto}
+ .row>div:has(#llm_api_key){order:0}
+ #notify .actions button.primary{width:100%}
+ .status button.clear{padding:4px}
 }
 </style>
 </head>
-<body>
-<div class="wrap">
-<header>
-  <h1>Key 配置 <span>/ SETTINGS</span></h1>
-  <span class="badge"><i class="dot" id="apiDot"></i><span id="apiText">检查中…</span></span>
-  <span class="badge">实例 <span id="inst">—</span></span>
-  <span class="grow"></span>
-  <a href="/static/jobs.html"><button>调度管理</button></a>
-  <a href="/static/ops.html"><button style="margin-left:6px">运行监控</button></a>
-  <a href="/"><button style="margin-left:6px">返回主界面</button></a>
-</header>
-
-<div id="alert"></div>
-
-<form id="form" autocomplete="off">
-  <section class="card">
-    <h2>AI 解读（OpenAI 兼容接口）</h2>
-    <p class="desc">用于盘后批量解读与页内追问。不填也能跑，会自动退到本地规则归因。</p>
+<body class="settings">
+  <aside class="settings-nav">
+    <a class="brand" href="/" aria-label="AIStock4A 大盘"><svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="#3865fa"/><path d="M7 23l9-15 10 16h-5l-5-8-4 7z" fill="white"/><circle cx="25" cy="10" r="2.5" fill="#91dfff"/></svg><span>AIStock<span>4A</span></span></a>
+    <div class="group">系统设置</div>
+    <nav id="categories" aria-label="配置分类">
+      <a href="#model" data-view="model"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3v3m8-3v3M8 18v3m8-3v3M3 8h3m-3 8h3M18 8h3m-3 8h3M6 6h12v12H6zM10 10h4v4h-4z"/></svg><span>AI 模型</span></a>
+      <a href="#search" data-view="search"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6"/></svg><span>联网检索</span></a>
+      <a href="#data" data-view="data"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6c0-4 16-4 16 0S4 10 4 6v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0"/></svg><span>数据源</span></a>
+      <a href="#notify" data-view="notify"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 10a6 6 0 1 1 12 0c0 5 2 5 2 7H4c0-2 2-2 2-7M10 20q2 2 4 0"/></svg><span>盘中提醒</span></a>
+      <a href="#general" data-view="general"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h7m4 0h5M4 17h3m4 0h9M15 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M11 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg><span>通用设置</span></a>
+    </nav>
+    <div class="group">管理工具</div>
+    <nav class="tools" aria-label="管理工具">
+      <a href="/static/autotrade.html"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16l-4-4m4 14H4l4 4"/></svg>自动交易</a>
+      <a href="/static/jobs.html"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l4 2"/></svg>调度任务</a>
+      <a href="/static/ops.html"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>运行监控</a>
+    </nav>
+    <a class="back" href="/"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4l7-7m-7 7 7 7"/></svg>返回主界面</a>
+  </aside>
+  <header class="settings-header">
+    <a href="/" aria-label="返回主界面"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4l7-7m-7 7 7 7"/></svg></a>
+    <h1>系统设置</h1>
+    <div class="connection"><i class="dot" id="apiDot"></i><span id="apiText">正在连接</span></div>
+    <span id="inst"></span>
+  </header>
+  <main>
+    <div id="alert" role="alert"></div>
+    <form id="form" autocomplete="off">
+  <section class="card" data-section="model">
+    <h2>AI 模型</h2>
+    <p class="desc">用于盘后解读和页内追问。支持 OpenAI 兼容接口，未配置时使用本地规则。</p>
     <div class="status">
-      <span>当前状态</span><span class="chip no" id="llmChip">检查中…</span>
+      <span>密钥状态</span><span class="chip no" id="llmChip">检查中…</span>
       <span id="llmMask"></span><span id="llmSource"></span>
       <button type="button" class="clear" onclick="clearKey('llm.api_key')">清除已存密钥</button>
     </div>
     <div class="row">
       <div>
-        <label>服务商预设 <b>（自动填接口地址与模型）</b></label>
+        <label for="preset">服务商预设</label>
         <select id="preset" class="mono" onchange="applyPreset()"></select>
       </div>
       <div>
-        <label>接口地址 <b>base_url</b></label>
+        <label for="llm_base_url">接口地址</label>
         <input id="llm_base_url" class="mono" placeholder="https://api.deepseek.com/v1">
       </div>
       <div>
-        <label>模型名 <b>model</b></label>
+        <label for="llm_model">模型名称</label>
         <input id="llm_model" class="mono" placeholder="deepseek-chat">
       </div>
       <div>
-        <label>密钥 <b>api_key</b>（留空 = 保持现有值，永不回显）</label>
+        <label for="llm_api_key">API 密钥 <b>留空保留已存密钥</b></label>
         <input id="llm_api_key" type="password" class="mono" autocomplete="new-password"
                placeholder="未设置，粘贴后保存">
       </div>
       <div>
-        <label>采样温度 <b>temperature</b>（0 ~ 2）</label>
+        <label for="llm_temperature">采样温度 <b>0 – 2</b></label>
         <input id="llm_temperature" type="number" step="0.1" min="0" max="2" class="mono" placeholder="0.4">
       </div>
     </div>
     <div class="actions">
-      <button type="button" onclick="runTest('llm')">测试 LLM 连通性</button>
-      <span class="hint" id="llmTestHint"></span>
+      <button type="button" onclick="runTest('llm')">测试模型连接</button>
+      <span class="hint" role="status" id="llmTestHint">测试使用已保存的配置</span>
     </div>
   </section>
 
-  <section class="card">
-    <h2>资讯联网检索</h2>
-    <p class="desc">默认 <code>none</code> 档只抓固定公开源、不需要任何 Key；需要更广的事实检索时才填。</p>
+  <section class="card" data-section="search">
+    <h2>联网检索</h2>
+    <p class="desc">选择 none 时只采集固定公开源，无需填写检索密钥。</p>
     <div class="status">
-      <span>当前状态</span><span class="chip no" id="searchChip">检查中…</span>
+      <span>密钥状态</span><span class="chip no" id="searchChip">检查中…</span>
       <span id="searchMask"></span><span id="searchSource"></span>
       <button type="button" class="clear" onclick="clearKey('search.api_key')">清除已存密钥</button>
     </div>
     <div class="row">
       <div>
-        <label>检索档 <b>SEARCH_PROVIDER</b></label>
+        <label for="SEARCH_PROVIDER">检索模式</label>
         <select id="SEARCH_PROVIDER" class="mono"></select>
       </div>
       <div>
-        <label>检索服务 <b>backend</b></label>
+        <label for="search_backend">检索服务</label>
         <select id="search_backend" class="mono">
           <option value="tavily">tavily</option>
           <option value="serper">serper</option>
@@ -204,99 +224,144 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
         </select>
       </div>
       <div>
-        <label>检索密钥 <b>api_key</b>（留空 = 保持现有值）</label>
+        <label for="search_api_key">检索密钥 <b>留空保留已存密钥</b></label>
         <input id="search_api_key" type="password" class="mono" autocomplete="new-password"
                placeholder="未设置，粘贴后保存">
       </div>
       <div>
-        <label>自定义接口 <b>url</b>（generic 档用，含 {query} 占位）</label>
+        <label for="search_url">自定义接口 <b>url</b>（generic 档用，含 {query} 占位）</label>
         <input id="search_url" class="mono" placeholder="可留空">
       </div>
       <div>
-        <label>结果路径 <b>results_path</b></label>
+        <label for="search_results_path">结果路径 <b>results_path</b></label>
         <input id="search_results_path" class="mono" placeholder="results">
       </div>
       <div>
-        <label>单轮最多查询数 <b>max_queries</b></label>
+        <label for="search_max_queries">单轮最多查询数 <b>max_queries</b></label>
         <input id="search_max_queries" type="number" min="1" max="20" class="mono" placeholder="4">
       </div>
       <div>
-        <label>单次结果上限 <b>max_results</b></label>
+        <label for="search_max_results">单次结果上限 <b>max_results</b></label>
         <input id="search_max_results" type="number" min="1" max="20" class="mono" placeholder="5">
       </div>
     </div>
     <div class="actions">
-      <button type="button" onclick="runTest('search')">测试检索连通性</button>
-      <span class="hint" id="searchTestHint"></span>
+      <button type="button" onclick="runTest('search')">测试检索连接</button>
+      <span class="hint" role="status" id="searchTestHint">测试使用已保存的配置</span>
     </div>
   </section>
 
-  <section class="card">
-    <h2>产出通道</h2>
-    <p class="desc">决定盘后批处理用哪一档 producer 生成解读；档位改动会同步到当前进程，无需重启。</p>
+  <section class="card" data-section="data">
+    <h2>Tushare</h2>
+    <p class="desc">行情 / 申万资金流的付费兜底源（东财限流时启用）。不填则沿用环境变量或仓库根 <code>.env</code> 里的 <code>TUSHARE_TOKEN</code>；在此保存后写入本机密钥文件，即时生效、无需重启。</p>
+    <div class="status">
+      <span>密钥状态</span><span class="chip no" id="tushareChip">检查中…</span>
+      <span id="tushareMask"></span><span id="tushareSource"></span>
+      <button type="button" class="clear" onclick="clearKey('tushare.token')">清除已存密钥</button>
+    </div>
     <div class="row">
       <div>
-        <label>AI 解读通道 <b>PRODUCER</b></label>
+        <label for="tushare_token">Token（留空保留已存值）</label>
+        <input id="tushare_token" type="password" class="mono" autocomplete="new-password"
+               placeholder="未设置，粘贴后保存">
+      </div>
+    </div>
+    <div class="hint" style="margin-top:9px">Token 到 <code>tushare.pro</code> 账户页获取；本页写入 <code>.secrets/tushare.json</code>，与 <code>.env</code> 旧值不冲突且文件优先。清除本页密钥后会回退到 <code>.env</code> 旧值。</div>
+    <div class="actions">
+      <button type="button" id="tushareSaveBtn" onclick="saveTushare()">保存 Tushare Token</button>
+      <span class="hint" id="tushareSaveHint">即时生效，无需重启</span>
+    </div>
+    <div class="msg" id="tushareMsg"></div>
+  </section>
+
+  <section class="card" data-section="data">
+    <h2>同花顺金融 API</h2>
+    <p class="desc">资讯兜底源：<b>快讯 + 热门专题</b>已接入 <code>none</code> 档固定源，排在东财/新浪之后；个股新闻/公告需股票代码映射暂未接。无 Key 自动跳过，大盘申万资金流永不使用该源。</p>
+    <div class="status">
+      <span>密钥状态</span><span class="chip no" id="hithinkChip">检查中…</span>
+      <span id="hithinkMask"></span><span id="hithinkSource"></span>
+      <button type="button" class="clear" onclick="clearKey('hithink.api_key')">清除已存密钥</button>
+    </div>
+    <div class="row">
+      <div>
+        <label for="hithink_api_key">API Key（留空保留已存值）</label>
+        <input id="hithink_api_key" type="password" class="mono" autocomplete="new-password"
+               placeholder="未设置，粘贴后保存">
+      </div>
+    </div>
+    <div class="hint" style="margin-top:9px">Key 到 <code>fuyao.aicubes.cn/admin</code> 申请；保存后可用 <code>python tools/probe_hithink.py</code> 实测字段口径。</div>
+    <div class="actions">
+      <button type="button" id="hithinkSaveBtn" onclick="saveHithink()">保存同花顺 Key</button>
+      <span class="hint" id="hithinkSaveHint">即时生效，无需重启</span>
+    </div>
+    <div class="msg" id="hithinkMsg"></div>
+  </section>
+
+  <section class="card" data-section="general">
+    <h2>通用设置</h2>
+    <p class="desc">选择盘后解读方式和界面主题。保存后刷新主界面即可看到新主题。</p>
+    <div class="row">
+      <div>
+        <label for="PRODUCER">盘后解读通道</label>
         <select id="PRODUCER" class="mono"></select>
       </div>
       <div>
-        <label>界面风格 <b>UI theme</b>（保存后主界面刷新生效）</label>
+        <label for="theme">界面主题</label>
         <select id="theme" class="mono">
           <option value="light">浅色 · 默认</option>
           <option value="dark">深色</option>
         </select>
       </div>
-      <div style="display:flex;align-items:flex-end;gap:9px">
-        <button type="submit" class="primary">保存配置</button>
-        <span class="hint">保存后即时生效</span>
-      </div>
     </div>
-    <div class="msg" id="msg"></div>
   </section>
+  <div class="save-bar">
+    <div id="msg" class="msg" role="status"></div>
+    <div class="save-row">
+      <span id="draftHint" aria-live="polite"></span>
+      <button type="submit" class="primary" disabled>保存配置</button>
+    </div>
+  </div>
 </form>
 
-<section class="card" id="notify" style="margin-top:14px">
-  <h2>盘中买卖点提醒（Webhook）</h2>
-  <p class="desc">
-    随后端自动启动，交易日盘中（09:30–11:30 / 13:00–15:00）按间隔巡检，非交易时段自动休眠，未配置 Webhook 时自动待机。<br/>
-    <b>监控范围</b>：持仓动态止损/滚动止盈（含早盘跌破）+ 放量破位卖点（09:45 后）；自选股与全市场临界池放量突破买点（默认 A 档 ≥ 80，09:45 预警 + 14:35 尾盘确认）；14:40 若当日无买点自动推送一条尾盘小结。按日去重，重启不重发。
-  </p>
+<section class="card" id="notify" data-section="notify">
+  <h2>盘中提醒</h2>
+  <p class="desc">交易时段自动巡检持仓、自选股和全市场临界池。休市时自动等待，未配置通知渠道时待机。</p>
   <div class="status">
     <span>守护状态</span><span class="chip no" id="ntStateChip">检查中…</span>
     <span id="ntStateNote"></span>
     <span id="ntLastScan" style="margin-left:auto"></span>
   </div>
-  <div class="row" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+  <div class="row">
     <div>
-      <label>自动巡检开关 <b>INTRADAY_ALERT_ENABLED</b></label>
-      <select id="nt_enabled" class="mono">
+      <label for="nt_enabled">自动巡检开关 </label>
+        <select id="nt_enabled" class="mono">
         <option value="1">开启（随后端自动运行）</option>
         <option value="0">暂停</option>
       </select>
     </div>
     <div>
-      <label>巡检间隔 <b>秒（15 ~ 600）</b></label>
-      <input id="nt_interval" type="number" min="15" max="600" class="mono" placeholder="60">
+      <label for="nt_interval">巡检间隔 <b>秒（15 ~ 600）</b></label>
+        <input id="nt_interval" type="number" min="15" max="600" class="mono" placeholder="60">
     </div>
     <div>
-      <label>飞书 Webhook <b id="nt_feishu_st"></b></label>
-      <input id="nt_feishu_url" type="password" class="mono" autocomplete="new-password" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/…">
+      <label for="nt_feishu_url">飞书 Webhook <b id="nt_feishu_st"></b></label>
+        <input id="nt_feishu_url" type="password" class="mono" autocomplete="new-password" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/…">
     </div>
     <div>
-      <label>飞书加签密钥（可选）<b id="nt_feishu_sec_st"></b></label>
-      <input id="nt_feishu_sec" type="password" class="mono" autocomplete="new-password" placeholder="未设置（留空不改）">
+      <label for="nt_feishu_sec">飞书加签密钥（可选）<b id="nt_feishu_sec_st"></b></label>
+        <input id="nt_feishu_sec" type="password" class="mono" autocomplete="new-password" placeholder="未设置（留空不改）">
     </div>
     <div>
-      <label>钉钉 Webhook <b id="nt_dingtalk_st"></b></label>
-      <input id="nt_dingtalk_url" type="password" class="mono" autocomplete="new-password" placeholder="https://oapi.dingtalk.com/robot/send?access_token=…">
+      <label for="nt_dingtalk_url">钉钉 Webhook <b id="nt_dingtalk_st"></b></label>
+        <input id="nt_dingtalk_url" type="password" class="mono" autocomplete="new-password" placeholder="https://oapi.dingtalk.com/robot/send?access_token=…">
     </div>
     <div>
-      <label>钉钉加签密钥（可选）<b id="nt_dingtalk_sec_st"></b></label>
-      <input id="nt_dingtalk_sec" type="password" class="mono" autocomplete="new-password" placeholder="SEC…（留空不改）">
+      <label for="nt_dingtalk_sec">钉钉加签密钥（可选）<b id="nt_dingtalk_sec_st"></b></label>
+        <input id="nt_dingtalk_sec" type="password" class="mono" autocomplete="new-password" placeholder="SEC…（留空不改）">
     </div>
     <div>
-      <label>企业微信 Webhook <b id="nt_wecom_st"></b></label>
-      <input id="nt_wecom_url" type="password" class="mono" autocomplete="new-password" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…">
+      <label for="nt_wecom_url">企业微信 Webhook <b id="nt_wecom_st"></b></label>
+        <input id="nt_wecom_url" type="password" class="mono" autocomplete="new-password" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…">
     </div>
     <div style="display:flex;align-items:flex-end;gap:6px;flex-wrap:wrap">
       <button type="button" class="clear nt-write-btn" onclick="clearNotify('feishu')">清飞书</button>
@@ -304,77 +369,81 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
       <button type="button" class="clear nt-write-btn" onclick="clearNotify('wecom')">清企微</button>
     </div>
   </div>
-  <div class="subhead">全市场精选买点与大盘策略 <span>复用盘后临界池 · 仅走腾讯批量快照，不消耗同花顺备源额度</span></div>
-  <div class="row" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
+  <details class="advanced"><summary>全市场买点与大盘策略</summary>
+  <div class="subhead">推送策略 <span>复用盘后临界池 · 腾讯批量快照，触发时可用同花顺复核</span></div>
+  <div class="row">
     <div>
-      <label>全市场推送时机 <b>market_mode</b></label>
-      <select id="nt_market_mode" class="mono">
+      <label for="nt_market_mode">全市场推送时机</label>
+        <select id="nt_market_mode" class="mono">
         <option value="alert_confirm">09:45 预警 + 14:35 确认（推荐）</option>
         <option value="confirm_only">仅 14:35 尾盘确认</option>
         <option value="off">关闭（仅推持仓与自选）</option>
       </select>
     </div>
     <div>
-      <label>最低质量档位 <b>market_min_grade</b></label>
-      <select id="nt_market_min_grade" class="mono">
+      <label for="nt_market_min_grade">最低质量档位</label>
+        <select id="nt_market_min_grade" class="mono">
         <option value="A">仅 A 档（质量分 ≥ 80）</option>
         <option value="B">A + B 档（质量分 ≥ 60）</option>
       </select>
     </div>
     <div>
-      <label>全市场扫描间隔 <b>秒（60 ~ 1800）</b></label>
-      <input id="nt_market_interval" type="number" min="60" max="1800" step="30" class="mono" placeholder="180">
+      <label for="nt_market_interval">全市场扫描间隔 <b>秒（60 ~ 1800）</b></label>
+        <input id="nt_market_interval" type="number" min="60" max="1800" step="30" class="mono" placeholder="180">
     </div>
     <div>
-      <label>每日全市场推送上限 <b>只（1 ~ 50）</b></label>
-      <input id="nt_market_cap" type="number" min="1" max="50" class="mono" placeholder="15">
+      <label for="nt_market_cap">每日全市场推送上限 <b>只（1 ~ 50）</b></label>
+        <input id="nt_market_cap" type="number" min="1" max="50" class="mono" placeholder="15">
     </div>
     <div>
-      <label>大盘 S4 下跌期策略 <b>s4_policy</b></label>
-      <select id="nt_s4_policy" class="mono">
+      <label for="nt_s4_policy">大盘 S4 下跌期策略</label>
+        <select id="nt_s4_policy" class="mono">
         <option value="light_10">轻仓 10% 试错（照常推送）</option>
         <option value="observe">仅推送观察（建议 0 股）</option>
         <option value="mute">暂停所有买点推送</option>
       </select>
     </div>
     <div>
-      <label>14:40 无买点尾盘小结 <b>daily_summary</b></label>
-      <select id="nt_daily_summary" class="mono">
+      <label for="nt_daily_summary">14:40 无买点尾盘小结</label>
+        <select id="nt_daily_summary" class="mono">
         <option value="1">开启（无买点时推 1 条）</option>
         <option value="0">关闭</option>
       </select>
     </div>
   </div>
-  <div class="subhead">资金与仓位提示（以损定仓） <span>按大盘上限、单票上限与止损幅度折算 A 股整手（科创板 200 股起），仅供参考</span></div>
-  <div class="row" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
+  </details>
+  <details class="advanced"><summary>资金与仓位提示</summary>
+  <div class="subhead">仓位预算 <span>按大盘上限、单票上限与止损幅度折算 A 股整手（科创板 200 股起），仅供参考</span></div>
+  <div class="row">
     <div>
-      <label>总资金 <b>元（1,000 ~ 1 亿）</b></label>
-      <input id="nt_capital" type="number" min="1000" max="100000000" step="1000" class="mono" placeholder="50000">
+      <label for="nt_capital">总资金 <b>元（1,000 ~ 1 亿）</b></label>
+        <input id="nt_capital" type="number" min="1000" max="100000000" step="1000" class="mono" placeholder="50000">
     </div>
     <div>
-      <label>最大持仓只数 <b>只（1 ~ 50）</b></label>
-      <input id="nt_max_pos" type="number" min="1" max="50" class="mono" placeholder="3">
+      <label for="nt_max_pos">最大持仓只数 <b>只（1 ~ 50）</b></label>
+        <input id="nt_max_pos" type="number" min="1" max="50" class="mono" placeholder="3">
     </div>
     <div>
-      <label>单票最大仓位 <b>%（5 ~ 100）</b></label>
-      <input id="nt_max_single_pct" type="number" min="5" max="100" step="1" class="mono" placeholder="30">
+      <label for="nt_max_single_pct">单票最大仓位 <b>%（5 ~ 100）</b></label>
+        <input id="nt_max_single_pct" type="number" min="5" max="100" step="1" class="mono" placeholder="30">
     </div>
     <div>
-      <label>单笔最大止损风险 <b>%（0.2 ~ 10）</b></label>
-      <input id="nt_risk_pct" type="number" min="0.2" max="10" step="0.1" class="mono" placeholder="1.5">
+      <label for="nt_risk_pct">单笔最大止损风险 <b>%（0.2 ~ 10）</b></label>
+        <input id="nt_risk_pct" type="number" min="0.2" max="10" step="0.1" class="mono" placeholder="1.5">
     </div>
     <div>
-      <label>按大盘阶段限总仓位 <b>regime_cap</b></label>
-      <select id="nt_regime_cap" class="mono">
+      <label for="nt_regime_cap">按大盘阶段限总仓位</label>
+        <select id="nt_regime_cap" class="mono">
         <option value="1">开启（S1:20% S2:80% S3:40% S4:10%）</option>
         <option value="0">关闭（不按大盘限仓）</option>
       </select>
     </div>
     <div>
-      <label>最小开仓门槛 <b>元（100 ~ 50,000）</b></label>
-      <input id="nt_min_order" type="number" min="100" max="50000" step="100" class="mono" placeholder="2000">
+      <label for="nt_min_order">最小开仓门槛 <b>元（100 ~ 50,000）</b></label>
+        <input id="nt_min_order" type="number" min="100" max="50000" step="100" class="mono" placeholder="2000">
     </div>
   </div>
+  </details>
   <div class="regime-bar" id="ntRegimeLine">正在读取大盘阶段与仓位预算…</div>
   <div class="actions" style="flex-wrap:wrap;gap:8px">
     <button type="button" class="primary nt-write-btn" onclick="saveNotify()">保存提醒配置</button>
@@ -388,25 +457,13 @@ footer{margin-top:15px;color:var(--sub);font-size:11px;line-height:1.7;
   <div id="ntHistory" style="margin-top:10px;font-size:12px"></div>
 </section>
 
-<div class="safe">
-  <b>安全须知</b>：密钥只写入本机 <code>backend/data/.secrets/*.json</code>（已被 .gitignore 排除），
-  本页面与所有接口<b>永不回显明文</b>，只显示掩码；配置接口只接受 <code>127.0.0.1</code> 本机请求，
-  且只提供 POST 端点。<b>不要把密钥贴进聊天、截图或提交记录</b>；一旦泄露请立即到服务商后台轮换。
-  服务默认只监听 127.0.0.1，请勿把 <code>HOST</code> 改成 <code>0.0.0.0</code> 直接暴露公网。
-</div>
-
-<footer>
-  配置页是静态文件，走已有 <code>/static</code> 挂载；配置接口为
-  <code>POST /api/config/state</code> · <code>POST /api/config/save</code> ·
-  <code>POST /api/config/test</code>，另有一个只读的 <code>GET /api/ui/theme</code> 给主页面同步风格，
-  仅新增 POST 端点，GET 路由集合不变。<br>
-  设 <code>CONFIG_API_ENABLED=0</code> 可整体关闭配置能力；密钥文件也可用
-  <code>python -m tools.set_llm_key</code> 命令行维护。<br>
-  主界面右上角齿轮入口可在密钥配置、自动交易、调度任务管理、运行监控之间切换；
-  自动交易已独立为 <code>/static/autotrade.html</code> 页面，本页不再承载；
-  从静态预览打开时 <code>?api=</code> 会自动透传，不会回退到任何固定端口。
-</footer>
-</div>
+<div class="safety"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg><span>密钥只显示掩码。留空可保留已存值，请勿分享密钥或带有敏感信息的截图。</span></div>
+    <nav class="mobile-tools" aria-label="管理工具">
+      <a href="/static/autotrade.html"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16l-4-4m4 14H4l4 4"/></svg>自动交易</a>
+      <a href="/static/jobs.html"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l4 2"/></svg>调度任务</a>
+      <a href="/static/ops.html"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>运行监控</a>
+    </nav>
+  </main>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -430,7 +487,7 @@ const API_BASE = (() => {
   return '';
 })();
 const apiSuffix = () => API_BASE ? ('?api=' + encodeURIComponent(API_BASE)) : '';
-document.querySelectorAll('header a[href^="/static/"]').forEach(a => { a.href += apiSuffix(); });
+document.querySelectorAll('a[href^="/static/"], a[href="/"]').forEach(a => { a.href += apiSuffix(); });
 
 async function post(path, body) {
   const r = await fetch(API_BASE + path, {
@@ -455,17 +512,26 @@ function showMsg(text, kind) {
 function chip(id, configured, source) {
   const el = $(id);
   el.className = 'chip' + (configured ? '' : ' no');
-  el.textContent = configured ? ('已配 · ' + source) : '未配';
+  el.textContent = configured ? ('已配置 · ' + ({env:'环境变量', file:'密钥文件', both:'多个来源'}[source] || source || '已保存')) : '未配置';
 }
 
 function fill(s) {
   STATE = s;
   $('apiDot').className = 'dot ok';
-  $('apiText').textContent = '配置接口已启用（仅本机）';
+  $('apiText').textContent = '配置已连接';
   chip('llmChip', s.llm.configured, s.llm.source);
   chip('searchChip', s.search.configured, s.search.source);
+  chip('tushareChip', !!(s.tushare && s.tushare.configured), s.tushare && s.tushare.source);
+  chip('hithinkChip', !!(s.hithink && s.hithink.configured), s.hithink && s.hithink.source);
   $('llmMask').textContent = s.llm.masked ? ('掩码 ' + s.llm.masked) : '';
   $('searchMask').textContent = s.search.masked ? ('掩码 ' + s.search.masked) : '';
+  $('tushareMask').textContent = (s.tushare && s.tushare.masked) ? ('掩码 ' + s.tushare.masked) : '';
+  $('tushareSource').textContent = !s.tushare ? '' : s.tushare.source === 'both'
+    ? '（环境变量/.env 与密钥文件都有值，文件优先）'
+    : s.tushare.source === 'env' ? '（当前来自环境变量或 .env，本页未存）' : '';
+  $('hithinkMask').textContent = (s.hithink && s.hithink.masked) ? ('掩码 ' + s.hithink.masked) : '';
+  $('hithinkSource').textContent = s.hithink && s.hithink.source === 'both'
+    ? '（环境变量与密钥文件都有值，文件优先）' : '';
   $('llmSource').textContent = s.llm.source === 'both'
     ? '（环境变量与密钥文件都有值，文件优先）' : '';
   $('searchSource').textContent = s.search.source === 'both'
@@ -501,6 +567,13 @@ function fill(s) {
   $('search_max_queries').value = s.search.max_queries ?? 4;
   $('search_max_results').value = s.search.max_results ?? 5;
 
+  $('tushare_token').value = '';
+  $('tushare_token').placeholder = (s.tushare && s.tushare.masked)
+    ? ('已保存：' + s.tushare.masked + '（留空不改）') : '未设置，粘贴后保存';
+  $('hithink_api_key').value = '';
+  $('hithink_api_key').placeholder = (s.hithink && s.hithink.masked)
+    ? ('已保存：' + s.hithink.masked + '（留空不改）') : '未设置，粘贴后保存';
+
   const theme = (s.ui && s.ui.theme) || 'light';
   $('theme').value = theme;
   document.documentElement.dataset.theme = theme;
@@ -518,18 +591,23 @@ function applyPreset() {
 async function loadState() {
   try {
     fill(await post('/api/config/state'));
+    $('alert').replaceChildren();
+    $('form').querySelector('[type=submit]').disabled = false;
+    remember($('form'));
   } catch (e) {
     $('apiDot').className = 'dot warn';
     $('apiText').textContent = '配置接口不可用';
-    $('alert').innerHTML = '<div class="msg warn" style="display:block">无法读取配置状态：' +
-      esc(e.message) + '。<br/>请确认：① 服务是较新版本；② 通过服务自己的地址打开（同源）；' +
-      '③ <code>CONFIG_API_ENABLED</code> 未设为 0；④ <code>HOST</code> 仍是 127.0.0.1。</div>';
+    $('alert').innerHTML = '<div class="msg warn" role="alert" style="display:block">无法读取配置。' +
+      esc(e.message) + '。请检查登录权限与配置服务。 <button type="button" id="retryConfig">重新加载</button></div>';
+    $('retryConfig').onclick = loadState;
   }
 }
 
 $('form').addEventListener('submit', async ev => {
   ev.preventDefault();
   const btn = $('form').querySelector('button[type=submit]');
+  if (btn.disabled || !STATE) return;
+  $('form').inert = true;
   btn.disabled = true;
   showMsg('正在保存…', '');
   const payload = {
@@ -547,6 +625,12 @@ $('form').addEventListener('submit', async ev => {
       max_queries: $('search_max_queries').value,
       max_results: $('search_max_results').value
     },
+    tushare: {
+      token: $('tushare_token').value.trim()
+    },
+    hithink: {
+      api_key: $('hithink_api_key').value.trim()
+    },
     switches: {
       PRODUCER: $('PRODUCER').value,
       SEARCH_PROVIDER: $('SEARCH_PROVIDER').value
@@ -558,8 +642,11 @@ $('form').addEventListener('submit', async ev => {
   try {
     const d = await post('/api/config/save', payload);
     fill(d.state);
+    remember($('form'));
     $('llm_api_key').value = '';
     $('search_api_key').value = '';
+    $('tushare_token').value = '';
+    $('hithink_api_key').value = '';
     const changed = (d.changed || []).length ? esc(d.changed.join('、')) : '无变更';
     const themeTip = (d.changed || []).includes('ui.theme')
       ? '<br/>界面风格已切换；主界面刷新后同步。' : '';
@@ -568,16 +655,130 @@ $('form').addEventListener('submit', async ev => {
     showMsg('<b>保存失败：</b>' + esc(e.message), 'err');
   } finally {
     btn.disabled = false;
+    $('form').inert = false;
+    updateDrafts();
   }
 });
 
+// Tushare Token 就地保存：只提交 tushare 字段，不影响同页其它密钥/档位。
+async function saveTushare() {
+  const btn = $('tushareSaveBtn');
+  const m = $('tushareMsg');
+  const token = $('tushare_token').value.trim();
+  if (!token) {
+    m.className = 'msg warn';
+    m.innerHTML = '请先粘贴 Token，留空会保留现有值。';
+    m.style.display = 'block';
+    return;
+  }
+  btn.disabled = true;
+  m.className = 'msg';
+  m.innerHTML = '正在保存…';
+  m.style.display = 'block';
+  try {
+    const d = await post('/api/config/save', {tushare: {token: token}});
+    // 只刷新 Tushare 卡片，避免 fill() 把同页其它尚未保存的输入框清空
+    const ts = (d.state && d.state.tushare) || {};
+    chip('tushareChip', !!ts.configured, ts.source);
+    $('tushareMask').textContent = ts.masked ? ('掩码 ' + ts.masked) : '';
+    $('tushareSource').textContent = ts.source === 'both'
+      ? '（环境变量/.env 与密钥文件都有值，文件优先）'
+      : ts.source === 'env' ? '（当前来自环境变量或 .env，本页未存）' : '';
+    $('tushare_token').value = '';
+    $('tushare_token').placeholder = ts.masked
+      ? ('已保存：' + ts.masked + '（留空不改）') : '未设置，粘贴后保存';
+    m.className = 'msg';
+    m.innerHTML = '<b>已保存。</b>变更：' + esc((d.changed || []).join('、') || '无变更')
+      + '。Token 读取即时生效，无需重启。';
+  } catch (e) {
+    m.className = 'msg err';
+    m.innerHTML = '<b>保存失败：</b>' + esc(e.message);
+  } finally {
+    btn.disabled = false;
+    updateDrafts();
+  }
+}
+
+// 同花顺 Key 就地保存：只提交 hithink 字段，不影响同页其它密钥/档位。
+async function saveHithink() {
+  const btn = $('hithinkSaveBtn');
+  const m = $('hithinkMsg');
+  const key = $('hithink_api_key').value.trim();
+  if (!key) {
+    m.className = 'msg warn';
+    m.innerHTML = '请先粘贴 API Key，留空会保留现有值。';
+    m.style.display = 'block';
+    return;
+  }
+  btn.disabled = true;
+  m.className = 'msg';
+  m.innerHTML = '正在保存…';
+  m.style.display = 'block';
+  try {
+    const d = await post('/api/config/save', {hithink: {api_key: key}});
+    // 只刷新同花顺卡片，避免 fill() 把同页其它尚未保存的输入框清空
+    const hs = (d.state && d.state.hithink) || {};
+    chip('hithinkChip', !!hs.configured, hs.source);
+    $('hithinkMask').textContent = hs.masked ? ('掩码 ' + hs.masked) : '';
+    $('hithinkSource').textContent = hs.source === 'both'
+      ? '（环境变量与密钥文件都有值，文件优先）' : '';
+    $('hithink_api_key').value = '';
+    $('hithink_api_key').placeholder = hs.masked
+      ? ('已保存：' + hs.masked + '（留空不改）') : '未设置，粘贴后保存';
+    m.className = 'msg';
+    m.innerHTML = '<b>已保存。</b>变更：' + esc((d.changed || []).join('、') || '无变更')
+      + '。现在可运行 <code>python tools/probe_hithink.py</code> 实测字段口径。';
+  } catch (e) {
+    m.className = 'msg err';
+    m.innerHTML = '<b>保存失败：</b>' + esc(e.message);
+  } finally {
+    btn.disabled = false;
+    updateDrafts();
+  }
+}
+
 async function clearKey(item) {
-  const who = item.startsWith('llm') ? 'AI 解读' : '资讯检索';
-  if (!confirm('确认清除「' + who + '」已保存的密钥？清除后该通道会退到本地规则，且不可撤销。')) return;
+  const who = item.startsWith('llm') ? 'AI 解读'
+            : item.startsWith('tushare') ? 'Tushare 数据源'
+            : item.startsWith('hithink') ? '同花顺数据源' : '资讯检索';
+  const tip = item.startsWith('tushare')
+    ? '清除后将回退到环境变量/.env 中的 TUSHARE_TOKEN（若仍有值），本页不再保存密钥。'
+    : item.startsWith('hithink')
+    ? '清除后同花顺数据源会自动跳过，现有链路不受影响。'
+    : '清除后该通道会退到本地规则。';
+  if (!confirm('确认清除「' + who + '」已保存的密钥？' + tip + '且不可撤销。')) return;
   try {
     const d = await post('/api/config/save', {clear: [item]});
-    fill(d.state);
-    showMsg('已清除 ' + esc(item) + ' 的密钥，配置即时生效。', 'warn');
+    if (item.startsWith('tushare')) {
+      const ts = (d.state && d.state.tushare) || {};
+      chip('tushareChip', !!ts.configured, ts.source);
+      $('tushareMask').textContent = '';
+      $('tushareSource').textContent = ts.source === 'env' ? '（已回退到环境变量/.env）' : '';
+      $('tushare_token').placeholder = '未设置，粘贴后保存';
+      const m = $('tushareMsg');
+      m.className = 'msg warn';
+      m.innerHTML = '已清除本页保存的 Tushare Token，配置即时生效。'
+        + (ts.configured ? '当前回退到环境变量/.env 中的旧值。' : '');
+      m.style.display = 'block';
+    } else if (item.startsWith('hithink')) {
+      const hs = (d.state && d.state.hithink) || {};
+      chip('hithinkChip', !!hs.configured, hs.source);
+      $('hithinkMask').textContent = '';
+      $('hithinkSource').textContent = hs.source === 'env' ? '（已回退到环境变量/.env）' : '';
+      $('hithink_api_key').placeholder = '未设置，粘贴后保存';
+      const m = $('hithinkMsg');
+      m.className = 'msg warn';
+      m.innerHTML = '已清除同花顺 Key，数据源将自动跳过，配置即时生效。';
+      m.style.display = 'block';
+    } else {
+      const group = item.split('.')[0];
+      const info = d.state[group];
+      chip(group+'Chip', info.configured, info.source);
+      $(group+'Mask').textContent = info.masked ? '掩码 '+info.masked : '';
+      $(group+'Source').textContent = '';
+      $(group+'_api_key').placeholder = info.configured ? '已配置，留空保留现有值' : '未设置，粘贴后保存';
+      showMsg('已清除 ' + esc(item) + ' 的密钥，配置即时生效。', 'warn');
+    }
   } catch (e) {
     showMsg('<b>清除失败：</b>' + esc(e.message), 'err');
   }
@@ -717,6 +918,10 @@ function renderNotifyStatus(s, opts) {
       }
     }
   });
+  if (!keepInputs) {
+    remember($('notify'));
+    _setNtWriteDisabled(false);
+  }
 }
 
 async function loadNotify(opts) {
@@ -759,6 +964,13 @@ function _setNtWriteDisabled(flag) {
 }
 
 async function saveNotify() {
+  const invalid = $('notify').querySelector('input:invalid');
+  if (invalid) {
+    const group = invalid.closest('details');
+    if (group) group.open = true;
+    invalid.reportValidity();
+    return;
+  }
   _setNtWriteDisabled(true);
   showNtMsg('正在保存提醒配置…', '');
   const payload = {
@@ -801,7 +1013,11 @@ async function clearNotify(ch) {
   _setNtWriteDisabled(true);
   try {
     const d = await post('/api/alerts/intraday/config', {clear: [ch]});
-    renderNotifyStatus(d.status);
+    renderNotifyStatus(d.status, {keepInputs:true});
+    for (const suffix of ['url','sec']) {
+      const input = $('nt_'+ch+'_'+suffix);
+      if (input) input.placeholder = '已清除本地配置，留空不改';
+    }
     showNtMsg('已清除「' + esc(names[ch] || ch) + '」的本地配置。', 'warn');
   } catch (e) {
     showNtMsg('<b>清除失败：</b>' + esc(e.message), 'err');
@@ -878,6 +1094,73 @@ async function scanNotifyNow(btn) {
   const el = $(id);
   if (el) el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => updateRegimeLine());
 });
+
+// Each field stays mounted when navigating, including unsaved password inputs.
+const views = Array.from(document.querySelectorAll('#categories a'));
+const sections = Array.from(document.querySelectorAll('[data-section]'));
+const baseline = new Map();
+function remember(root) {
+  root.querySelectorAll('input,select').forEach(el => {
+    baseline.set(el, el.type === 'password' ? '' : el.value);
+  });
+  updateDrafts();
+}
+function changedSections() {
+  const changed = new Set();
+  for (const [el,value] of baseline) {
+    if (el.value !== value) changed.add(el.closest('[data-section]').dataset.section);
+  }
+  return changed;
+}
+function updateDrafts() {
+  const changed = changedSections();
+  const pending = [];
+  for (const link of views) {
+    const dirty = changed.has(link.dataset.view);
+    link.classList.toggle('unsaved',dirty);
+    if (dirty && link.dataset.view !== 'notify') pending.push(link.textContent.trim());
+  }
+  $('draftHint').classList.toggle('dirty', pending.length > 0);
+  $('draftHint').textContent = pending.length ? '待保存 · '+pending.join('、') :
+    '应用全部配置，盘中提醒单独保存。';
+}
+function selectView(view) {
+  if (!views.some(a=>a.dataset.view === view)) view = 'model';
+  for (const link of views) {
+    if (link.dataset.view === view) link.setAttribute('aria-current','page');
+    else link.removeAttribute('aria-current');
+  }
+  for (const panel of sections) panel.hidden = panel.dataset.section !== view;
+  $('form').hidden = view === 'notify';
+  document.title = views.find(a=>a.dataset.view === view).textContent.trim()+' · 系统设置';
+  window.scrollTo(0,0);
+}
+function openHash() {
+  const hash = location.hash.slice(1);
+  selectView(['hithink','tushare'].includes(hash) ? 'data' : hash);
+}
+window.addEventListener('hashchange', openHash);
+window.addEventListener('beforeunload', e => {
+  if (!changedSections().size) return;
+  e.preventDefault();
+  e.returnValue = '';
+});
+$('form').addEventListener('invalid', e => {
+  // The browser must be able to focus an invalid number even in another category.
+  const panel = e.target.closest('[data-section]');
+  if (!panel || !panel.hidden || e.target !== $('form').querySelector(':invalid')) return;
+  history.replaceState(null, '', '#'+panel.dataset.section);
+  selectView(panel.dataset.section);
+}, true);
+document.querySelector('main').addEventListener('input', e => {
+  const isNotify = e.target.closest('#notify');
+  $(isNotify ? 'ntMsg' : 'msg').style.display = 'none';
+  updateDrafts();
+});
+document.querySelector('main').addEventListener('change', updateDrafts);
+openHash();
+updateDrafts();
+_setNtWriteDisabled(true);
 
 loadState();
 loadNotify();

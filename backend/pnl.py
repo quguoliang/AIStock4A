@@ -123,6 +123,12 @@ def row_pnl(row: dict, ref_date: str | None = None) -> dict:
     }
 
 
+def sold_on(entries, day):
+    # 旧台账缺少昨收，不能从整笔累计收益推算当天贡献。
+    return [dict(r, sold=True) for r in entries or [] if day and r.get("date") == day
+            and _num(r.get("day_pnl")) is not None and (_num(r.get("day_base")) or 0) > 0]
+
+
 def group_summary(items: list[dict], realized: list[dict] | None = None,
                   as_of: str | None = None) -> dict:
     """按分组汇总当前持仓 + 已清仓收益。
@@ -137,7 +143,7 @@ def group_summary(items: list[dict], realized: list[dict] | None = None,
         return bag.setdefault(name, dict(
             name=name, count=0, covered=0, missing=0,
             day_pnl=0.0, total_pnl=0.0, market_value=0.0, cost_value=0.0,
-            realized_pnl=0.0, chgs=[]))
+            realized_pnl=0.0, sold_day_pnl=0.0, sold_base=0.0, chgs=[]))
 
     for x in items or []:
         c = cell(group_of(x))
@@ -156,15 +162,21 @@ def group_summary(items: list[dict], realized: list[dict] | None = None,
         if amt is not None:
             cell(group_of(r))["realized_pnl"] += amt
 
+    for r in sold_on(realized, as_of):
+        c = cell(group_of(r))
+        c["sold_day_pnl"] += float(r["day_pnl"])
+        c["sold_base"] += float(r["day_base"])
+
     groups = []
     for c in bag.values():
-        prev_mv = c["market_value"] - c["day_pnl"]
+        prev_mv = c["market_value"] - c["day_pnl"] + c["sold_base"]
+        c["day_pnl"] += c["sold_day_pnl"]
         c["day_pct"] = round(c["day_pnl"] / prev_mv * 100, 2) if prev_mv else None
         c["total_pct"] = round(c["total_pnl"] / c["cost_value"] * 100, 2) if c["cost_value"] else None
         c["all_total"] = round(c["total_pnl"] + c["realized_pnl"], 2)
         c["avg_chg"] = round(sum(c["chgs"]) / len(c["chgs"]), 2) if c["chgs"] else None
         c.pop("chgs", None)
-        for k in ("day_pnl", "total_pnl", "market_value", "cost_value", "realized_pnl"):
+        for k in ("day_pnl", "total_pnl", "market_value", "cost_value", "realized_pnl", "sold_day_pnl", "sold_base"):
             c[k] = round(c[k], 2)
         groups.append(c)
     groups.sort(key=lambda g: (g["name"] == UNGROUPED, -g["market_value"], g["name"]))
@@ -183,9 +195,13 @@ def summarize(rows: list[dict], as_of: str | None = None) -> dict:
 
     day, total = _sum("day_pnl"), _sum("total_pnl")
     mv, cv = _sum("market_value"), _sum("cost_value")
-    realized = round(sum(r["realized_pnl"] for r in load_realized()
+    ledger = load_realized()
+    sold = sold_on(ledger, as_of)
+    realized = round(sum(r["realized_pnl"] for r in ledger
                          if r.get("realized_pnl") is not None), 2)
-    prev_mv = mv - day
+    prev_mv = mv - day + sum(float(r["day_base"]) for r in sold)
+    sold_day = round(sum(float(r["day_pnl"]) for r in sold), 2)
+    day = round(day + sold_day, 2)
     chgs = [_num(r.get("chg")) for r in rows]
     chgs = [c for c in chgs if c is not None]
     rates = [_num(r.get("pnl")) for r in rows]
@@ -194,7 +210,8 @@ def summarize(rows: list[dict], as_of: str | None = None) -> dict:
     return {
         "as_of": as_of,
         "generated_at": datetime.now().isoformat(timespec="seconds"),
-        "groups": group_summary(items, load_realized(), as_of=as_of)["groups"],
+        "sold_items": sold, "sold_day_pnl": sold_day, "day_base": round(prev_mv, 2),
+        "groups": group_summary(items, ledger, as_of=as_of)["groups"],
         "day_pnl": day,
         "total_pnl": total,          # = 持仓盈亏（未实现），字段名保留兼容旧前端
         "realized_pnl": realized,    # 已清仓已实现盈亏合计
@@ -238,6 +255,7 @@ def _slim_item(x: dict) -> dict:
         "code": x.get("code"), "name": x.get("name"), "group": x.get("group"),
         "day_pnl": x.get("day_pnl"), "total_pnl": x.get("total_pnl"),
         "chg": x.get("chg"), "price": x.get("price"),
+        "sold": bool(x.get("sold")),
         "quantity": x.get("quantity"), "day_basis": x.get("day_basis"),
     }
 
@@ -253,7 +271,7 @@ def record(rows: list[dict], date: str | None = None) -> dict:
     rec = {
         "date": date,
         "generated_at": s["generated_at"],
-        "day_pnl": s["day_pnl"],
+        "day_pnl": s["day_pnl"], "sold_day_pnl": s["sold_day_pnl"],
         "total_pnl": s["total_pnl"],
         "realized_pnl": s["realized_pnl"],
         "all_total": s["all_total"],
@@ -261,7 +279,7 @@ def record(rows: list[dict], date: str | None = None) -> dict:
         "cost_value": s["cost_value"],
         "covered": s["covered"],
         "total": s["total"],
-        "items": [_slim_item(x) for x in s["items"]],
+        "items": [_slim_item(x) for x in s["items"] + s["sold_items"]],
     }
     with _lock:
         os.makedirs(DIR, exist_ok=True)
@@ -285,6 +303,12 @@ def calendar(month: str | None = None, rows: list[dict] | None = None,
     那段时间点开日历也能看到个股拆分，不必等到夜里 EOD 跑完。
     """
     daily = load_history()
+    if as_of and rows is not None and as_of == datetime.now().strftime("%Y-%m-%d"):
+        s = summarize(rows, as_of=as_of)
+        if s["sold_items"]:
+            live = dict(s, date=as_of, detail_live=True,
+                        items=[_slim_item(x) for x in s["items"] + s["sold_items"]])
+            daily = [r for r in daily if r.get("date") != as_of] + [live]
     if not month:
         month = (daily[-1]["date"][:7] if daily else datetime.now().strftime("%Y-%m"))
     month = str(month)[:7]
@@ -301,7 +325,7 @@ def calendar(month: str | None = None, rows: list[dict] | None = None,
         today = datetime.now().strftime("%Y-%m-%d")
         if days[-1].get("date") == today:
             s = summarize(rows, as_of=as_of or today)
-            days[-1]["items"] = [_slim_item(x) for x in s["items"]]
+            days[-1]["items"] = [_slim_item(x) for x in s["items"] + s["sold_items"]]
             days[-1]["detail_live"] = True
 
     # 明细从哪一天开始有的：前端据此解释早期日期为什么点开是空的。
@@ -377,6 +401,8 @@ def realized_summary() -> dict:
             "price": p,                              # 卖出价格
             "cost": c,                               # 买入价格（均价）
             "quantity": q,                           # 买入数量 = 卖出数量
+            "day_pnl": r.get("day_pnl"), "day_base": r.get("day_base"),
+            "prev_close": r.get("prev_close"), "day_basis": r.get("day_basis"),
             "realized_pnl": amt,
             # 收益率按买卖价算，与股数无关；成本缺失时不编造
             "ret_pct": round((p / c - 1) * 100, 2) if (p is not None and c) else None,
@@ -520,7 +546,7 @@ def save_note(key: str, note: str | None) -> dict | None:
 
 def record_realized(code: str, name: str | None, price, cost, quantity,
                     date: str | None = None, buy_date: str | None = None,
-                    group: str | None = None) -> dict | None:
+                    group: str | None = None, prev_close=None) -> dict | None:
     """删除持仓时把 (现价 − 成本) × 数量 结转为已实现盈亏。
 
     数量 / 成本 / 现价缺任何一项就只记审计条目（realized_pnl=None），
@@ -542,6 +568,12 @@ def record_realized(code: str, name: str | None, price, cost, quantity,
         "group": group_of({"group": group}),   # 清仓时定格分组，历史统计不随日后改组漂移
         "recorded_at": datetime.now().isoformat(timespec="seconds"),
     }
+    # 卖出只使用实际昨收或新仓成本，绝不用取整的涨跌幅反推。
+    day = row_pnl(dict(entry, added_at=buy_date, prev_close=prev_close), entry["date"])
+    basis = c if day["day_basis"] == "cost" else _num(prev_close)
+    entry.update(prev_close=day["prev_close"], day_basis=day["day_basis"],
+                 day_pnl=day["day_pnl"],
+                 day_base=round(basis * q, 2) if day["day_basis"] and basis else None)
     with _lock:
         os.makedirs(DIR, exist_ok=True)
         rows = load_realized()
@@ -589,7 +621,7 @@ def stats() -> dict:
     """按日 / 按月盈亏统计。
 
     - daily：全部每日记录（一天一条，最多 KEEP_DAYS 条）
-    - monthly：按自然月聚合。月盈亏 = Σ 当月每日盈亏 + Σ 当月已实现结转，
+    - monthly：按自然月聚合。月盈亏 = Σ 当月每日盈亏，已实现结转单列，
       另给月末的持仓盈亏 / 累计盈亏快照。
     """
     daily = load_history()
@@ -620,7 +652,7 @@ def stats() -> dict:
         cell = months[m]
         cell["day_pnl"] = round(cell["day_pnl"], 2)
         cell["realized"] = round(cell["realized"], 2)
-        cell["pnl"] = round(cell["day_pnl"] + cell["realized"], 2)
+        cell["pnl"] = cell["day_pnl"]  # 整笔已实现包含往日浮盈，单列避免重复相加
         monthly.append(cell)
     return {
         "realized_total": realized_total(),

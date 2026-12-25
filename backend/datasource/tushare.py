@@ -4,7 +4,7 @@
     盘中：腾讯（免费实时）→ 东财（口径最全）→ tushare（盘后口径）
     EOD ：东财 → tushare → 腾讯/缓存
 本模块是 tushare 访问的全站唯一实现：
-    · token 只读环境变量 / .env，绝不打印、绝不入 Git
+    · token 读配置页密钥文件（优先）/ 环境变量 / .env，绝不打印、绝不入 Git
     · HTTP 走直连 opener（实测本机代理对 api.tushare.pro 返回 403）
     · 全局滑动窗口限流（TUSHARE_RPM，默认 180 次/分钟）
     · 原始响应统一转成 list[dict]（fields × items 拉平）
@@ -29,7 +29,7 @@ from datasource import nethttp
 from datasource.base import DataSource, normalize_nodes
 from datasource.fallback import RateLimiter
 
-API_URL = "http://api.tushare.pro"
+API_URL = "https://api.tushare.pro"
 DEFAULT_TIMEOUT = 15
 DEFAULT_RPM = 180
 
@@ -45,8 +45,29 @@ class TushareError(RuntimeError):
         super().__init__(f"Tushare {api} 失败 code={code}: {msg}")
 
 
+def _secret_file_token() -> str:
+    """读配置页写入的 .secrets/tushare.json（跟随 DATA_DIR）；每次重读，保存即生效。"""
+    try:
+        from data_paths import DATA_DIR
+        data_dir = DATA_DIR
+    except Exception:                       # 独立脚本可能未把 backend 加入 sys.path
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        raw = (os.environ.get("ASTOCK_DATA_DIR") or "").strip()
+        data_dir = raw if os.path.isabs(raw) else os.path.join(root, raw or "data")
+    try:
+        with open(os.path.join(data_dir, ".secrets", "tushare.json"), encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return ""
+    return str(d.get("token") or "").strip() if isinstance(d, dict) else ""
+
+
 def _token() -> str:
-    """按环境变量 → .env 的顺序取 token；只返回字符串，不记录来源细节。"""
+    """按「密钥文件 → 环境变量 → 内存缓存 → .env」取 token；只返回字符串，不记录来源细节。"""
+    # 配置页写入的文件优先：每次重读，保存即生效；无文件才走历史链路。
+    file_tok = _secret_file_token()
+    if file_tok:
+        return file_tok
     tok = (os.environ.get("TUSHARE_TOKEN") or "").strip()
     if tok:
         return tok
@@ -108,7 +129,7 @@ class TushareClient:
             d = json.loads(r.read().decode("utf-8", "ignore"))
         code = d.get("code")
         if code != 0:
-            msg = str(d.get("msg") or "")[:200]
+            msg = str(d.get("msg") or "").replace(tok, "***")[:200]
             if str(code) in ("40203", "40204") or "频次" in msg or "频率超限" in msg:
                 _CACHE["cooldown:" + api] = (time.time() + 3600.0, True)
             raise TushareError(api, code, msg)
@@ -454,31 +475,19 @@ def _local_sectors() -> list[dict]:
 
 
 def sector_index_bars(bk: str, limit: int = 500) -> list[dict]:
-    """东财板块 BK → 本地申万二级 → sw_daily 日 K（补板块 K 线缺口）。
-
-    pt01801015 → 801015.SI（本地 pt 代码的后 6 位即申万指数代码）。
-    名称走归一化匹配（去掉 Ⅰ/Ⅱ/Ⅲ 后缀），与 sectorflow.attach_local 同口径。
-    """
-    bk = str(bk or "").upper().replace(".DC", "")
-    names = _bk_name_map()
-    name = str(names.get(bk) or names.get(bk + ".DC") or "").strip()
-    local = _local_sectors()
-    norm = lambda s: re.sub(r"[ⅠⅡⅢ]+$", "", str(s or "").strip())
-    hit = next((s for s in local if norm(s.get("name")) == norm(name)), None)
-    if not hit and name:
-        hit = next((s for s in local if norm(name) in norm(s.get("name"))
-                    or norm(s.get("name")) in norm(name)), None)
-    if not hit:
+    """东财板块同源备份。dc_daily 的股换算为东财 K 线的手，金额仍为元。"""
+    bk = str(bk or "").upper().removesuffix(".DC")
+    if not re.fullmatch(r"BK[0-9]+", bk) or limit < 1:
         return []
-    pt = str(hit.get("code") or "")
-    digits = re.sub(r"\D", "", pt)
-    sw = digits[-6:] + ".SI" if len(digits) >= 6 else ""
-    if not sw:
+    symbol = bk + ".DC"
+    rows = call("dc_daily", {"ts_code": symbol, "start_date": _start_date(limit),
+                              "end_date": _d8(None)})
+    if not rows or any(row.get("ts_code") != symbol for row in rows):
         return []
-    rows = call("sw_daily", {"ts_code": sw, "start_date": _start_date(limit),
-                             "end_date": _d8(None)})
-    rows.sort(key=lambda r: str(r.get("trade_date") or ""))
-    return _bars(rows[-int(limit):])
+    bars = _bars(rows)
+    for bar in bars:
+        bar["volume"] /= 100
+    return bars[-limit:]
 
 
 # ---------------------------------------------------------------- ETF

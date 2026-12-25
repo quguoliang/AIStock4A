@@ -24,7 +24,7 @@ from datasource import nethttp
 HERE = os.path.dirname(os.path.abspath(__file__))
 DIR = os.path.join(DATA_DIR, "profile")
 TTL = 24 * 3600
-SCHEMA = 2                     # 档案结构版本；加字段时 +1，旧缓存自动失效
+SCHEMA = 4                     # 档案结构版本；加字段时 +1，旧缓存自动失效（3: 扣非净利同比；4: 财务回溯 3 年）
 
 # F10 页面接口（免鉴权，实测 200）。注意 REPORT 用的是 datacenter 域名，
 # F10 用的是 emweb 域名，两者不能混。
@@ -125,13 +125,13 @@ def _basic_hithink(code: str) -> dict:
         return {}
 
 
-def _finance_hithink(code: str, limit: int = 8) -> dict:
+def _finance_hithink(code: str, limit: int = 16) -> dict:
     """同花顺合并利润表兜底，字段对齐 finance()。"""
     try:
         from datasource import hithink as _ht
         if not _ht.available():
             return {}
-        items = _ht.financial_income(code, period="quarterly", limit=min(20, max(limit, 8) + 4)) or []
+        items = _ht.financial_income(code, period="quarterly", limit=min(24, max(limit, 8) + 4)) or []
         if not items:
             return {}
         by_key = {(r.get("fiscal_year"), r.get("fiscal_period")): r for r in items}
@@ -152,7 +152,7 @@ def _finance_hithink(code: str, limit: int = 8) -> dict:
                 revenue_yoy=round((rev / prev_rev - 1) * 100, 2) if (rev is not None and prev_rev and prev_rev > 0) else None,
                 profit=round(prof / 1e8, 2) if prof is not None else None,
                 profit_yoy=round((prof / prev_prof - 1) * 100, 2) if (prof is not None and prev_prof and prev_prof > 0) else None,
-                deducted=None, roe=None,
+                deducted=None, deducted_yoy=None, roe=None,
                 eps=_f(r.get("basic_eps")), bps=None,
                 margin=round((rev - cost) / rev * 100, 2) if (rev and cost is not None and rev > 0) else None,
                 ocf_ps=None,
@@ -166,15 +166,15 @@ def _finance_hithink(code: str, limit: int = 8) -> dict:
 
 
 # ------------------------------------------------------------------ 财务摘要
-def finance(code: str, limit: int = 8) -> dict:
-    """最近若干报告期的主要财务指标 + 趋势判断（东财优先，同花顺兜底）"""
+def finance(code: str, limit: int = 16) -> dict:
+    """最近若干报告期的主要财务指标 + 趋势判断（默认回溯约 4 年，覆盖近 3 年季报；东财优先，同花顺兜底）"""
     num = code[2:]
     suffix = "SH" if code.startswith("sh") else ("SZ" if code.startswith("sz") else "BJ")
     q = urllib.parse.urlencode({
         "reportName": "RPT_F10_FINANCE_MAINFINADATA",
         "columns": ("SECUCODE,SECURITY_NAME_ABBR,REPORT_DATE,REPORT_TYPE,REPORT_DATE_NAME,"
                     "EPSJB,BPS,TOTALOPERATEREVE,PARENTNETPROFIT,TOTALOPERATEREVETZ,"
-                    "PARENTNETPROFITTZ,KCFJCXSYJLR,ROEJQ,XSMLL,MGJYXJJE"),
+                    "PARENTNETPROFITTZ,KCFJCXSYJLR,KCFJCXSYJLRTZ,ROEJQ,XSMLL,MGJYXJJE"),
         "filter": f'(SECUCODE="{num}.{suffix}")',
         "pageNumber": 1, "pageSize": limit,
         "sortColumns": "REPORT_DATE", "sortTypes": -1,
@@ -199,6 +199,7 @@ def finance(code: str, limit: int = 8) -> dict:
             profit=(round(r["PARENTNETPROFIT"] / 1e8, 2) if r.get("PARENTNETPROFIT") else None),
             profit_yoy=_f(r.get("PARENTNETPROFITTZ")),
             deducted=(round(r["KCFJCXSYJLR"] / 1e8, 2) if r.get("KCFJCXSYJLR") else None),
+            deducted_yoy=_f(r.get("KCFJCXSYJLRTZ")),
             roe=_f(r.get("ROEJQ")),
             eps=_f(r.get("EPSJB")),
             bps=_f(r.get("BPS")),

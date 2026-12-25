@@ -92,6 +92,7 @@ def frontend_datas() -> list[tuple[str, str]]:
     datas: list[tuple[str, str]] = []
     src = ROOT / "frontend"
     for name in ("index.html", "auth.js", "echarts.min.js",
+                 "workspace.css", "workspace.js", "kline.css", "kline.js", "hithink_ui.js",
                  "autotrade.html", "config.html", "jobs.html", "ops.html"):
         p = src / name
         if p.exists():
