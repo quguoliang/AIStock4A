@@ -399,7 +399,9 @@
   .panel + .panel{margin-top:12px}
   .panel h3{margin:0 0 12px;font-size:14px;font-weight:600;color:var(--soft);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
   .hint{font-size:10px;font-weight:400;color:var(--muted)}
+  .hint.stale{color:var(--up);font-weight:600}
   .panel h3 .hint{font-size:10px;font-weight:400;color:var(--muted)}
+  .panel h3 .hint.stale{color:var(--up);font-weight:600}
   .card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
   .card .name{color:var(--muted);font-size:12px;display:flex;justify-content:space-between;align-items:center}
   .card .price{font-size:22px;font-weight:700;margin:6px 0 2px;font-variant-numeric:tabular-nums}
@@ -1310,6 +1312,17 @@
     background:transparent;border:0;color:var(--muted);transition:color .15s,background .15s}
   .chart-modes button:hover{color:#b9d3ff}
   .chart-modes button.active{background:rgba(77,141,255,.22);color:#cfe0ff}
+  .chart-fq{display:flex;gap:2px;margin-left:6px;padding:1px;border-radius:8px;
+    background:rgba(26,34,48,.86);border:1px solid var(--line)}
+  .chart-fq button{font-size:10px;line-height:16px;padding:1px 7px;border-radius:6px;cursor:pointer;
+    background:transparent;border:0;color:var(--muted);transition:color .15s,background .15s}
+  .chart-fq button:hover{color:#b9d3ff}
+  .chart-fq button.active{background:rgba(77,141,255,.22);color:#cfe0ff}
+  .chart-fq-note{font-size:10px;color:var(--muted);margin-left:6px;white-space:nowrap}
+  html[data-theme="light"] .chart-fq{background:rgba(255,255,255,.96);border-color:var(--line)}
+  html[data-theme="light"] .chart-fq button{color:#5f5248}
+  html[data-theme="light"] .chart-fq button:hover{color:#c2520a}
+  html[data-theme="light"] .chart-fq button.active{background:rgba(255,107,26,.12);color:#c2520a}
   /* ===== 日K 下方的当日分时子图 ===== */
   .chart-sub{margin-top:6px;padding-top:2px;border-top:1px solid var(--line)}
   .chart-sub[hidden]{display:none}
@@ -2164,6 +2177,104 @@
   .plan-table td:first-child{white-space:nowrap;color:var(--text)}
   .thr{color:var(--muted);font-size:10px;display:block;margin-top:2px}
   .modal.wide{width:min(860px,94vw);max-width:94vw}
+
+  /* ===== 多股比对：选择条 + 全屏抽屉 ===== */
+  /* 复选框是绝对定位，父级必须建定位上下文。否则包含块退到初始包含块，
+     脱离 .table-wrap 的 overflow 裁剪链，几十行表格会把根滚动区撑到几千像素，
+     关注和异动页下方就滚出一大片空白。 */
+  .cmp-pick{position:relative;display:inline-flex;align-items:center;vertical-align:middle;margin-right:6px;cursor:pointer}
+  .cmp-pick input{position:absolute;opacity:0;width:14px;height:14px;margin:0;cursor:pointer}
+  .cmp-pick span{display:inline-block;width:13px;height:13px;border:1px solid var(--line);border-radius:3px;
+    background:var(--panel2);position:relative;box-sizing:border-box}
+  .cmp-pick input:checked + span{background:var(--accent);border-color:var(--accent)}
+  .cmp-pick input:checked + span::after{content:'';position:absolute;left:3px;top:0px;width:4px;height:8px;
+    border:solid #fff;border-width:0 2px 2px 0;transform:rotate(42deg)}
+  .cmp-pick input:focus-visible + span{outline:2px solid var(--accent);outline-offset:2px}
+  #cmpBar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:210;display:none;
+    align-items:center;gap:10px;padding:9px 14px;border:1px solid var(--line);border-radius:12px;
+    background:var(--panel);box-shadow:0 8px 30px rgba(0,0,0,.4);font-size:12px;color:var(--text)}
+  #cmpBar.show{display:flex}
+  #cmpBar .n{color:var(--softblue);font-weight:600}
+  #cmpBar button{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:7px;
+    padding:5px 12px;font-size:12px;cursor:pointer}
+  #cmpBar button.go{background:var(--accent);border-color:transparent;color:#fff}
+  #cmpBar button:disabled{opacity:.45;cursor:not-allowed}
+  .cmp-mask{position:fixed;inset:0;z-index:230;background:rgba(6,9,14,.84);display:none;padding:14px}
+  .cmp-mask.show{display:block}
+  .cmp-panel{width:100%;height:100%;display:flex;flex-direction:column;background:var(--panel);
+    border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .cmp-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line);flex:none}
+  .cmp-head h4{margin:0;font-size:15px;font-weight:600;white-space:nowrap}
+  .cmp-head .hint{font-size:11px;color:var(--muted)}
+  .cmp-ctrls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .cmp-ctrls label{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--muted)}
+  .cmp-ctrls label[hidden]{display:none!important}
+  .cmp-ctrls select,.cmp-ctrls input{background:var(--panel2);border:1px solid var(--line);color:var(--text);
+    border-radius:6px;padding:4px 7px;font-size:11px}
+  .cmp-acts{margin-left:auto;display:flex;gap:7px}
+  .cmp-acts button{border:1px solid var(--line);background:var(--panel2);color:var(--text);
+    border-radius:7px;padding:5px 11px;font-size:11px;cursor:pointer}
+  .cmp-acts button:hover{border-color:var(--accent)}
+  .cmp-acts button.x{font-size:16px;line-height:1;padding:4px 9px}
+  .cmp-ranges{display:none;gap:10px;align-items:flex-end;flex-wrap:wrap;padding:8px 14px;
+    border-bottom:1px solid var(--line);background:var(--panel2);flex:none;max-height:150px;overflow:auto}
+  .cmp-ranges.show{display:flex}
+  .cmp-ranges .rr{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--muted)}
+  .cmp-ranges .rr b{color:var(--text);font-weight:500}
+  .cmp-ranges .rr input{background:var(--panel);border:1px solid var(--line);color:var(--text);
+    border-radius:5px;padding:3px 6px;font-size:11px}
+  .cmp-body{flex:1 1 auto;display:flex;min-height:0}
+  .cmp-chart{flex:1 1 auto;min-width:0;height:100%;overflow-y:auto;overflow-x:hidden;position:relative}
+  #cmpCanvas{width:100%;min-height:100%}
+  #cmpBrushRect{position:absolute;top:0;bottom:0;display:none;pointer-events:none;z-index:5;
+    background:rgba(91,141,239,.12);border-left:1px solid #5b8def;border-right:1px solid #5b8def}
+  .cmp-mask.brushing .cmp-chart{cursor:crosshair}
+  #cmpBrush.on{border-color:var(--accent);color:var(--accent)}
+  .sim-wrap{display:block;margin-top:10px}
+  .sim-ctrls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:11px;color:var(--muted)}
+  .sim-ctrls label{display:flex;align-items:center;gap:4px}
+  .sim-ctrls select,.sim-ctrls input{background:var(--panel2);border:1px solid var(--line);
+    color:var(--text);border-radius:6px;padding:4px 7px;font-size:11px}
+  .sim-ctrls input[type=number]{width:66px}
+  .sim-ctrls button,.sim-card button{border:1px solid var(--line);background:var(--panel2);
+    color:var(--text);border-radius:6px;padding:4px 10px;font-size:11px;cursor:pointer}
+  .sim-ctrls button:hover,.sim-card button:hover{border-color:var(--accent)}
+  .sim-meta{font-size:11px;color:var(--muted);line-height:1.6;margin-bottom:10px}
+  .sim-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px}
+  .sim-card{border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:10px}
+  .sim-card h5{margin:0 0 6px;font-size:12px;font-weight:600;color:var(--text);
+    display:flex;justify-content:space-between;gap:8px;align-items:center}
+  .sim-card h5 .sc{color:var(--softblue);font-weight:600}
+  .sim-card .sh{font-size:11px;color:var(--muted);margin-bottom:8px}
+  .sim-members{display:grid;gap:6px}
+  .sim-member{display:grid;grid-template-columns:minmax(72px,auto) 1fr auto;gap:8px;align-items:center;font-size:11px}
+  .sim-member .nm{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sim-member .sc{color:var(--muted);white-space:nowrap}
+  .sim-member svg{width:100%;height:26px;display:block}
+  .sim-empty{border:1px dashed var(--line);border-radius:10px;padding:24px;text-align:center;
+    color:var(--muted);font-size:12px}
+  .cmp-side{width:280px;flex:none;border-left:1px solid var(--line);overflow:auto;padding:10px 12px;font-size:12px}
+  .cmp-side h5{margin:0 0 8px;font-size:12px;font-weight:600;color:var(--text)}
+  .cmp-side .note{color:var(--muted);font-size:11px;line-height:1.6;margin-bottom:10px}
+  .cmp-pair{border:1px solid var(--line);border-radius:8px;padding:8px 9px;margin-bottom:8px;cursor:pointer;background:var(--panel2)}
+  .cmp-pair:hover,.cmp-pair.on{border-color:var(--accent)}
+  .cmp-pair .pt{display:flex;justify-content:space-between;gap:6px;align-items:center;margin-bottom:5px}
+  .cmp-pair .pn{color:var(--text);font-weight:600}
+  .cmp-pair .sc{color:var(--softblue);font-size:14px;font-weight:600}
+  .cmp-pair .kv{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;color:var(--muted);font-size:11px}
+  .cmp-side .plan{border-top:1px solid var(--line);margin-top:12px;padding-top:10px}
+  .cmp-side .plan button{border:1px solid var(--line);background:var(--panel2);color:var(--text);
+    border-radius:6px;padding:4px 9px;font-size:11px;cursor:pointer;margin:0 5px 5px 0}
+  .cmp-side .plan button:hover{border-color:var(--accent)}
+  .cmp-ctrls button{border:1px solid var(--line);background:var(--panel2);color:var(--text);
+    border-radius:6px;padding:4px 9px;font-size:11px;cursor:pointer}
+  .cmp-ctrls button:hover{border-color:var(--accent)}
+  .modal-mask{z-index:240}
+  @media (max-width:900px){
+    .cmp-side{width:210px}
+    .cmp-acts{margin-left:0}
+    .cmp-ctrls{gap:5px}
+  }
   @media (max-width:1200px){.info-grid{grid-template-columns:1fr}}
   .loading{color:var(--muted);text-align:center;padding:28px 0;font-size:13px}
   .loading .dot{display:inline-block;animation:blink 1.2s infinite}
@@ -2731,6 +2842,7 @@
             <span class="flabel">视角</span>
             <button data-mvview="stock" class="active">个股异动</button>
             <button data-mvview="industry">行业异动</button>
+            <button data-mvview="similar">相似曲线</button>
           </div>
           <div class="chips" id="mvDates"></div>
           <div id="mvTagFilter"></div>
@@ -2757,6 +2869,7 @@
               <tbody id="mvIndTable"></tbody>
             </table>
           </div>
+          <div class="sim-wrap" id="mvSimilarWrap" style="display:none"></div>
         </div>
         <div class="panel moves-right">
           <h3 id="mvChartTitle">异动个股详情</h3>
@@ -3178,6 +3291,63 @@
     数据源：腾讯与东财公开行情接口（日 K / 市场概览）· 引擎：温斯坦日线 9 细分态判定树 + 利弗莫尔关键点<br/>
     口径：徽标显示「连续 3 个交易日同态确认」后的状态，底层逐日原值可在图表阶段带中回放；RS60 = 标的 60 日涨幅 − 沪深300 60 日涨幅。<strong>本页仅为研究工具，不构成任何买卖建议。</strong>
   </footer>
+</div>
+
+<div id="cmpBar">
+  <span>多股比对 · 已选 <span class="n" id="cmpN">0</span>/8</span>
+  <button class="go" id="cmpGo" disabled>开始比对</button>
+  <button id="cmpClear">清空</button>
+</div>
+
+<div class="cmp-mask" id="cmpMask">
+  <div class="cmp-panel">
+    <div class="cmp-head">
+      <h4>多股比对 <span class="hint" id="cmpHint"></span> <span class="hint" id="cmpRangeTip"></span></h4>
+      <div class="cmp-ctrls">
+        <label>时间轴<select id="cmpMode">
+          <option value="absolute">统一时间轴</option>
+          <option value="relative">各自时间段（相对交易日）</option>
+        </select></label>
+        <label>展示<select id="cmpView">
+          <option value="candle">各股 K 线</option><option value="line">各股收盘折线</option>
+        </select></label>
+        <label>区间<select id="cmpWindow">
+          <option value="60">最近 60 交易日</option><option value="120">最近 120 交易日</option>
+          <option value="250">最近 250 交易日</option><option value="custom">自定义日期</option>
+        </select></label>
+        <label>量能形式<select id="cmpVolStyle">
+          <option value="bar">量能柱</option><option value="line">量能折线</option>
+        </select></label>
+        <label id="cmpFocusLabel" hidden>股票<select id="cmpFocus"></select></label>
+        <label>量能<select id="cmpVol">
+          <option value="ma20">量能倍数 / MA20</option>
+          <option value="turnover">换手率 %</option>
+        </select></label>
+        <label>周期<select id="cmpPeriod">
+          <option value="day">日线</option><option value="week">周线</option>
+          <option value="month">月线</option><option value="year">年线</option>
+        </select></label>
+        <label>复权<select id="cmpFq">
+          <option value="qfq">前复权</option><option value="bfq">不复权</option>
+          <option value="hfq">后复权</option>
+        </select></label>
+        <button id="cmpApply" style="display:none">应用区间</button>
+      </div>
+      <div class="cmp-acts">
+        <button id="cmpBrush" title="在图上拖出起止时间，全部子图同步">框选范围</button>
+        <button id="cmpResetZoom" title="回到完整区间">全区间</button>
+        <button id="cmpPng">导出图</button>
+        <button id="cmpCsv">导出数据</button>
+        <button id="cmpSave">保存方案</button>
+        <button class="x" id="cmpClose" title="关闭">×</button>
+      </div>
+    </div>
+    <div class="cmp-ranges" id="cmpRanges"></div>
+    <div class="cmp-body">
+      <div class="cmp-chart" id="cmpChart"><div id="cmpCanvas"></div><div id="cmpBrushRect"></div></div>
+      <div class="cmp-side" id="cmpSide"></div>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -3917,6 +4087,9 @@
         t.classList.toggle('active', !!SUB.on);
         t.textContent = SUB.on ? '当日分时 ▾' : '当日分时';
       }
+      wrap.querySelectorAll('.chart-fq button').forEach(b => {
+        b.classList.toggle('active', b.dataset.fq === CHART_FQ);
+      });
     });
   }
 
@@ -3924,6 +4097,10 @@
     const lid = CHART_LEGEND[elId];
     const el = lid && $('#' + lid);
     if (!el) return;
+    const fq = d?.fq || 'qfq';
+    const fqNote = fq === 'hfq'
+      ? '<span style="color:#ffb347">后复权价格与现价不同，已隐藏现价参考线</span>'
+      : (fq === 'bfq' ? '<span style="color:var(--muted)">不复权</span>' : '');
     if (mode === 'intraday') {
       el.innerHTML = `<span><i style="background:#ff5c5c"></i>价格（随涨跌变色）</span>`
         + `<span><i style="background:#e8c46a"></i>均价</span>`
@@ -3933,10 +4110,11 @@
       el.innerHTML = `<span><i style="background:#2456c8"></i>${he(d.ma_note || d.period_name || d.period)}</span>`
         + `<span style="color:var(--muted)">由${he(d.day_source || '本地日K')}聚合 ${d.range ? d.range[0] + ' ~ ' + d.range[1] : '—'}`
         + `（日K ${d.day_bars_n} 根 → ${(d.period_name || '')} ${d.dates.length} 根）</span>`
+        + fqNote
         + (d.short_history ? '<span style="color:#ffb347">历史偏短，该周期参考价值有限</span>' : '');
     } else if (d && d.bands) {
-      const extra = (CHART_CTX[elId] || {}).opt && CHART_CTX[elId].opt.legendExtra || '';
-      el.innerHTML = legendHtml(d) + extra;
+      const extra = fq === 'hfq' ? '' : CHART_CTX[elId]?.opt?.legendExtra || '';
+      el.innerHTML = legendHtml(d) + extra + fqNote;
     } else if (!d) {
       el.innerHTML = '';                // 周期K取不到时别留着上一张日K的图例误导
     }
@@ -3952,15 +4130,16 @@
     inst.hideLoading();
     if (ctx.mode === 'kline') {
       let d = ctx.d;
+      const fq = MODE_HOSTS.includes(elId) && !/^pt/i.test(ctx.code || '') ? CHART_FQ : 'qfq';
       if (ctx.period && ctx.period !== 'day') {
         // 周/月/年：从后端按本地日K聚合取数
         inst.showLoading({text:'周期数据加载中…'});
-        d = ctx.code ? await chartOfPeriod(ctx.code, ctx.period) : null;
+        d = ctx.code ? await chartOfPeriod(ctx.code, ctx.period, fq) : null;
         if (stale()) return;
         inst.hideLoading();
         if (!d) {
           const pn = { week: '周K', month: '月K', year: '年K' }[ctx.period] || '周期K';
-          const why = PERIOD_ERR.get((ctx.code || '') + '|' + ctx.period)
+          const why = PERIOD_ERR.get((ctx.code || '') + '|' + ctx.period + '|' + fq)
             || '该标的暂无可用于聚合的日K数据，请先在日K视图打开一次';
           inst.clear();
           inst.setOption({ animation: false, backgroundColor: 'transparent',
@@ -3972,9 +4151,24 @@
           switchLegend(elId, 'kline', null);
           return;
         }
+      } else if (fq !== 'qfq') {
+        // 前复权用已有快照；不复权/后复权按需取对应口径
+        d = ctx.code ? await chartOfFq(ctx.code, fq) : null;
+        if (stale()) return;
+        if (!d) {
+          inst.clear();
+          inst.setOption({ animation: false, backgroundColor: 'transparent',
+            title: { text: FQ_LABEL[fq] + ' 数据不可用', left: 'center', top: 'middle',
+                     textStyle: { color: CHART.axisText(), fontSize: 13, fontWeight: 400 } } });
+          switchLegend(elId, 'kline', null);
+          return;
+        }
       }
       inst.clear();
-      KLine.render(elId, inst, d, ctx, klineOption, api, bandOf);
+      // 成本、止损、盈亏按实际成交价定义，不能与后复权的纵坐标直接比较。
+      const display = fq === 'hfq'
+        ? { ...ctx, opt: { code: ctx.code, zoomTail: ctx.opt.zoomTail } } : ctx;
+      KLine.render(elId, inst, d, display, klineOption, api, bandOf);
       inst.resize();
       switchLegend(elId, 'kline', d);
       return;
@@ -4010,21 +4204,33 @@
     syncModeBtns(elId);
   }
 
-  // ---- 周期切换（日K / 周 / 月 / 年）----
-  const PERIOD_CACHE = new Map();          // `${code}|${period}` → payload（切回不重复请求）
+  // ---- 周期切换（日K / 周 / 月 / 年）与复权切换 ----
+  const PERIOD_CACHE = new Map();          // `${code}|${period}|${fq}` → payload（切回不重复请求）
   const PERIOD_ERR = new Map();            // 失败原因，空态里显示给用户
-  async function chartOfPeriod(code, period) {
-    const key = code + '|' + period;
+  const FQ_CACHE = new Map();              // `${code}|${fq}` → 日K payload
+  async function chartOfPeriod(code, period, fq) {
+    fq = FQ_ORDER.includes(fq) ? fq : 'qfq';
+    const key = code + '|' + period + '|' + fq;
     if (PERIOD_CACHE.has(key)) return PERIOD_CACHE.get(key);
     let v = null;
     try {
-      v = await api('/api/chart/' + encodeURIComponent(code) + '?period=' + period);
+      v = await api('/api/chart/' + encodeURIComponent(code) + '?period=' + period + '&fq=' + fq);
     } catch (e) {
       v = null;
       PERIOD_ERR.set(key, (e && e.message) || '周期K数据加载失败');
     }
     // 只在成功时缓存：取数失败（网络抖动/首次尚未缓存日K）允许下次重试
     if (v) { PERIOD_CACHE.set(key, v); PERIOD_ERR.delete(key); }
+    return v;
+  }
+  async function chartOfFq(code, fq) {
+    const key = code + '|' + fq;
+    if (FQ_CACHE.has(key)) return FQ_CACHE.get(key);
+    let v = null;
+    try {
+      v = await api('/api/chart/' + encodeURIComponent(code) + '?fq=' + fq);
+      if (v) FQ_CACHE.set(key, v);
+    } catch (e) { v = null; }
     return v;
   }
 
@@ -4037,6 +4243,17 @@
     if (period !== 'day') subHide(elId);    // 当日分时子图只在日K口径下有意义
     paintChart(elId);
     syncModeBtns(elId);
+  }
+
+  function setChartFq(fq) {
+    if (!FQ_ORDER.includes(fq) || fq === CHART_FQ) return;
+    CHART_FQ = fq;
+    try { localStorage.setItem('astock_chart_fq', fq); } catch (e) { /* ignore */ }
+    syncModeBtns();
+    Object.keys(CHART_CTX).forEach(id => {
+      const wrap = document.querySelector(`.chartwrap[data-fs-id="${id}"]`);
+      if (wrap && wrap.querySelector('.chart-fq')) paintChart(id);
+    });
   }
 
   // ================= 当日分时子图 =================
@@ -4316,6 +4533,11 @@
       subHide(elId);
       paintChart(elId);
     } else {
+      if (MODE_HOSTS.includes(elId) && CHART_FQ !== 'qfq' && ctx.period === 'day') {
+        paintChart(elId);
+        syncModeBtns(elId);
+        return;
+      }
       if (ctx.period && ctx.period !== 'day') {
         // 初始就带着周/月/年钩子（#period=）：异步取聚合数据，不能直接画日线
         paintChart(elId);
@@ -4444,7 +4666,9 @@
     const s = m.sentiment || {};
     if (window.Workspace) Workspace.renderBreadth(s);
     else $('#sentimentCards').textContent = '上涨 ' + (s.up ?? '—') + ' · 下跌 ' + (s.down ?? '—');
-    $('#sentHint').textContent = s.status === 'ok' ? '收盘 · ' + s.date : '未通过校验';
+    $('#sentHint').textContent = s.status === 'ok' ? '收盘 · ' + s.date :
+      s.status === 'stale' ? '数据滞后 · 情绪截至 ' + (s.date || '—') : '未通过校验';
+    $('#sentHint').classList.toggle('stale', s.status === 'stale');
     if (s.status !== 'ok') $('#sentimentCards').textContent = '情绪数据不可用，暂停判断';
 
     const total = m.coverage?.sectors_current || 0;
@@ -5976,6 +6200,547 @@
       + ' · 买点 S1/S2 + A/B 档按质量分 · 点表头：倒序→正序→取消，按点击先后多条件排序 · 悬停列头看口径与公式</span>';
   }
 
+  // ================= 多股比对（关注 / 异动共用选择集） =================
+  // 复选框嵌在首列内部，不新增 <td>：现有列宽、冻结列、多条件排序、移动端
+  // 卡片化的列索引全部不受影响；点击/变更都 stopPropagation，不触发「点行看详情」。
+  const CMP = {
+    codes: [], names: {}, data: null, inst: null, seq: 0,
+    mode: 'absolute', vol: 'ma20', fq: 'qfq', period: 'day',
+    window: 60, view: 'candle', volStyle: 'bar', focus: '',
+    ranges: {}, from: '', to: '', pair: null, plans: [], range: null, brushing: false
+  };
+  const CMP_COLORS = ['#5b8def', '#e74c3c', '#f5a623', '#2ecc71',
+                      '#a78bfa', '#22d3ee', '#f472b6', '#94a3b8'];
+  const cmpEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
+    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const cmpNum = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(Number(v)))
+    ? '—' : Number(v).toFixed(d);
+
+  function cmpPick(code, name) {
+    return `<label class="cmp-pick" title="加入多股比对"><input type="checkbox" data-cmp="${cmpEsc(code)}"`
+      + ` data-cmp-name="${cmpEsc(name || code)}"${CMP.codes.includes(code) ? ' checked' : ''}/><span></span></label>`;
+  }
+  function cmpBarUpdate() {
+    const bar = $('#cmpBar');
+    if (!bar) return;
+    $$('input[data-cmp]').forEach(cb => { cb.checked = CMP.codes.includes(cb.dataset.cmp); });
+    bar.classList.toggle('show', CMP.codes.length > 0);
+    if ($('#cmpN')) $('#cmpN').textContent = CMP.codes.length;
+    const go = $('#cmpGo');
+    if (go) go.disabled = CMP.codes.length < 2;
+  }
+  function cmpToggle(code, name, on) {
+    if (on) {
+      if (!CMP.codes.includes(code) && CMP.codes.length >= 8) {
+        toast('一次最多比对 8 只股票', true);
+        return false;
+      }
+      if (!CMP.codes.includes(code)) CMP.codes.push(code);
+      CMP.names[code] = name || code;
+    } else {
+      CMP.codes = CMP.codes.filter(c => c !== code);
+      delete CMP.ranges[code];
+    }
+    CMP.pair = null; CMP.range = null;
+    cmpBarUpdate();
+    return true;
+  }
+  function bindCmpPicks(sel) {
+    $$(sel + ' .cmp-pick').forEach(label => label.onclick = e => e.stopPropagation());
+    $$(sel + ' input[data-cmp]').forEach(cb => {
+      cb.addEventListener('click', e => e.stopPropagation());
+      cb.addEventListener('change', e => {
+        e.stopPropagation();
+        if (!cmpToggle(cb.dataset.cmp, cb.dataset.cmpName, cb.checked)) cb.checked = false;
+      });
+    });
+  }
+  function cmpQuery() {
+    const q = new URLSearchParams({ codes: CMP.codes.join(','), mode: CMP.mode,
+      vol: CMP.vol, fq: CMP.fq, period: CMP.period });
+    if (CMP.window !== 'custom') q.set('window', String(CMP.window));
+    if (CMP.mode === 'relative') {
+      const r = {};
+      CMP.codes.forEach(c => { if (CMP.ranges[c]) r[c] = CMP.ranges[c]; });
+      if (Object.keys(r).length) q.set('ranges', JSON.stringify(r));
+    } else {
+      if (CMP.from) q.set('from', CMP.from);
+      if (CMP.to) q.set('to', CMP.to);
+    }
+    return '/api/compare?' + q.toString();
+  }
+  async function cmpLoad() {
+    if (CMP.codes.length < 2) return;
+    const seq = ++CMP.seq;
+    if ($('#cmpHint')) $('#cmpHint').textContent = '加载中…';
+    try {
+      const data = await api(cmpQuery());
+      if (seq !== CMP.seq) return;
+      CMP.data = data;
+      cmpRender();
+    } catch (e) {
+      if (seq !== CMP.seq) return;
+      if ($('#cmpHint')) $('#cmpHint').textContent = '';
+      toast((e && (e.detail || e.message)) || '比对数据加载失败', true);
+    }
+  }
+  function cmpRender() {
+    const d = CMP.data;
+    if (!d) return;
+    const m = d.meta || {};
+    if ($('#cmpHint')) $('#cmpHint').textContent =
+      `${(d.series || []).length} 只 · ${(d.axis || []).length} 个坐标点 · `
+      + (m.window_applied ? `最近 ${m.window} 交易日` : '自定义区间') + ` · ${m.fq || ''}`
+      + (m.warnings && m.warnings.length ? ' · ' + m.warnings.join('；') : '');
+    cmpRenderRanges();
+    cmpRenderFocus();
+    cmpRenderSide();
+    cmpDraw();
+    cmpLoadPlans();
+  }
+  function cmpShown() {
+    return ((CMP.data && CMP.data.series) || []).map((s, i) => ({ s, i }))
+      .filter(x => !CMP.pair || CMP.pair.includes(x.s.code));
+  }
+  function cmpFocusCode(shown) {
+    const codes = shown.map(x => x.s.code);
+    return codes.includes(CMP.focus) ? CMP.focus
+      : (CMP.pair && codes.includes(CMP.pair[0]) ? CMP.pair[0] : (codes[0] || ''));
+  }
+  function cmpRenderFocus() {
+    // 每只股票都有独立子图，不再需要「焦点股」下拉；节点保留只为兼容旧方案字段。
+    const lab = $('#cmpFocusLabel');
+    if (lab) lab.hidden = true;
+  }
+  function cmpRangeTip() {
+    const el = $('#cmpRangeTip');
+    if (el) el.textContent = CMP.range ? `框选 ${CMP.range.from} — ${CMP.range.to}` : '';
+  }
+  function cmpRenderRanges() {
+    const host = $('#cmpRanges');
+    if (!host) return;
+    const apply = $('#cmpApply');
+    if (CMP.mode !== 'relative' && CMP.window !== 'custom') {
+      host.innerHTML = '';
+      host.classList.remove('show');
+      if (apply) apply.style.display = 'none';
+      return;
+    }
+    if (CMP.mode === 'relative') {
+      host.innerHTML = (CMP.data.series || []).map(s => {
+        const r = CMP.ranges[s.code] || {};
+        return `<div class="rr"><b>${cmpEsc(s.name || s.code)}</b>`
+          + `<label>起<input type="date" data-cmp-from="${cmpEsc(s.code)}" value="${cmpEsc(r.from || '')}"/></label>`
+          + `<label>止<input type="date" data-cmp-to="${cmpEsc(s.code)}" value="${cmpEsc(r.to || '')}"/></label></div>`;
+      }).join('') + `<span class="hint" style="font-size:11px;color:var(--muted)">各自首日对齐为 T0，按第 N 个交易日比较</span>`;
+    } else {
+      host.innerHTML = `<div class="rr"><b>统一区间（可选）</b>`
+        + `<label>起<input type="date" id="cmpFrom" value="${cmpEsc(CMP.from)}"/></label>`
+        + `<label>止<input type="date" id="cmpTo" value="${cmpEsc(CMP.to)}"/></label></div>`
+        + `<span class="hint" style="font-size:11px;color:var(--muted)">并集交易日历，停牌日留空不插值</span>`;
+    }
+    host.classList.add('show');
+    if (apply) apply.style.display = '';
+  }
+  function cmpApplyRanges() {
+    if (CMP.mode === 'relative') {
+      const r = {};
+      $$('#cmpRanges input[data-cmp-from]').forEach(i => {
+        const c = i.dataset.cmpFrom;
+        const t = $(`#cmpRanges input[data-cmp-to][data-cmp-to="${c}"]`);
+        const f = i.value || '', to = (t && t.value) || '';
+        if (f || to) r[c] = { from: f || null, to: to || null };
+      });
+      CMP.ranges = r;
+      CMP.from = ''; CMP.to = '';
+      if (Object.keys(r).length) CMP.window = 'custom';
+    } else {
+      CMP.from = ($('#cmpFrom') || {}).value || '';
+      CMP.to = ($('#cmpTo') || {}).value || '';
+    }
+    CMP.range = null;
+    cmpSyncCtrls();
+    cmpLoad();
+  }
+  function cmpCss(name, fallback) {
+    try { return (getComputedStyle(document.documentElement).getPropertyValue(name) || '').trim() || fallback; }
+    catch (e) { return fallback; }
+  }
+  // 真实价格收盘的滑动均线，只叠加在各自的子图上，不跨股票混算。
+  function cmpMa(arr, n) {
+    const out = [], buf = [];
+    (arr || []).forEach(v => {
+      if (v === null || v === undefined) { out.push(null); return; }
+      buf.push(Number(v));
+      if (buf.length > n) buf.shift();
+      out.push(buf.length === n ? +(buf.reduce((a, b) => a + b, 0) / n).toFixed(2) : null);
+    });
+    return out;
+  }
+  const cmpRawClose = s => (s.ohlc_raw || []).map(oh => Array.isArray(oh) ? oh[1] : null);
+
+  // 图上横向拖出起止时间：自己接鼠标事件，不依赖 brush 组件的激活状态。
+  // 拖完把 dataZoom 缩到该区间（联动所有子图），并显示起始日 — 结束日。
+  function cmpBrushApply(x1, x2) {
+    const axis = (CMP.data && CMP.data.axis) || [];
+    const el = $('#cmpCanvas');
+    if (!el || !CMP.inst || axis.length < 2) return;
+    const w = el.clientWidth - 62 - 18;
+    if (w <= 0) return;
+    const toIdx = x => Math.max(0, Math.min(axis.length - 1,
+      Math.round((x - 62) / w * (axis.length - 1))));
+    const a = toIdx(Math.min(x1, x2)), b = toIdx(Math.max(x1, x2));
+    if (b <= a) return;
+    CMP.range = { from: axis[a], to: axis[b] };
+    CMP.inst.dispatchAction({ type: 'dataZoom', startValue: a, endValue: b });
+    cmpRangeTip();
+  }
+  function cmpBindBrush() {
+    const host = $('#cmpChart'), rect = $('#cmpBrushRect');
+    if (!host || host.dataset.brushBound) return;
+    host.dataset.brushBound = '1';
+    let x0 = null;
+    const px = e => e.clientX - host.getBoundingClientRect().left;
+    host.addEventListener('mousedown', e => {
+      if (!CMP.brushing) return;
+      x0 = px(e);
+      if (rect) { rect.style.display = 'block'; rect.style.left = x0 + 'px'; rect.style.width = '0px'; }
+      e.preventDefault();
+    });
+    host.addEventListener('mousemove', e => {
+      if (x0 === null) return;
+      const x1 = px(e);
+      if (rect) { rect.style.left = Math.min(x0, x1) + 'px'; rect.style.width = Math.abs(x1 - x0) + 'px'; }
+    });
+    window.addEventListener('mouseup', e => {
+      if (x0 === null) return;
+      const x1 = px(e), start = x0;
+      x0 = null; CMP.brushing = false;
+      if (rect) rect.style.display = 'none';
+      const mask = $('#cmpMask'); if (mask) mask.classList.remove('brushing');
+      const btn = $('#cmpBrush'); if (btn) btn.classList.remove('on');
+      cmpBrushApply(start, x1);
+    });
+  }
+  function cmpZoomTip() {
+    if (!CMP.inst || !CMP.data) return;
+    try {
+      const one = (CMP.inst.getOption().dataZoom || [])
+        .find(x => x.startValue !== undefined && x.endValue !== undefined);
+      const axis = CMP.data.axis || [];
+      if (one && Math.round(one.startValue) <= 0
+          && Math.round(one.endValue) >= axis.length - 1) { CMP.range = null; cmpRangeTip(); return; }
+      if (one) CMP.range = {
+        from: axis[Math.max(0, Math.round(one.startValue))] || '',
+        to: axis[Math.min(axis.length - 1, Math.round(one.endValue))] || ''
+      };
+      cmpRangeTip();
+    } catch (e) {}
+  }
+  function cmpDraw() {
+    const d = CMP.data;
+    const el = $('#cmpCanvas');
+    if (!d || !el || !window.echarts) return;
+    const shown = cmpShown(), n = shown.length;
+    if (!n) return;
+    // 每只股票一组「价格 + 量能」grid，同一交易日历；画布按股票数增高，外层滚动。
+    const total = Math.max($('#cmpChart').clientHeight, n * 222 + 52);
+    el.style.height = total + 'px';
+    if (!CMP.inst) {
+      CMP.inst = echarts.init(el);
+      CMP.inst.on('dataZoom', cmpZoomTip);
+    }
+    cmpBindBrush();
+    CMP.inst.resize();
+    const axis = d.axis || [];
+    const txt = cmpCss('--text', '#d5dbe6'), muted = cmpCss('--muted', '#8a93a6');
+    const line = cmpCss('--line', '#232c3b');
+    const up = '#e74c3c', down = '#2ecc71';   // A 股口径：涨红跌绿
+    const nameOf = s => s.name || s.code;
+    const H = (total - 52) / n;
+    const grids = [], xAxes = [], yAxes = [], series = [], titles = [], xIdx = [];
+    shown.forEach(({ s, i }, k) => {
+      const top = 52 + k * H;
+      const priceH = (H - 48) * 0.76;
+      const volTop = top + priceH + 12;
+      const volH = H - priceH - 48;
+      const p = grids.length, v = p + 1;
+      grids.push({ left: 62, right: 18, top, height: priceH });
+      grids.push({ left: 62, right: 18, top: volTop, height: volH });
+      [p, v].forEach((gi, z) => {
+        xAxes.push({ type: 'category', data: axis, gridIndex: gi, boundaryGap: true,
+          axisLine: { lineStyle: { color: line } }, axisTick: { show: false },
+          splitLine: { show: false },
+          axisLabel: { color: muted, fontSize: 10, show: z === 1 && k === n - 1 } });
+        xIdx.push(gi);
+      });
+      yAxes.push({ type: 'value', gridIndex: p, scale: true,
+        splitLine: { lineStyle: { color: line } }, axisLabel: { color: muted, fontSize: 10 } });
+      yAxes.push({ type: 'value', gridIndex: v, scale: true, splitNumber: 2,
+        splitLine: { show: false }, axisLabel: { show: false } });
+      titles.push({ text: `${nameOf(s)}  ${s.code}`, left: 62, top: top - 22, padding: 0,
+        textStyle: { color: txt, fontSize: 12, fontWeight: 600 } });
+      const closes = cmpRawClose(s);
+      const col = CMP_COLORS[i % 8];
+      if (CMP.view === 'candle') {
+        series.push({ name: nameOf(s), type: 'candlestick', data: s.ohlc_raw || [],
+          xAxisIndex: p, yAxisIndex: p,
+          itemStyle: { color: up, color0: down, borderColor: up, borderColor0: down } });
+        series.push({ name: 'MA5', type: 'line', data: cmpMa(closes, 5), showSymbol: false,
+          connectNulls: false, lineStyle: { width: 1.1, color: '#f5a623' },
+          itemStyle: { color: '#f5a623' }, xAxisIndex: p, yAxisIndex: p });
+        series.push({ name: 'MA20', type: 'line', data: cmpMa(closes, 20), showSymbol: false,
+          connectNulls: false, lineStyle: { width: 1.1, color: '#a78bfa' },
+          itemStyle: { color: '#a78bfa' }, xAxisIndex: p, yAxisIndex: p });
+      } else {
+        series.push({ name: nameOf(s), type: 'line', data: closes, showSymbol: false,
+          connectNulls: false, smooth: false, xAxisIndex: p, yAxisIndex: p,
+          lineStyle: { width: 1.8, color: col }, itemStyle: { color: col } });
+      }
+      const volArr = s.vol || [];
+      const volData = CMP.volStyle === 'bar' ? volArr.map((x, z) => {
+        const oh = (s.ohlc_raw || [])[z];
+        const c = Array.isArray(oh) ? (oh[1] >= oh[0] ? up : down) : col;
+        return { value: x, itemStyle: { color: c, opacity: .82 } };
+      }) : volArr;
+      series.push({ name: '量·' + nameOf(s),
+        type: CMP.volStyle === 'bar' ? 'bar' : 'line',
+        xAxisIndex: v, yAxisIndex: v, barMaxWidth: 9, data: volData,
+        showSymbol: false, connectNulls: false,
+        lineStyle: { width: 1.2, color: col, opacity: .85 }, itemStyle: { color: col } });
+    });
+    CMP.inst.setOption({
+      backgroundColor: 'transparent', animation: false, color: CMP_COLORS,
+      legend: { show: false }, title: titles,
+      tooltip: { trigger: 'axis', confine: true, backgroundColor: cmpCss('--panel', '#151b26'),
+        borderColor: line, textStyle: { color: txt, fontSize: 11 },
+        formatter: ps => {
+          const arr = Array.isArray(ps) ? ps : [ps];
+          const idx = arr.length ? arr[0].dataIndex : 0;
+          let out = `<b>${cmpEsc(axis[idx] || '')}</b>`;
+          shown.forEach(({ s, i }) => {
+            const oh = (s.ohlc_raw || [])[idx];
+            if (!Array.isArray(oh)) return;
+            const v = (s.vol || [])[idx];
+            out += `<br/><span style="color:${CMP_COLORS[i % 8]}">●</span> ${cmpEsc(nameOf(s))}`
+              + ` · 开 ${cmpNum(oh[0])} 收 ${cmpNum(oh[1])} 低 ${cmpNum(oh[2])} 高 ${cmpNum(oh[3])}`;
+            if (v !== null && v !== undefined)
+              out += ` · 量能 ${cmpNum(v)}${CMP.vol === 'turnover' ? '%' : '×'}`;
+          });
+          return out;
+        } },
+      axisPointer: { link: [{ xAxisIndex: 'all' }] },
+      grid: grids, xAxis: xAxes, yAxis: yAxes,
+      dataZoom: [
+        { type: 'inside', xAxisIndex: xIdx, zoomOnMouseWheel: true,
+          moveOnMouseMove: true, moveOnMouseWheel: false },
+        { type: 'slider', xAxisIndex: xIdx, top: 6, height: 18, brushSelect: false,
+          borderColor: line, textStyle: { color: muted, fontSize: 10 } },
+      ],
+      series,
+    }, true);
+    CMP.inst.resize();
+    cmpRangeTip();
+  }
+  function cmpRenderSide() {
+    const host = $('#cmpSide');
+    if (!host) return;
+    const sim = CMP.data.similarity || [];
+    const nameOf = c => (CMP.data.series || []).find(s => s.code === c)?.name || CMP.names[c] || c;
+    const head = `<h5>相似对 <span class="hint" style="font-weight:400;color:var(--muted)">${sim.length} 组</span></h5>`
+      + `<div class="note">图上各股用真实价格独立绘制，相似分只用归一化形状判定：`
+      + `形状 45% + 同向 25% + 量能 20% + 领先一致 10%。`
+      + `形状用带约束 DTW，容忍几天的错位；lag&gt;0 表示后者领先。点某对只看这两只。</div>`;
+    const body = sim.length ? sim.map(x => {
+      const on = CMP.pair && CMP.pair.includes(x.a) && CMP.pair.includes(x.b);
+      return `<div class="cmp-pair${on ? ' on' : ''}" data-pair="${cmpEsc(x.a)}|${cmpEsc(x.b)}">`
+        + `<div class="pt"><span class="pn">${cmpEsc(nameOf(x.a))} ↔ ${cmpEsc(nameOf(x.b))}</span>`
+        + `<span class="sc">${x.score === null ? '—' : cmpNum(x.score, 1)}</span></div>`
+        + `<div class="kv"><span>形状 ${cmpNum(x.shape, 2)}</span><span>同向 ${cmpNum(x.pearson, 2)}</span>`
+        + `<span>量能 ${cmpNum(x.vol_pearson, 2)}</span><span>领先 ${x.lag} 天</span>`
+        + `<span>扭曲 ${cmpNum((x.warp || 0) * 100, 0)}%</span><span>${cmpEsc(x.reason || (x.valid || 0) + ' 有效点')}</span></div></div>`;
+    }).join('') : '<div class="note">暂无相似对</div>';
+    host.innerHTML = head + body + `<div class="plan" id="cmpPlanBox"></div>`;
+    $$('#cmpSide .cmp-pair').forEach(el => el.addEventListener('click', () => {
+      const p = el.dataset.pair.split('|');
+      CMP.pair = (CMP.pair && CMP.pair[0] === p[0] && CMP.pair[1] === p[1]) ? null : p;
+      cmpRenderSide();
+      cmpDraw();
+    }));
+  }
+  async function cmpLoadPlans() {
+    const box = $('#cmpPlanBox');
+    if (!box) return;
+    try { CMP.plans = (await api('/api/compare/plans')).plans || []; }
+    catch (e) { CMP.plans = []; }
+    box.innerHTML = `<h5>已存方案 <span class="hint" style="font-weight:400;color:var(--muted)">${CMP.plans.length}</span></h5>`
+      + (CMP.plans.length ? CMP.plans.map(p =>
+          `<button data-plan="${cmpEsc(p.id)}" title="载入方案">${cmpEsc(p.name)}</button>`
+          + `<button data-plan-del="${cmpEsc(p.id)}" title="删除">×</button>`).join('')
+        : '<div class="note">未登录或未保存方案</div>');
+    $$('#cmpPlanBox button[data-plan]').forEach(b => b.addEventListener('click', () => {
+      const p = CMP.plans.find(x => String(x.id) === b.dataset.plan);
+      if (!p) return;
+      CMP.codes = (p.codes || []).slice(0, 8);
+      CMP.names = {};
+      CMP.mode = p.mode || 'absolute';
+      CMP.vol = p.vol || 'ma20';
+      CMP.fq = p.fq || 'qfq';
+      CMP.period = p.period || 'day';
+      CMP.window = (p.from || p.to || Object.keys(p.ranges || {}).length) ? 'custom' : (p.window || 60);
+      CMP.view = p.view || 'candle';
+      CMP.volStyle = p.vol_style || 'bar';
+      CMP.range = null;
+      CMP.focus = p.focus || '';
+      CMP.ranges = p.ranges || {};
+      CMP.from = p.from || ''; CMP.to = p.to || '';
+      CMP.pair = null;
+      cmpSyncCtrls();
+      cmpBarUpdate();
+      cmpLoad();
+      toast('已载入方案：' + (p.name || ''));
+    }));
+    $$('#cmpPlanBox button[data-plan-del]').forEach(b => b.addEventListener('click', async () => {
+      try { await apiSend('/api/compare/plans/' + encodeURIComponent(b.dataset.planDel), 'DELETE');
+            cmpLoadPlans(); }
+      catch (e) { toast((e && e.message) || '删除失败', true); }
+    }));
+  }
+  async function cmpSavePlan() {
+    const defaults = CMP.codes.map(c => CMP.names[c] || c);
+    const r = await modalForm({ title: '保存比对方案', desc: '只保存股票与口径参数，按账号隔离',
+      fields: [{ key: 'name', label: '方案名称', value: cmpEsc(defaults.slice(0, 2).join(' / ')
+        + (defaults.length > 2 ? ' 等 ' + defaults.length + ' 只' : '')) }] });
+    if (!r) return;
+    const body = { name: (r[0] || {}).value, codes: CMP.codes.slice(), mode: CMP.mode,
+      vol: CMP.vol, fq: CMP.fq, period: CMP.period, window: Number(CMP.window) || 60,
+      view: CMP.view, vol_style: CMP.volStyle, focus: CMP.focus || null,
+      ranges: CMP.ranges, from: CMP.from || null, to: CMP.to || null };
+    try { await apiSend('/api/compare/plans', 'POST', body); cmpLoadPlans(); toast('方案已保存'); }
+    catch (e) { toast((e && e.message) || '保存失败', true); }
+  }
+  function cmpCsv() {
+    const d = CMP.data;
+    if (!d) return;
+    const ss = d.series || [];
+    const rows = [['axis'].concat(ss.flatMap(s => {
+      const n = s.name || s.code;
+      return [`${n} 日期`, `${n} 归一化收盘`, `${n} 开(真实价)`, `${n} 收(真实价)`,
+              `${n} 低(真实价)`, `${n} 高(真实价)`, `${n} 量能`, `${n} 成交量`];
+    }))];
+    (d.axis || []).forEach((a, i) => rows.push([a].concat(ss.flatMap(s => {
+      const oh = (s.ohlc_raw || [])[i];
+      return [(s.dates || [])[i] || '', (s.close_idx || [])[i] ?? '',
+        Array.isArray(oh) ? oh[0] : '', Array.isArray(oh) ? oh[1] : '',
+        Array.isArray(oh) ? oh[2] : '', Array.isArray(oh) ? oh[3] : '',
+        (s.vol || [])[i] ?? '', (s.volume || [])[i] ?? ''];
+    }))));
+    const text = '\ufeff' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    a.download = '多股比对.csv'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  function cmpSyncCtrls() {
+    [['cmpMode', CMP.mode], ['cmpVol', CMP.vol], ['cmpPeriod', CMP.period],
+     ['cmpFq', CMP.fq], ['cmpView', CMP.view], ['cmpWindow', String(CMP.window)],
+     ['cmpVolStyle', CMP.volStyle]].forEach(([id, v]) => {
+      const el = $('#' + id);
+      if (el) el.value = v;
+    });
+  }
+  // 相似曲线分组卡「看这组 K 线」：把整组送进独立 K 线视图，区间与扫描窗口一致。
+  function cmpOpenGroup(members, meta) {
+    const list = (members || []).slice(0, 8);
+    if (list.length < 2) { toast('这组不足 2 只股票', true); return; }
+    CMP.codes = list.map(m => m.code);
+    CMP.names = {};
+    list.forEach(m => { CMP.names[m.code] = m.name || m.code; });
+    CMP.mode = 'absolute'; CMP.period = 'day'; CMP.fq = 'qfq';
+    CMP.ranges = {}; CMP.pair = null; CMP.focus = ''; CMP.range = null;
+    if (meta && meta.from && meta.to) {
+      CMP.window = 'custom'; CMP.from = meta.from; CMP.to = meta.to;
+    } else { CMP.window = 60; CMP.from = ''; CMP.to = ''; }
+    $$('input[data-cmp]').forEach(cb => { cb.checked = CMP.codes.includes(cb.dataset.cmp); });
+    cmpBarUpdate(); cmpSyncCtrls(); cmpOpen();
+  }
+
+  function cmpOpen() {
+    if (CMP.codes.length < 2) { toast('至少选择 2 只股票', true); return; }
+    const mask = $('#cmpMask');
+    mask.classList.add('show');
+    cmpSyncCtrls();
+    cmpLoad();
+  }
+  function cmpClose() {
+    const mask = $('#cmpMask');
+    CMP.brushing = false;
+    const b = $('#cmpBrush'); if (b) b.classList.remove('on');
+    if (mask) { mask.classList.remove('show'); mask.classList.remove('brushing'); }
+    const rect = $('#cmpBrushRect'); if (rect) rect.style.display = 'none';
+    CMP.seq++;
+    if (CMP.inst) { CMP.inst.dispose(); CMP.inst = null; }
+  }
+  (function bindCmpUI() {
+    const go = $('#cmpGo'), clear = $('#cmpClear');
+    if (go) go.addEventListener('click', cmpOpen);
+    if (clear) clear.addEventListener('click', () => {
+      CMP.codes = []; CMP.names = {}; CMP.ranges = {}; CMP.pair = null;
+      $$('input[data-cmp]').forEach(cb => { cb.checked = false; });
+      cmpBarUpdate();
+    });
+    if ($('#cmpClose')) $('#cmpClose').addEventListener('click', cmpClose);
+    if ($('#cmpBrush')) $('#cmpBrush').addEventListener('click', () => {
+      if (!CMP.inst) return;
+      CMP.brushing = !CMP.brushing;
+      $('#cmpBrush').classList.toggle('on', CMP.brushing);
+      const mask = $('#cmpMask');
+      if (mask) mask.classList.toggle('brushing', CMP.brushing);
+      toast(CMP.brushing ? '在图上横向拖出起止时间，全部子图会同步' : '已取消框选');
+    });
+    if ($('#cmpResetZoom')) $('#cmpResetZoom').addEventListener('click', () => {
+      if (CMP.inst) CMP.inst.dispatchAction({ type: 'dataZoom', start: 0, end: 100 });
+      CMP.range = null; cmpRangeTip();
+    });
+    if ($('#cmpApply')) $('#cmpApply').addEventListener('click', cmpApplyRanges);
+    if ($('#cmpPng')) $('#cmpPng').addEventListener('click', () => {
+      if (!CMP.inst) return;
+      const a = document.createElement('a');
+      a.href = CMP.inst.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: cmpCss('--panel', '#151b26') });
+      a.download = '多股比对.png'; a.click();
+    });
+    if ($('#cmpCsv')) $('#cmpCsv').addEventListener('click', cmpCsv);
+    if ($('#cmpSave')) $('#cmpSave').addEventListener('click', cmpSavePlan);
+    [['cmpMode', 'mode'], ['cmpVol', 'vol'], ['cmpPeriod', 'period'], ['cmpFq', 'fq']]
+      .forEach(([id, key]) => {
+        const el = $('#' + id);
+        if (el) el.addEventListener('change', () => {
+          CMP[key] = el.value; CMP.pair = null; cmpLoad();
+        });
+      });
+    const win = $('#cmpWindow');
+    if (win) win.addEventListener('change', () => {
+      CMP.window = win.value === 'custom' ? 'custom' : Number(win.value);
+      if (CMP.window !== 'custom') { CMP.from = ''; CMP.to = ''; CMP.ranges = {}; }
+      CMP.pair = null;
+      cmpLoad();
+    });
+    [['cmpView', 'view'], ['cmpVolStyle', 'volStyle']].forEach(([id, key]) => {
+      const el = $('#' + id);
+      if (el) el.addEventListener('change', () => {
+        CMP[key] = el.value; cmpRenderFocus(); cmpDraw();
+      });
+    });
+    const focus = $('#cmpFocus');
+    if (focus) focus.addEventListener('change', () => { CMP.focus = focus.value; cmpDraw(); });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && $('#cmpMask') && $('#cmpMask').classList.contains('show')) cmpClose();
+    });
+    window.addEventListener('resize', () => {
+      if (CMP.inst && $('#cmpMask') && $('#cmpMask').classList.contains('show')) CMP.inst.resize();
+    });
+  })();
+
   function renderSignalTable() {
     // 只列出当前信号里真实出现过的细分态，避免一排点了没结果的死按钮
     const presentSubs = SUB_ORDER.filter(x => S.signals.some(s => s.sub === x));
@@ -6030,7 +6795,7 @@
           + `占现价 ${pct(sd)}：${sd < 0 ? '已跌破止损位，按纪律应离场' : '现价再跌 ' + Math.abs(sd).toFixed(2) + '% 即触发止损'}`;
       return `
       <tr data-code="${s.code}" data-date="${s.date}" class="${s.code === S.focusCode ? 'selected' : ''}">
-        <td class="num">${s.code}</td>
+        <td class="num">${cmpPick(s.code, s.name)}${s.code}</td>
         <td>${s.name}${boardTag(s.code)}${s.n_sig > 1 ? `<span class="sigcnt" title="历史共触发 ${s.n_sig} 次：${(s.sig_dates || []).join(' / ')}">×${s.n_sig}</span>` : ''}</td>
         <td title="以关注池收盘价核验，盘中现价不改变历史状态">${s.current ? '' : '历史 · '}${he(({active:'突破维持',stopped:'触及止损',failed:'突破失效',expired:'已过期',sell:'卖点记录',conflict:'收盘价冲突',unverified:'日期未核验'})[s.lifecycle] || '未核验')}</td>
         <td>${badge(s.stage, s.sub)}</td>
@@ -6050,6 +6815,7 @@
       S.focusCode = tr.dataset.code; S.focusPin = false; renderFocusTab(true); markSelected('#signalTable', tr.dataset.code);
     }));
     bindHoldCells('#signalTable');
+    bindCmpPicks('#signalTable');
     paintFocusSort();
   }
 
@@ -10443,6 +11209,12 @@
   }
 
   function renderMvChips() {
+    if (MVS.view === 'similar') {
+      $('#mvDates').innerHTML = '';
+      $('#mvTagFilter').innerHTML = '';
+      $('#mvDrillBar').innerHTML = '';
+      return;
+    }
     $('#mvDates').innerHTML = MVS.dates.map(dt =>
       `<button class="chip ${dt === MVS.date ? 'active' : ''}" data-d="${dt}">${dt}${dt === MVS.date && MVS.data ? ` · ${MVS.data.stats.total}只` : ''}</button>`).join('')
       + `<button class="mini-btn" id="mvScanBtn" style="align-self:center">立即扫描</button>`
@@ -10547,9 +11319,16 @@
 
   function renderMvTable() {
     const indMode = MVS.view === 'industry' && !MVS.ind;
-    const sw = $('#mvStockWrap'), iw = $('#mvIndWrap');
-    if (sw) sw.style.display = indMode ? 'none' : 'block';
+    const simMode = MVS.view === 'similar';
+    const sw = $('#mvStockWrap'), iw = $('#mvIndWrap'), smw = $('#mvSimilarWrap');
+    if (sw) sw.style.display = (indMode || simMode) ? 'none' : 'block';
     if (iw) iw.style.display = indMode ? 'block' : 'none';
+    if (smw) smw.style.display = simMode ? 'block' : 'none';
+    if (simMode) {
+      $('#mvListTitle').innerHTML = '相似曲线 <span class="hint">遍历当天异动池 · 统一时间轴下的形态分组 · 点「看这组 K 线」进各股独立 K 线比对</span>';
+      renderSimilarView();
+      return;
+    }
     if (indMode) {
       if (!MVS.data) {
         $('#mvIndTable').innerHTML = '<tr><td colspan="11" class="empty">还没有扫描数据 · 点上方「立即扫描」跑一次全市场扫描（约 20~40 秒）</td></tr>';
@@ -10587,7 +11366,7 @@
       showMoveDetail(rows[0]);
     }
     $('#mvTable').innerHTML = rows.map(r => `<tr data-code="${r.code}" class="${r.code === MVS.code ? 'selected' : ''}">
-      <td class="num">${r.code}</td><td>${r.name}${boardTag(r.code)}${(r.extra || []).includes('ST') ? ' <span style="color:var(--s3);font-size:10px">ST</span>' : ''}</td>
+      <td class="num">${cmpPick(r.code, r.name)}${r.code}</td><td>${r.name}${boardTag(r.code)}${(r.extra || []).includes('ST') ? ' <span style="color:var(--s3);font-size:10px">ST</span>' : ''}</td>
       <td class="num">${fmt(r.price)}</td>
       <td class="num ${upDown(r.chg)}">${pct(r.chg)}</td>
       <td class="num" style="color:${(r.vol_ratio || 0) >= 3 ? 'var(--up)' : 'var(--text)'};font-weight:600">${fmt(r.vol_ratio)}</td>
@@ -10600,6 +11379,7 @@
       <td>${holdCell(r.code, r.name, r.price)}</td>
     </tr>`).join('');
     bindHoldCells('#mvTable');
+    bindCmpPicks('#mvTable');
     fitListHeights();
     $$('#mvTable tr[data-code]').forEach(tr => tr.onclick = e => {
       if (e.target.dataset.sector) { openSectorMembers(e.target.dataset.sector); return; }
@@ -10796,8 +11576,130 @@
     if (b) b.onclick = () => { MVS.ind = null; MVS.code = null; renderMvChips(); renderMvTable(); };
   }
 
+  // ================= 相似曲线：当天异动池全池扫描后分组 =================
+  // 归一化序列只用于分组卡的迷你缩略图；点「看这组 K 线」进的是各股真实价格独立 K 线。
+  const SIM = { loaded: false, dates: [], current: null, date: '',
+                threshold: 75, window: 60, busy: false };
+
+  function simSpark(vals) {
+    const v = (vals || []).filter(x => x !== null && x !== undefined && Number.isFinite(Number(x)))
+      .map(Number);
+    if (v.length < 2) return '';
+    const lo = Math.min(...v), hi = Math.max(...v), sp = (hi - lo) || 1;
+    const pts = v.map((x, i) => `${(i / (v.length - 1) * 100).toFixed(1)},`
+      + `${(22 - (x - lo) / sp * 20).toFixed(1)}`).join(' ');
+    return `<svg viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true">`
+      + `<polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.4"`
+      + ` vector-effect="non-scaling-stroke"/></svg>`;
+  }
+  async function simLoad(force) {
+    const host = $('#mvSimilarWrap');
+    if (!host) return;
+    if (SIM.loaded && !force) { simPaint(); return; }
+    host.innerHTML = '<div class="sim-empty">相似曲线加载中…</div>';
+    try {
+      const q = new URLSearchParams();
+      if (SIM.date) q.set('date', SIM.date);
+      if (SIM.threshold != null) q.set('threshold', String(SIM.threshold));
+      const d = await api('/api/compare/similar' + (q.toString() ? '?' + q : ''));
+      SIM.dates = d.dates || [];
+      SIM.current = d.current;
+      SIM.loaded = true;
+    } catch (e) {
+      host.innerHTML = `<div class="sim-empty">加载失败：${cmpEsc((e && e.message) || e)}</div>`;
+      return;
+    }
+    simPaint();
+  }
+  function simPaint() {
+    const host = $('#mvSimilarWrap');
+    if (!host) return;
+    const d = SIM.current, st = (d && d.stats) || {};
+    const curDate = d?.date || SIM.date;
+    const dates = [...new Set([curDate, ...SIM.dates, ...(MVS.dates || [])].filter(Boolean))].sort().reverse();
+    const ctrls = `<div class="sim-ctrls">`
+      + `<label>日期<select id="simDate">`
+      + (dates.length ? dates.map(x => `<option value="${cmpEsc(x)}"${x === curDate ? ' selected' : ''}>${cmpEsc(x)}</option>`).join('')
+        : '<option value="">暂无</option>') + `</select></label>`
+      + `<label>回看<select id="simWindow">`
+      + [60, 120, 250].map(x => `<option value="${x}"${Number(d && d.window) === x ? ' selected' : ''}>最近 ${x} 交易日</option>`).join('')
+      + `<option value="custom"${d && ![60, 120, 250].includes(Number(d.window)) ? ' selected' : ''}>自定义</option>`
+      + `</select></label>`
+      + `<input type="number" id="simWindowNum" min="30" max="250" value="${Number(d && d.window) || 60}" title="自定义交易日数 30~250"/>`
+      + `<label>最低分<select id="simThreshold">`
+      + [60, 65, 70, 75, 80, 85, 90].map(x => `<option value="${x}"${Number(d?.threshold ?? SIM.threshold) === x ? ' selected' : ''}>${x}</option>`).join('')
+      + `</select></label>`
+      + `<button id="simRescan"${SIM.busy ? ' disabled' : ''}>${SIM.busy ? '分组中…' : '重新分组'}</button>`
+      + `</div>`;
+    let meta = '';
+    if (d) {
+      meta = `<div class="sim-meta">异动池 ${d.universe} 只 · 有效 ${d.covered} 只 · `
+        + `排除 ${(d.excluded || []).length} 只${d.filled ? ` · 补抓 ${d.filled} 只` : ''}`
+        + ` · 区间 ${cmpEsc(d.from || '')} ~ ${cmpEsc(d.to || '')} · 最近 ${d.window} 交易日`
+        + `<br/>粗筛 ${st.screened || 0} 对 / 精算 ${st.scored || 0} 对 / ${st.groups || 0} 组 / 命中 ${st.grouped || 0} 只`
+        + ` · 生成于 ${cmpEsc(d.generated_at || d.scanned_at || '—')}</div>`;
+    }
+    const groups = (d && d.groups) || [];
+    const cards = groups.length ? `<div class="sim-grid">` + groups.map(g =>
+      `<div class="sim-card"><h5><span>${cmpEsc(g.id)} · 代表 ${cmpEsc(g.rep_name || g.rep)}</span>`
+      + `<span class="sc">平均 ${cmpNum(g.avg_score, 1)}</span></h5>`
+      + `<div class="sh">${cmpEsc(g.shape || '')} · ${g.members.length} 只</div>`
+      + `<div class="sim-members">` + g.members.map(m =>
+        `<div class="sim-member"><span class="nm" title="${cmpEsc(m.code)}">${cmpEsc(m.name || m.code)}</span>`
+        + simSpark(m.close_idx)
+        + `<span class="sc">${m.code === g.rep ? '代表' : cmpNum(m.score, 1)}</span></div>`).join('')
+      + `</div><button data-sim-group="${cmpEsc(g.id)}" style="margin-top:9px">看这组 K 线</button></div>`).join('')
+      + `</div>` : `<div class="sim-empty">${d
+        ? '当前阈值下没有相似分组 · 调低最低分或点「重新分组」换一个窗口'
+        : '该日期还没有分组结果 · 点「重新分组」遍历当天异动池'}</div>`;
+    host.innerHTML = ctrls + meta + cards;
+    const ds = $('#simDate'), ts = $('#simThreshold'), ws = $('#simWindow'), wn = $('#simWindowNum');
+    if (ds) ds.onchange = () => { SIM.date = ds.value; SIM.loaded = false; simLoad(true); };
+    if (ts) ts.onchange = () => {
+      SIM.threshold = Number(ts.value);
+      SIM.loaded = false; simLoad(true);
+    };
+    if (ws && wn) {
+      const sync = () => { wn.style.display = ws.value === 'custom' ? '' : 'none'; };
+      sync(); ws.onchange = sync;
+    }
+    const btn = $('#simRescan');
+    if (btn) btn.onclick = simRescan;
+    $$('#mvSimilarWrap button[data-sim-group]').forEach(b => b.onclick = () => {
+      const g = groups.find(x => x.id === b.dataset.simGroup);
+      if (g && d) cmpOpenGroup(g.members, d);
+    });
+  }
+  async function simRescan() {
+    if (SIM.busy) return;
+    const ws = $('#simWindow'), wn = $('#simWindowNum');
+    let w = ws ? ws.value : String(SIM.window);
+    if (w === 'custom') w = wn ? wn.value : '60';
+    const body = { date: SIM.date || (SIM.current && SIM.current.date) || null,
+                   window: Number(w) || 60,
+                   threshold: SIM.threshold, fill_limit: 60 };
+    SIM.busy = true;
+    const btn = $('#simRescan');
+    if (btn) { btn.disabled = true; btn.textContent = '分组中…'; }
+    try {
+      const r = await apiSend('/api/compare/similar/scan', 'POST', body);
+      SIM.window = Number(w) || 60;
+      if (r && r.current && r.current.date) SIM.date = r.current.date;
+      toast(r && r.current && r.current.rate_limited
+        ? '距上次分组太近，已返回现有结果' : `分组完成：${(r.current.groups || []).length} 组`);
+    } catch (e) {
+      toast('分组失败：' + ((e && e.message) || e), true);
+    } finally {
+      SIM.busy = false;
+      SIM.loaded = false;
+      await simLoad(true);
+    }
+  }
+  function renderSimilarView(force) { return simLoad(force); }
+
   function setMvView(v) {
     MVS.view = v; MVS.ind = null; MVS.code = null;
+    if (v === 'similar') { SIM.date = MVS.date || ''; SIM.loaded = false; }
     $$('#mvViewTabs button[data-mvview]').forEach(b => b.classList.toggle('active', b.dataset.mvview === v));
     if (!MVS.data) { renderMovesTab(); return; }
     renderMvChips();
@@ -14121,6 +15023,13 @@
   const PERIOD_HOSTS = ['focusChart', 'mvChart', 'holdingChart', 'sectorChart', 'dgChart'];
   // 调试/分享钩子：URL 带 #period=week|month|year 时，图位初始即用该周期
   const INIT_PERIOD = (location.hash.match(/period=(week|month|year)/) || [])[1] || null;
+  // K 线复权口径：默认前复权，用户可自行切换并记住选择（阶段/买卖点始终按前复权算）
+  const FQ_ORDER = ['qfq', 'bfq', 'hfq'];
+  const FQ_LABEL = { qfq: '前复权', bfq: '不复权', hfq: '后复权' };
+  let CHART_FQ = (() => {
+    const v = localStorage.getItem('astock_chart_fq');
+    return FQ_ORDER.includes(v) ? v : 'qfq';
+  })();
 
   function setupChartFullscreen() {
     FS_HOSTS.forEach(cfg => {
@@ -14173,6 +15082,19 @@
           }
         }));
         toolbar.appendChild(modes);
+        // 复权切换仅个股图位提供；板块指数没有复权概念
+        if (cfg.id !== 'sectorChart') {
+          const fqbar = document.createElement('div');
+          fqbar.className = 'chart-fq';
+          fqbar.innerHTML = FQ_ORDER.map(f =>
+            `<button type="button" data-fq="${f}" title="${FQ_LABEL[f]}" class="${f === CHART_FQ ? 'active' : ''}">${FQ_LABEL[f]}</button>`
+          ).join('');
+          fqbar.querySelectorAll('button').forEach(b => b.addEventListener('click', e => {
+            e.preventDefault(); e.stopPropagation();
+            setChartFq(b.dataset.fq);
+          }));
+          toolbar.appendChild(fqbar);
+        }
         // 日K 下方的当日分时子图（默认隐藏，随手可开关）
         const sub = document.createElement('div');
         sub.className = 'chart-sub';

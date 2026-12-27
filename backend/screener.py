@@ -210,4 +210,10 @@ def load(date: str | None = None) -> dict | None:
 
 if __name__ == "__main__":
     r = scan(verbose=True)
+    # 本地默认 15:52 生成异动池，晚于 15:30 的 EOD。先发布原始异动，再生成独立视图。
+    try:
+        import similar_curves
+        similar_curves.scan(date=r["date"], fill_limit=120, force=True)
+    except Exception as exc:
+        print(f"[相似曲线] 分组失败，原异动池可用：{exc}")
     print(json.dumps(r["stats"], ensure_ascii=False))

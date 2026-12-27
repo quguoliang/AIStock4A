@@ -29,7 +29,7 @@ import time as _time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import Body, FastAPI, HTTPException, Request, Response
+from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -251,6 +251,149 @@ def focus_pool(response: Response):
             "data": {"meta": d.get("meta") or {}, "items": d.get("items") or [],
                      "warmed": d.get("warmed") or {}, "counts": d.get("counts") or {}},
             "meta": _meta()}
+
+
+# ---------------------------------------------------------------- 多股比对
+DEFAULT_SIM_WINDOW = 60        # 相似曲线默认最近 60 个交易日
+DEFAULT_SIM_THRESHOLD = 75.0   # 成员与代表股的最低融合分
+
+
+@app.get("/api/compare")
+def compare_api(request: Request, response: Response, codes: str = "",
+                mode: str = "absolute", ranges: str = "", fq: str = "qfq",
+                period: str = "day", vol: str = "ma20", window: str = "60",
+                from_date: str | None = Query(None, alias="from"),
+                to_date: str | None = Query(None, alias="to")):
+    """多股比对（只读）：统一时间轴或相对交易日对齐，归一化走势 + 量能 + 相似对。
+
+    复用 _chart_data 的图表缓存；缓存缺失会现场抓 K 线并落盘，与个股详情页同源同口径。
+    比对结果不落盘，避免缓存住旧行情。算法在 engines/compare.py（纯函数、零依赖）。
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    from engines.compare import CompareParamError, compare, validate_params, DEFAULT_WINDOW
+
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        try:
+            rng = json.loads(ranges) if ranges else {}
+        except (ValueError, TypeError) as e:
+            raise ValueError("ranges 不是合法的 JSON 对象") from e
+        if not isinstance(rng, dict):
+            raise ValueError("ranges 必须是按股票代码索引的对象")
+        parsed = validate_params(codes, mode, vol, fq, period, rng,
+                                 from_date, to_date, window or DEFAULT_WINDOW)
+    except (ValueError, CompareParamError) as e:
+        raise HTTPException(400, str(e)) from e
+    codes_l, mode, vol, fq, period, rng, frm, to, window = parsed
+
+    def one(code):
+        try:
+            if period != "day":
+                from engines.periods import build as build_period
+                return code, build_period(code, period,
+                                          name=_resolve_name(code) or code, fq=fq)
+            return code, _chart_data(code, fq=fq)
+        except Exception:
+            return code, None
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        charts = {c: d for c, d in ex.map(one, codes_l) if d}
+    warnings = [f"{c} 暂无可用K线数据" for c in codes_l if not charts.get(c)]
+    if len(charts) < 2:
+        raise HTTPException(404, "所选股票暂无可用K线数据，无法比对")
+    try:
+        result = compare(charts, codes_l, mode, rng, vol, frm, to,
+                         fq=fq, period=period, window=window, warnings=warnings)
+    except CompareParamError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"code": 0, "data": result, "meta": _meta()}
+
+
+@app.get("/api/compare/plans")
+def compare_plans_get(request: Request, response: Response):
+    import compare_plans
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return {"code": 0, "data": compare_plans.list_plans(request), "meta": _meta()}
+    except PermissionError as e:
+        raise HTTPException(401, str(e)) from e
+
+
+@app.post("/api/compare/plans")
+def compare_plans_save(request: Request, body: dict = Body(...)):
+    """只保存展示参数（codes/模式/区间/口径），按 owner 隔离。"""
+    import compare_plans
+    try:
+        return {"code": 0, "data": compare_plans.save_plan(body, request), "meta": _meta()}
+    except PermissionError as e:
+        raise HTTPException(401, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.delete("/api/compare/plans/{pid}")
+def compare_plans_delete(pid: str, request: Request):
+    import compare_plans
+    try:
+        return {"code": 0, "data": compare_plans.delete_plan(pid, request), "meta": _meta()}
+    except PermissionError as e:
+        raise HTTPException(401, str(e)) from e
+
+
+# ---------------------------------------------------------------- 相似曲线
+@app.get("/api/compare/similar")
+def compare_similar_get(response: Response, date: str | None = None,
+                        threshold: str | None = None):
+    """只读按日落盘的相似曲线分组结果；threshold 可在已算好的候选对上即时重分组。
+
+    window 由扫描时确定，改窗口要重新扫描（POST /api/compare/similar/scan）。
+    """
+    import similar_curves
+    from engines.compare import CompareParamError
+    from engines.similar import _group, validate_similar_params
+    response.headers["Cache-Control"] = "no-store"
+    cur = similar_curves.load(date)
+    out = {"dates": similar_curves.dates(), "current": cur,
+           "status": "ok" if cur else "no_data"}
+    th = None
+    if threshold is not None:
+        try:
+            _, th, *_ = validate_similar_params(DEFAULT_SIM_WINDOW, threshold)
+        except (ValueError, CompareParamError) as e:
+            raise HTTPException(400, str(e)) from e
+    if cur and th is not None:
+        if cur.get("curves") and cur.get("pairs") is not None:
+            groups = _group(cur["curves"], cur["pairs"], th,
+                            cur.get("min_group") or 2, cur.get("max_group") or 8,
+                            cur.get("max_groups") or 12)
+            stats = dict(cur.get("stats") or {})
+            stats["groups"] = len(groups)
+            stats["grouped"] = sum(len(g["members"]) for g in groups)
+            cur = {**cur, "groups": groups, "threshold": th, "stats": stats}
+            out["current"] = cur
+    return {"code": 0, "data": out, "meta": _meta()}
+
+
+@app.post("/api/compare/similar/scan")
+def compare_similar_scan(body: dict = Body(default={})):
+    """遍历当天异动池重算相似曲线分组并落盘；只读写相似曲线目录，不碰共享快照。"""
+    import similar_curves
+    from engines.compare import CompareParamError
+    try:
+        d = similar_curves.scan(
+            date=body.get("date"), window=body.get("window", DEFAULT_SIM_WINDOW),
+            threshold=body.get("threshold", DEFAULT_SIM_THRESHOLD),
+            min_group=body.get("min_group"), max_group=body.get("max_group"),
+            max_groups=body.get("max_groups"),
+            fill_limit=body.get("fill_limit", 60))
+    except (CompareParamError, ValueError) as e:
+        raise HTTPException(400, str(e)) from e
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e)) from e
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(500, f"相似曲线分组失败：{type(e).__name__}: {e}") from e
+    return {"code": 0, "data": {"dates": similar_curves.dates(), "current": d,
+                                "status": "ok"}, "meta": _meta()}
 
 
 def _watchlist_view() -> list[dict]:
@@ -965,15 +1108,21 @@ def framework_scan(source: str = "all", date: str = "", codes: str = "", limit: 
 
 
 @app.get("/api/chart/{code}")
-def chart(code: str, response: Response, refresh: int = 0, period: str = "day"):
+def chart(code: str, response: Response, refresh: int = 0, period: str = "day",
+          fq: str = "qfq"):
     """K 线图数据。
 
     period=day      → 原有日线（快照缓存 / 现场生成，含阶段带、信号、枢轴）
     period=week/month/year → 本地日K聚合的多周期K（见 engines/periods.py）
+    fq=qfq/bfq/hfq  → 前复权 / 不复权 / 后复权；阶段与买卖点始终按前复权计算，
+                      再按日期与复权比例对齐到当前口径，只改价格与均线。
 
     快照里已有的标的直接读文件；行业下钻点到的成分股没有预生成文件，
     这里改用公开行情接口现场抓 K 线并计算（约 0.3 秒），结果落盘缓存。
     """
+    safe_slug(code, "股票代码")
+    if fq not in ("qfq", "bfq", "hfq"):
+        raise HTTPException(400, "fq 仅支持 qfq / bfq / hfq")
     # charts/pt*.json 每日被快照覆盖写。浏览器若启发式缓存住旧 JSON，
     # 图上仍是上一版 K 线，看起来就像「数据没更新 / 有断层」。
     response.headers["Cache-Control"] = "no-store"
@@ -1012,7 +1161,7 @@ def chart(code: str, response: Response, refresh: int = 0, period: str = "day"):
         return {"code": 0, "data": empty, "meta": _meta()}
     if period != "day":
         from engines.periods import build as build_period
-        d = build_period(code, period, name=_name_of(code))
+        d = build_period(code, period, name=_resolve_name(code) or code, fq=fq)
         if not d:
             cn = {"week": "周", "month": "月", "year": "年"}.get(period, period)
             raise HTTPException(404, (
@@ -1021,9 +1170,14 @@ def chart(code: str, response: Response, refresh: int = 0, period: str = "day"):
                 "若是新上市标的，则历史交易日确实不足。"
             ))
         return {"code": 0, "data": d, "meta": _meta()}
-    d = _chart_data(code, refresh=bool(refresh))
+    d = _chart_data(code, refresh=bool(refresh), fq=fq)
     if not d:
         raise HTTPException(404, f"无 {code} 的图表数据（该标的尚未抓取历史K线，接口也未能取到）")
+    if not d.get("name") or d.get("name") == code:
+        resolved = _resolve_name(code)
+        if resolved and resolved != code:
+            d["name"] = resolved
+            _write_chart(code, d, fq)
     return {"code": 0, "data": d, "meta": _meta()}
 
 
@@ -1124,13 +1278,14 @@ def _resolve_name(code: str) -> str | None:
     return None
 
 
-def _chart_data(code: str, refresh: bool = False) -> dict | None:
+def _chart_data(code: str, refresh: bool = False, fq: str = "qfq") -> dict | None:
     """读图表缓存；缓存落后于最新交易日或缺失时现场重算"""
     try:
         safe_slug(code, "股票代码")     # 拒绝 ..、斜杠等路径穿越输入
     except ValueError:
         return None
-    p = os.path.join(CHARTS, f"{safe_slug(code)}.json")
+    fq = fq if fq in ("qfq", "bfq", "hfq") else "qfq"
+    p = _chart_cache_path(code, fq)
     if os.path.exists(p) and not refresh:
         try:
             with open(p, encoding="utf-8") as f:
@@ -1141,18 +1296,16 @@ def _chart_data(code: str, refresh: bool = False) -> dict | None:
             market_date = (_load("market.json") or {}).get("date")
             fresh = d.get("dates") and (market_date or "") <= d["dates"][-1] <= integrity.expected_day()
             if fresh:
-                # 复权基准校验：除权后上游 qfq 会整体重算历史价，
-                # 若缓存只在尾部追加新 bar，就会留下「断崖式割裂」。
-                # 断层的缓存即使日期最新也不可用，强制现场全量重建。
-                if not str(code).lower().startswith("pt") and fq_break_date(
-                        d.get("dates"), d.get("bars"), code=code):
+                if (d.get("fq", fq) != fq or
+                        (fq != "bfq" and not str(code).lower().startswith("pt")
+                         and fq_break_date(d.get("dates"), d.get("bars"), code=code))):
                     d = None
                 else:
-                    # 老缓存没有 turnover 字段时补一次（补到即写回，下次不再请求）
+                    d.setdefault("fq", fq)
                     if not str(code).lower().startswith("pt"):
-                        _ensure_turnover(code, d)
+                        _ensure_turnover(code, d, fq)
                     return d
-    return _build_chart(code)
+    return _build_chart(code, fq=fq)
 
 
 def _holding_row(item: dict, track_idx: dict | None = None) -> dict:
@@ -1373,11 +1526,17 @@ _TURNOVER_TRY: dict[str, float] = {}       # code → 上次尝试时间戳（�
 _TURNOVER_COOLDOWN = 600                   # 秒
 
 
-def _write_chart(code: str, d: dict) -> None:
+def _chart_cache_path(code: str, fq: str = "qfq") -> str:
+    """按复权口径隔离图缓存；qfq 沿用旧文件名以兼容存量。"""
+    return os.path.join(CHARTS, f"{safe_slug(code)}.json" if fq == "qfq"
+                        else f"{safe_slug(code)}_{fq}.json")
+
+
+def _write_chart(code: str, d: dict, fq: str = "qfq") -> None:
     """原子写回图表缓存（失败静默：缓存写不进去不该影响这次出图）。"""
     try:
         os.makedirs(CHARTS, exist_ok=True)
-        p = os.path.join(CHARTS, f"{safe_slug(code)}.json")
+        p = _chart_cache_path(code, fq)
         tmp = p + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
@@ -1395,7 +1554,7 @@ def _has_turnover(d: dict) -> bool:
     return any(x is not None for x in tr[-5:])
 
 
-def _ensure_turnover(code: str, d: dict) -> None:
+def _ensure_turnover(code: str, d: dict, fq: str = "qfq") -> None:
     """缓存 payload 缺换手率时自愈一次，补到就写回缓存。
 
     turnover 字段是后加的，早期生成的 charts/*.json 没有这一项，
@@ -1409,9 +1568,10 @@ def _ensure_turnover(code: str, d: dict) -> None:
     if _has_turnover(d):
         return
     now = _time.time()
-    if now - _TURNOVER_TRY.get(code, 0) < _TURNOVER_COOLDOWN:
+    key = f"{code}:{fq}"
+    if now - _TURNOVER_TRY.get(key, 0) < _TURNOVER_COOLDOWN:
         return
-    _TURNOVER_TRY[code] = now
+    _TURNOVER_TRY[key] = now
     dates = d.get("dates") or []
     bars = d.get("bars") or []
     vols = d.get("volumes") or []
@@ -1439,16 +1599,49 @@ def _ensure_turnover(code: str, d: dict) -> None:
     d["turnover"] = [m.get(dt) if m.get(dt) is not None
                      else (old[i] if i < len(old) else None)
                      for i, dt in enumerate(dates)]
-    _write_chart(code, d)
-    print(f"[chart] {code} 补换手率 {added} 根")
+    _write_chart(code, d, fq)
+    print(f"[chart] {code}:{fq} 补换手率 {added} 根")
 
 
-def _build_chart(code: str) -> dict | None:
+def _align_fq_signals(qrows, qseries, qpivots, qsigs, rows):
+    """把前复权算出的阶段/信号按日期对齐到指定复权口径（显示与计算解耦）。
+
+    判定始终用前复权，切换复权只调整图上价格与均线：同日价格按复权因子成比例
+    缩放，因此阶段带、买卖点日期与档位完全不变。
+    """
+    qmap = {r["date"]: r["close"] for r in qrows}
+    ratio = {r["date"]: r["close"] / qmap[r["date"]]
+             for r in rows if r["date"] in qmap and qmap[r["date"]]}
+    if not ratio or not qseries or qseries[-1]["date"] != rows[-1]["date"]:
+        return None
+
+    def scale(obj, keys):
+        k = ratio.get(obj.get("date"))
+        if not k:
+            return None
+        out = dict(obj)
+        for key in keys:
+            if out.get(key) is not None:
+                out[key] = round(float(out[key]) * k, 2)
+        return out
+
+    series = []
+    for x in qseries:
+        y = scale(x, ("close", "ma30", "ma60", "ma120", "ma250"))
+        if y:
+            series.append(y)
+    pivots = [y for p in qpivots if (y := scale(p, ("price", "atr20", "stop")))]
+    sigs = [y for s in qsigs if (y := scale(s, ("pivot", "price", "atr20", "stop")))]
+    return (series, pivots, sigs) if series else None
+
+
+def _build_chart(code: str, fq: str = "qfq") -> dict | None:
     """现场抓 K 线 → 补换手率 → 算阶段 → 产出图表 payload，并写缓存"""
     try:
         safe_slug(code, "股票代码")     # 写缓存文件名同样要过穿越校验
-        from datasource.base import clean_qfq_bars
-        bars, qsrc = clean_qfq_bars(code, 420, _src().fetch_kline, verbose=True)
+        fq = fq if fq in ("qfq", "bfq", "hfq") else "qfq"
+        from datasource.base import clean_fq_bars
+        bars, qsrc = clean_fq_bars(code, 420, _src().fetch_kline, fq=fq, verbose=True)
         if not bars or qsrc == "unclean":
             return None
         closed = integrity.expected_day()
@@ -1458,19 +1651,34 @@ def _build_chart(code: str) -> dict | None:
         _attach_turnover(code, bars)
         rows = bars
         bench = _bench()
-        series = compute_series(rows, bench, keep=len(rows))
-        if not series:
+        if fq == "qfq":
+            qrows = rows
+        else:
+            qrows, qsrc0 = clean_fq_bars(code, 420, _src().fetch_kline, fq="qfq", verbose=True)
+            qrows = [bar for bar in qrows if bar["date"] <= closed]
+            if not qrows or qsrc0 == "unclean":
+                return None
+        qseries = compute_series(qrows, bench, keep=len(qrows))
+        if not qseries:
             return None
-        pivots, sigs = scan(rows, series)
+        qpivots, qsigs = scan(qrows, qseries)
+        if fq == "qfq":
+            series, pivots, sigs = qseries, qpivots, qsigs
+        else:
+            aligned = _align_fq_signals(qrows, qseries, qpivots, qsigs, rows)
+            if not aligned:
+                return None
+            series, pivots, sigs = aligned
         name = _name_of(code)
         if name == code:
             # 从成分股快照里补名字（一次扫描所有行业索引太重，只查已缓存的行业文件）
             name = _find_member_name(code) or code
         d = chart_payload(code, name, rows, series, pivots, sigs)
-        _write_chart(code, d)
+        d["fq"] = fq
+        _write_chart(code, d, fq)
         return d
     except Exception as e:  # 网络异常不应该把整个接口打成 500
-        print(f"[chart] {code} 现场生成失败：{e}")
+        print(f"[chart] {code}:{fq} 现场生成失败：{e}")
         return None
 
 

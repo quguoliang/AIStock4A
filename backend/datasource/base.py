@@ -39,31 +39,49 @@ class DataSource(ABC):
         self.close()
 
 
-def clean_qfq_bars(code: str, limit: int, source_fn, verbose: bool = False) -> tuple[list[dict], str]:
-    """取一段干净的同源前复权日 K，返回 (bars, 来源名)。
+def clean_fq_bars(code: str, limit: int, source_fn, fq: str = "qfq",
+                  verbose: bool = False) -> tuple[list[dict], str]:
+    """取一段干净的同源指定复权日 K，返回 (bars, 来源名)。
 
     腾讯 qfq 在除权切换日自身就有口径缺陷：除权前的历史已按新因子缩小，
     除权当日及之后却没缩，于是出现「24.81 → 17.00」这种假断层。主源抓回
     后先用 engines.chart.fq_break_date 自检，检出断层就切 Tushare 的
-    daily × adj_factor 自算 qfq（整段按最新因子归一，同源无拼接）。
+    daily × adj_factor 自算同口径（qfq 按最新因子归一，hfq 按最早因子归一）。
 
-    这是所有「需要干净前复权日 K」的入口共用的守门方法：
-    main._build_chart / jobs.rebuild_chart_fq 都走这里，避免各处重复写回退。
+    不复权自带除权跳空，不能套用前复权断层检测，只做长度校验。
+
+    这是所有「需要干净日 K」的入口共用的守门方法：
+    main._build_chart / jobs.rebuild_chart_fq / engines.periods 都走这里。
     """
     from engines.chart import fq_break_date
+
+    fqflag = (fq or "qfq").lower()
+    if fqflag not in ("qfq", "bfq", "hfq"):
+        raise ValueError("无效复权口径")
+    no_adj = fqflag == "bfq"
 
     def clean(bars: list[dict]) -> bool:
         if len(bars) < 60:
             return False
+        if no_adj:
+            return True
         dates = [b["date"] for b in bars]
         rows = [[b.get("open"), b.get("close"), b.get("low"), b.get("high")] for b in bars]
         return not fq_break_date(dates, rows, code=code)
 
+    def call_source():
+        try:
+            return source_fn([code], limit=limit, fq=fqflag)
+        except TypeError:
+            if fqflag != "qfq":
+                raise
+            return source_fn([code], limit=limit)
+
     try:
-        primary = normalize_nodes(source_fn([code], limit=limit).get(code) or [])
+        primary = normalize_nodes((call_source() or {}).get(code) or [])
     except Exception as e:
         if verbose:
-            print(f"[qfq] {code} 主源失败：{type(e).__name__}: {e}")
+            print(f"[{fqflag}] {code} 主源失败：{type(e).__name__}: {e}")
         primary = []
     if clean(primary):
         return primary, "primary"
@@ -71,28 +89,33 @@ def clean_qfq_bars(code: str, limit: int, source_fn, verbose: bool = False) -> t
     try:
         from datasource import tushare
         if tushare.available():
-            ts_rows = tushare.stock_bars(code, limit=limit, fq="qfq")
+            ts_rows = tushare.stock_bars(code, limit=limit, fq=fqflag)
             if clean(ts_rows):
                 if verbose:
-                    print(f"[qfq] {code} 主源复权断层 → 切 Tushare")
+                    print(f"[{fqflag}] {code} 主源复权断层 → 切 Tushare")
                 return ts_rows, "tushare"
     except Exception as e:
         if verbose:
-            print(f"[qfq] {code} Tushare 回退失败：{type(e).__name__}: {e}")
+            print(f"[{fqflag}] {code} Tushare 回退失败：{type(e).__name__}: {e}")
 
     if not str(code or "").lower().startswith("pt"):
         try:
             from datasource import hithink
             if hithink.available():
-                ht_rows = hithink.stock_bars(code, limit=limit, fq="qfq")
+                ht_rows = hithink.stock_bars(code, limit=limit, fq=fqflag)
                 if clean(ht_rows):
                     if verbose:
-                        print(f"[qfq] {code} 主源复权断层 → 切同花顺前复权")
+                        print(f"[{fqflag}] {code} 主源复权断层 → 切同花顺同口径")
                     return ht_rows, "hithink"
         except Exception as e:
             if verbose:
-                print(f"[qfq] {code} 同花顺回退失败：{type(e).__name__}: {e}")
+                print(f"[{fqflag}] {code} 同花顺回退失败：{type(e).__name__}: {e}")
     return primary, "unclean"
+
+
+def clean_qfq_bars(code: str, limit: int, source_fn, verbose: bool = False) -> tuple[list[dict], str]:
+    """前复权守门入口（兼容旧调用）"""
+    return clean_fq_bars(code, limit, source_fn, fq="qfq", verbose=verbose)
 
 
 def normalize_nodes(nodes: list[dict]) -> list[dict]:

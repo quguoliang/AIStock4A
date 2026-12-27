@@ -203,6 +203,9 @@ def main(argv=None) -> int:
 
         sector_ok = run([sys.executable, "-m", "jobs.fetch_sector_klines"], fh, "补齐板块日K")
 
+        # 先复核末根，快照及其下游只消费最终收盘价。离线模式不触发外部行情。
+        run([sys.executable, "-m", "jobs.verify_close", "--fix"], fh, "①b 盘后收盘价复核")
+
     snap_ok = run([sys.executable, "-m", "jobs.build_snapshot"], fh, "② 构建阶段/关键点快照")
     if not snap_ok:
         log("[FAIL] 快照构建失败，管道中止", fh)
@@ -323,6 +326,12 @@ def main(argv=None) -> int:
     else:
         research_ok = run([sys.executable, "-m", "jobs.build_research"], fh,
             "⑨ 生成 / 巡检个股研究档案")
+
+    # 本地异动任务通常晚于 EOD。手工重跑且已有当日池时才在此分组。
+    if (not skip_fetch and not skip_members and
+            os.path.isfile(os.path.join(DATA, "screener", market["date"] + ".json"))):
+        run([sys.executable, "-m", "jobs.build_similar_curves", "--date", market["date"]],
+            fh, "异动池相似曲线分组")
 
     log(f"EOD 管道结束，总耗时 {time.time() - t0:.1f}s", fh)
     fh.close()

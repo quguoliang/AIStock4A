@@ -69,6 +69,24 @@ def fq_break_date(dates, bars, code: str = "", window: int = 8) -> str | None:
         if later and abs(sorted(later)[len(later) // 2] / mb - 1) < 0.08:
             continue
         return dates[i]
+    # 末段（最后 window 根）没有足够的「之后」数据验证不回归，
+    # 但除权日当天就发生的等比跳空仍可直接由「超涨跌停 + 前窗位移」判定。
+    for i in range(max(window, n - window), n):
+        prev_close, cur_open, cur_close = bars[i - 1][1], bars[i][0], bars[i][1]
+        if not prev_close or not cur_open or not cur_close:
+            continue
+        gap_open, gap_close = cur_open / prev_close, cur_close / prev_close
+        if abs(gap_open - 1) < limit and abs(gap_close - 1) < limit:
+            continue
+        if abs(gap_open - gap_close) > 0.05 * abs(gap_close):
+            continue
+        before = [b[1] for b in bars[i - window:i] if b[1]]
+        if len(before) < 3:
+            continue
+        mb = sorted(before)[len(before) // 2]
+        if abs(cur_close / mb - 1) < 0.08:
+            continue
+        return dates[i]
     return None
 
 

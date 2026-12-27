@@ -226,19 +226,18 @@ def stock_bars(code: str, limit: int = 420, end: str | None = None,
     if (fq or "").lower() in ("qfq", "hfq"):
         try:
             adj = call("adj_factor", {"ts_code": ts, "start_date": start, "end_date": end_d})
-            amap = {str(r.get("trade_date")): float(r.get("adj_factor") or 1)
-                    for r in adj}
-            if amap:
-                cur = amap.get(str(rows[-1].get("trade_date"))) or 1.0
-                mode = (fq or "").lower()
-                for r in rows:
-                    factor = amap.get(str(r.get("trade_date"))) or 1.0
-                    rel = (factor / cur) if mode == "qfq" else (factor / cur)
-                    for k in ("open", "high", "low", "close"):
-                        if r.get(k) is not None:
-                            r[k] = round(float(r[k]) * rel, 4)
-        except Exception:                          # noqa: BLE001  复权失败就退不复权
-            pass
+            amap = {str(r["trade_date"]): float(r["adj_factor"]) for r in adj}
+            factors = [amap[str(r["trade_date"])] for r in rows]
+            if not all(0 < factor < float("inf") for factor in factors):
+                return []
+            base = factors[-1] if fq.lower() == "qfq" else factors[0]
+            for r, factor in zip(rows, factors):
+                for k in ("open", "high", "low", "close"):
+                    if r.get(k) is not None:
+                        r[k] = round(float(r[k]) * factor / base, 4)
+        except Exception:
+            # 因子缺失时交给同口径备源，不用未复权的 daily 数据冒充复权价。
+            return []
     return _bars(rows)
 
 

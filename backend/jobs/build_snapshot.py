@@ -249,7 +249,9 @@ def main(sectors_only=False):
                           last_signal=last_sig,
                           has_chart=True))
 
+    sentiment["stale"] = sentiment["status"] == "stale"
     market = dict(
+        sentiment_stale=sentiment["stale"],
         date=day, batch_id=batch, sector_rows=sectors,
         benchmark_as_of=day, holdings_missing=len(set(universe.hold_codes()) - {h["code"] for h in holds}),
         generated_at=datetime.now().isoformat(timespec="seconds"),

@@ -180,6 +180,11 @@ input:focus{border-color:var(--accent)}
   z-index:60;background:var(--panel2);border:1px solid var(--line);border-radius:9px;
   padding:9px 16px;font-size:12px;max-width:calc(100vw - 24px);text-align:center}
 .m-hint{font-size:11px;color:var(--muted);line-height:1.6;margin:6px 0}
+.m-fqbar{display:flex;gap:4px;margin:2px 0 8px}
+.m-fqbar button{font-size:11px;line-height:18px;padding:2px 9px;border-radius:6px;cursor:pointer;
+  background:var(--panel2);border:1px solid var(--line);color:var(--muted)}
+.m-fqbar button.active{background:rgba(77,141,255,.22);border-color:rgba(77,141,255,.5);color:#cfe0ff}
+html[data-theme="light"] .m-fqbar button.active{background:rgba(255,107,26,.12);border-color:rgba(255,107,26,.45);color:#c2520a}
 .m-list-plain{display:flex;flex-direction:column;gap:8px}
 .m-news{padding:8px 0;border-bottom:1px solid var(--tdline);font-size:12px}
 .m-news:last-child{border-bottom:0}
@@ -201,6 +206,52 @@ input:focus{border-color:var(--accent)}
 @media(orientation:landscape) and (max-height:500px){
   .m-chart{height:210px}
 }
+/* 多股比对：选择条、卡片复选框、竖排比对页 */
+/* 与桌面同理：绝对定位的复选框必须被自己的小容器收住，否则长列表会撑破根滚动区 */
+.m-pick{position:relative;display:inline-flex;align-items:center;margin-right:6px;vertical-align:middle;cursor:pointer}
+.m-pick input{position:absolute;opacity:0;width:18px;height:18px;margin:0}
+.m-pick span{display:inline-block;width:15px;height:15px;border:1px solid var(--line);border-radius:4px;
+  background:var(--panel2);position:relative}
+.m-pick input:checked + span{background:var(--accent);border-color:var(--accent)}
+.m-pick input:checked + span::after{content:'';position:absolute;left:4px;top:0;width:4px;height:9px;
+  border:solid #fff;border-width:0 2px 2px 0;transform:rotate(42deg)}
+#mcBar{position:fixed;left:12px;right:12px;bottom:calc(70px + env(safe-area-inset-bottom));z-index:60;
+  display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;
+  background:var(--panel);box-shadow:0 6px 22px rgba(0,0,0,.45);font-size:12px}
+#mcBar[hidden]{display:none}
+#mcBar .n{color:var(--softblue);font-weight:600}
+#mcBar button{flex:none;min-height:34px;padding:4px 10px;font-size:12px}
+#mcBar button.go{background:var(--accent);border-color:transparent;color:#fff}
+.mc-ctrls{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.mc-ctrls label{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--muted)}
+.mc-ctrls label[hidden],.mc-ctrls button[hidden]{display:none!important}
+.mc-ctrls select,.mc-ctrls input,.mc-ctrls button{font-size:11px;min-height:32px;padding:4px 7px}
+.mc-ctrls select,.sim-ctrls select{color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:7px}
+.mc-ranges{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.mc-ranges .rr{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--muted)}
+.mc-ranges .rr b{color:var(--text);font-weight:500}
+.mc-ranges input{font-size:11px;padding:5px 7px;min-height:30px}
+.mc-chart{height:250px;width:100%;margin-bottom:8px}
+.mc-chart.vol{height:160px}
+.mc-chart.mc-one{height:auto;margin-bottom:10px;border-bottom:1px solid var(--line);padding-bottom:8px}
+.mc-chart-name{font-size:12px;color:var(--text);margin:2px 0 4px 48px}
+.mc-chart-name span{color:var(--muted);font-size:10px}
+.mc-chart-box{height:228px;width:100%}
+.sim-card{border:1px solid var(--line);border-radius:9px;background:var(--panel2);padding:10px;margin-bottom:10px}
+.sim-card h3{font-size:13px;margin:0 0 6px;display:flex;justify-content:space-between;align-items:center}
+.sim-card h3 .sc{color:var(--softblue);font-size:13px}
+.sim-member{display:grid;grid-template-columns:78px 1fr 44px;gap:8px;align-items:center;font-size:11px;margin:5px 0}
+.sim-member .nm{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sim-member .sc{color:var(--muted);text-align:right;white-space:nowrap}
+.sim-member svg{width:100%;height:24px;display:block}
+.sim-ctrls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.sim-ctrls select,.sim-ctrls input,.sim-ctrls button{font-size:11px;min-height:32px;padding:4px 7px}
+.sim-ctrls input[type=number]{width:70px}
+.mc-pair{border:1px solid var(--line);border-radius:9px;padding:8px 10px;margin-bottom:8px;background:var(--panel2)}
+.mc-pair .pt{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+.mc-pair .sc{color:var(--softblue);font-size:15px;font-weight:600}
+.mc-pair .kv{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;font-size:11px;color:var(--muted)}
+.mc-hint{font-size:11px;color:var(--muted);line-height:1.6;margin-bottom:10px}
 </style>
 </head>
 <body>
@@ -219,6 +270,7 @@ input:focus{border-color:var(--accent)}
   <section id="p-more" class="page"></section>
   <section id="p-members" class="page"></section>
   <section id="p-detail" class="page"></section>
+  <section id="p-compare" class="page"></section>
 </main>
 
 <nav class="m-nav" id="mNav">
@@ -228,6 +280,11 @@ input:focus{border-color:var(--accent)}
   <button data-tab="moves"><span>⚡</span>异动</button>
   <button data-tab="more"><span>☰</span>更多</button>
 </nav>
+<div id="mcBar" hidden>
+  <span>比对 · 已选 <span class="n" id="mcN">0</span>/8</span>
+  <button class="go" id="mcGo" disabled>开始比对</button>
+  <button id="mcClear">清空</button>
+</div>
 <div id="mToast" class="m-toast" hidden></div>
 
 <script>
@@ -335,15 +392,19 @@ const M = {
   moves:{date:'', tag:'全部', stage:'all', board:'all', dates:[], data:null},
   sector:{stage:'all', sort:'chg', data:null, memberCounts:{}},
   members:{code:null, data:null},
-  fwDate:'', fwDim:'all_yoy', finDim:'all_yoy', charts:{}, chartCache:{code:null, data:null}
+  fwDate:'', fwDim:'all_yoy', finDim:'all_yoy', charts:{}, chartCache:{code:null, data:null, fq:'qfq'},
+  fq:(() => { const v = localStorage.getItem('astock_chart_fq'); return ['qfq','bfq','hfq'].includes(v) ? v : 'qfq'; })()
 };
+const MFQ_LABEL = { qfq:'前复权', bfq:'不复权', hfq:'后复权' };
 
 // ---------------- 导航 ----------------
 function nav(tab){
+  if ($('#p-compare.page.active')) mcDispose();
   M.tab = tab; M.stack = [];
   $$('.page').forEach(p => p.classList.toggle('active', p.id === 'p-' + tab));
   $$('#mNav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   window.scrollTo(0, 0);
+  mcBarUpdate();
   renderTab(tab);
 }
 function pushPage(id){
@@ -360,6 +421,7 @@ function popPage(){
   M.tab = t;
   $$('#mNav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   window.scrollTo(0, prev.y || 0);
+  mcBarUpdate();
 }
 function renderTab(tab){
   if (tab === 'market') renderMarket();
@@ -377,6 +439,7 @@ async function renderMarket(){
   try {
     const d = await api('/api/market');
     const s = d.sentiment || {}, idx = d.indices || [], dist = d.distribution || [];
+    const stale = !!(s.stale ?? (s.date && d.date && s.date < d.date));
     const bars = dist.map(x => '<div class="m-row"><span>' + he(x.name) + '</span><b class="num">' + (x.count||0) + ' 只</b></div>'
       + '<div class="bar"><i style="width:' + Math.min(100, (x.count||0) / Math.max(1, dist.reduce((a,b)=>a+(b.count||0),0)) * 100).toFixed(1)
       + '%;background:var(--s' + x.stage + ')"></i></div>').join('');
@@ -385,7 +448,8 @@ async function renderMarket(){
       + idx.map(x => '<div class="m-row"><div><b>' + he(x.name) + '</b> ' + badge(x.stage, x.sub)
         + '</div><div class="num"><b>' + fmt(x.price) + '</b> <span class="' + upCls(x.chg) + '">' + pct(x.chg) + '</span></div></div>').join('')
       + '</div>'
-      + '<div class="m-card"><h3>市场情绪 <small>' + he(s.date || '') + '</small></h3>'
+      + '<div class="m-card"><h3>市场情绪 <small' + (stale ? ' class="up"' : '') + '>'
+      + (stale ? '数据滞后 · ' : '') + he(s.date || '') + '</small></h3>'
       + '<div class="m-kvs"><div class="m-kv"><span>上涨 / 下跌</span><b><span class="up">' + (s.up||0) + '</span> / <span class="down">' + (s.down||0) + '</span></b></div>'
       + '<div class="m-kv"><span>涨停 / 跌停</span><b><span class="up">' + (s.limit_up||0) + '</span> / <span class="down">' + (s.limit_down||0) + '</span></b></div>'
       + '<div class="m-kv"><span>上涨占比</span><b>' + fmt(s.up_ratio,1) + '%</b></div>'
@@ -492,7 +556,7 @@ function paintFocus(){
     + '</div>'
     + '<div class="m-list">' + (rows.length ? rows.map(r =>
       '<div class="m-item" data-code="' + he(r.code) + '">'
-      + '<div class="m-item-hd"><b>' + he(r.name) + '</b><span class="code">' + he(r.code) + '</span>'
+      +       '<div class="m-item-hd">' + mcPick(r.code, r.name) + '<b>' + he(r.name) + '</b><span class="code">' + he(r.code) + '</span>'
       + boardTag(r.code) + sigTag(r.type) + badge(r.stage, r.sub) + '<span class="arrow">›</span></div>'
       + '<div class="m-item-mid"><span class="num price ' + upCls(r.chg) + '">' + fmt(r.close != null ? r.close : r.price)
       + ' <small>' + pct(r.chg) + '</small></span>'
@@ -508,6 +572,8 @@ function paintFocus(){
     const r = rows.find(x => x.code === el.dataset.code);
     openStock(r.code, {type:r.type, sub:r.sub, stage:r.stage});
   });
+  mcBind('#p-focus');
+  mcBarUpdate();
 }
 
 // ---------------- 异动 ----------------
@@ -538,10 +604,11 @@ function paintMoves(){
     return true;
   });
   host.innerHTML = '<div class="m-card"><h3>量能异动 <small>' + he(d.scanned_at || d.date || '') + ' · ' + all.length + ' 只</small></h3>'
-    + dates + tags + stages + boardChips(tagBase, cfg.board, 'data-mb') + '</div>'
+    + dates + tags + stages + boardChips(tagBase, cfg.board, 'data-mb')
+    + '<div class="sim-ctrls" style="margin:8px 0 0"><button data-sim-open>相似曲线 › 看当日异动池的形态分组</button></div></div>'
     + '<div class="m-list">' + (rows.length ? rows.map(r =>
       '<div class="m-item" data-code="' + he(r.code) + '">'
-      + '<div class="m-item-hd"><b>' + he(r.name) + '</b><span class="code">' + he(r.code) + '</span>'
+      +       '<div class="m-item-hd">' + mcPick(r.code, r.name) + '<b>' + he(r.name) + '</b><span class="code">' + he(r.code) + '</span>'
       + boardTag(r.code)
       + '<span class="tag ' + (r.tag === '放量下跌' ? 'tag-down' : 'tag-up') + '">' + he(r.tag || '') + '</span>'
       + badge(r.stage, r.sub) + '<span class="arrow">›</span></div>'
@@ -560,11 +627,541 @@ function paintMoves(){
   host.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => { cfg.tag = b.dataset.mt; paintMoves(); });
   host.querySelectorAll('[data-ms]').forEach(b => b.onclick = () => { cfg.stage = b.dataset.ms; paintMoves(); });
   host.querySelectorAll('[data-mb]').forEach(b => b.onclick = () => { cfg.board = b.dataset.mb; paintMoves(); });
+  host.querySelectorAll('[data-sim-open]').forEach(b => b.onclick = () => {
+    MSC.date = cfg.date || cfg.data?.date || '';
+    renderSimilar(true);
+  });
   host.querySelectorAll('[data-code]').forEach(el => el.onclick = () => {
     const r = rows.find(x => x.code === el.dataset.code);
     openStock(r.code, {sig:r.sig, sub:r.sub, stage:r.stage});
   });
+  mcBind('#p-moves');
+  mcBarUpdate();
 }
+
+// ---------------- 多股比对（关注 / 异动共用选择集） ----------------
+const MC = {
+  codes: [], names: {}, data: null, inst: [], plans: [], seq: 0,
+  mode: 'absolute', vol: 'ma20', fq: 'qfq', period: 'day',
+  window: 60, view: 'candle', volStyle: 'bar', focus: '',
+  ranges: {}, from: '', to: '', pair: null, zoom: null
+};
+const MC_COLORS = ['#5b8def', '#e74c3c', '#f5a623', '#2ecc71',
+                   '#a78bfa', '#22d3ee', '#f472b6', '#94a3b8'];
+const mcNum = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(Number(v)))
+  ? '—' : Number(v).toFixed(d);
+function mcPick(code, name) {
+  return '<label class="m-pick"><input type="checkbox" data-mc="' + he(code) + '"'
+    + ' data-mc-name="' + he(name || code) + '"' + (MC.codes.includes(code) ? ' checked' : '')
+    + '/><span></span></label>';
+}
+function mcBarUpdate() {
+  const bar = $('#mcBar'), cur = document.querySelector('.page.active');
+  $$('input[data-mc]').forEach(cb => { cb.checked = MC.codes.includes(cb.dataset.mc); });
+  const inList = cur && (cur.id === 'p-focus' || cur.id === 'p-moves');
+  if (bar) bar.hidden = !inList || MC.codes.length === 0 || !!cur.querySelector('[data-sim-back]');
+  if ($('#mcN')) $('#mcN').textContent = MC.codes.length;
+  if ($('#mcGo')) $('#mcGo').disabled = MC.codes.length < 2;
+}
+function mcBind(sel) {
+  $$(sel + ' .m-pick').forEach(label => label.onclick = e => e.stopPropagation());
+  $$(sel + ' input[data-mc]').forEach(cb => {
+    cb.addEventListener('click', e => e.stopPropagation());
+    cb.addEventListener('change', e => {
+      e.stopPropagation();
+      const c = cb.dataset.mc, on = cb.checked;
+      if (on) {
+        if (!MC.codes.includes(c) && MC.codes.length >= 8) {
+          toast('一次最多比对 8 只股票'); cb.checked = false; return;
+        }
+        if (!MC.codes.includes(c)) MC.codes.push(c);
+        MC.names[c] = cb.dataset.mcName || c;
+      } else {
+        MC.codes = MC.codes.filter(x => x !== c);
+        delete MC.ranges[c];
+      }
+      MC.pair = null; MC.zoom = null;
+      mcBarUpdate();
+    });
+  });
+}
+function mcSyncCtrls() {
+  [['mcMode', MC.mode], ['mcVol', MC.vol], ['mcPeriod', MC.period],
+   ['mcFq', MC.fq], ['mcView', MC.view], ['mcWindow', String(MC.window)],
+   ['mcVolStyle', MC.volStyle]].forEach(([id, v]) => {
+    const el = $('#' + id); if (el) el.value = v;
+  });
+}
+function mcShown() {
+  return ((MC.data && MC.data.series) || []).map((s, i) => ({ s, i }))
+    .filter(x => !MC.pair || MC.pair.includes(x.s.code));
+}
+function mcFocusCode(shown) {
+  const codes = shown.map(x => x.s.code);
+  return codes.includes(MC.focus) ? MC.focus
+    : (MC.pair && codes.includes(MC.pair[0]) ? MC.pair[0] : (codes[0] || ''));
+}
+function mcRenderFocus() {
+  // 每只股票都有独立图，不再需要「焦点股」下拉；节点保留兼容旧方案字段。
+  const lab = $('#mcFocusLabel');
+  if (lab) lab.hidden = true;
+  if ($('#mcApply')) $('#mcApply').hidden = !(MC.mode === 'relative' || MC.window === 'custom');
+}
+function mcQuery() {
+  const q = new URLSearchParams({ codes: MC.codes.join(','), mode: MC.mode,
+    vol: MC.vol, fq: MC.fq, period: MC.period });
+  if (MC.window !== 'custom') q.set('window', String(MC.window));
+  if (MC.mode === 'relative') {
+    const r = {};
+    MC.codes.forEach(c => { if (MC.ranges[c]) r[c] = MC.ranges[c]; });
+    if (Object.keys(r).length) q.set('ranges', JSON.stringify(r));
+  } else {
+    if (MC.from) q.set('from', MC.from);
+    if (MC.to) q.set('to', MC.to);
+  }
+  return '/api/compare?' + q.toString();
+}
+function mcDispose() {
+  MC.seq++;
+  MC.inst.forEach(inst => inst.dispose()); MC.inst = [];
+}
+function mcOpen() {
+  if (MC.codes.length < 2) { toast('至少选择 2 只股票'); return; }
+  pushPage('p-compare');
+  mcBarUpdate();
+  const host = $('#p-compare');
+  host.innerHTML = '<div class="m-dhead"><button class="back">‹ 返回</button>'
+    + '<div class="ttl"><b>多股比对</b><small id="mcHint">加载中…</small></div></div>'
+    + '<div class="m-card"><div class="mc-ctrls">'
+    + '<label>时间轴<select id="mcMode"><option value="absolute">统一时间轴</option>'
+    + '<option value="relative">各自时间段</option></select></label>'
+    + '<label>量能<select id="mcVol"><option value="ma20">量能倍数</option>'
+    + '<option value="turnover">换手率</option></select></label>'
+    + '<label>周期<select id="mcPeriod"><option value="day">日线</option><option value="week">周线</option>'
+    + '<option value="month">月线</option><option value="year">年线</option></select></label>'
+    + '<label>复权<select id="mcFq"><option value="qfq">前复权</option><option value="bfq">不复权</option>'
+    + '<option value="hfq">后复权</option></select></label>'
+    + '<label>展示<select id="mcView"><option value="candle">各股 K 线</option>'
+    + '<option value="line">各股收盘折线</option></select></label>'
+    + '<label>区间<select id="mcWindow"><option value="60">最近 60 交易日</option>'
+    + '<option value="120">最近 120 交易日</option><option value="250">最近 250 交易日</option>'
+    + '<option value="custom">自定义日期</option></select></label>'
+    + '<label>量能形式<select id="mcVolStyle"><option value="bar">量能柱</option>'
+    + '<option value="line">量能折线</option></select></label>'
+    + '<label id="mcFocusLabel" hidden>股票<select id="mcFocus"></select></label>'
+    + '<button id="mcApply">应用区间</button><button id="mcCsv">导出数据</button>'
+    + '<button id="mcSave">保存方案</button><button id="mcResetZoom">全区间</button></div>'
+    + '<div class="mc-ranges" id="mcRanges"></div>'
+    + '<input id="mcPlanName" placeholder="方案名称（可选）" style="width:100%;margin-bottom:8px" />'
+    + '<div id="mcRangeTip" class="mc-hint"></div><div id="mcCharts"></div>'
+    + '</div><div id="mcPairs"></div><div class="m-card" id="mcPlans"></div>';
+  host.querySelector('.back').onclick = () => {
+    mcDispose();
+    popPage(); mcBarUpdate();
+  };
+  mcSyncCtrls();
+  mcRenderFocus();
+  [['mcMode', 'mode'], ['mcVol', 'vol'], ['mcPeriod', 'period'], ['mcFq', 'fq']]
+    .forEach(([id, k]) => {
+      const el = $('#' + id);
+      if (el) el.onchange = () => { MC[k] = el.value; MC.pair = null; mcLoad(); };
+    });
+  if ($('#mcWindow')) $('#mcWindow').onchange = () => {
+    MC.window = $('#mcWindow').value === 'custom' ? 'custom' : Number($('#mcWindow').value);
+    if (MC.window !== 'custom') { MC.from = ''; MC.to = ''; MC.ranges = {}; }
+    MC.pair = null; mcLoad();
+  };
+  [['mcView', 'view'], ['mcVolStyle', 'volStyle']].forEach(([id, k]) => {
+    const el = $('#' + id);
+    if (el) el.onchange = () => { MC[k] = el.value; mcRenderFocus(); mcDraw(); };
+  });
+  if ($('#mcFocus')) $('#mcFocus').onchange = () => { MC.focus = $('#mcFocus').value; mcDraw(); };
+  if ($('#mcApply')) $('#mcApply').onclick = mcApplyRanges;
+  if ($('#mcCsv')) $('#mcCsv').onclick = mcCsv;
+  if ($('#mcSave')) $('#mcSave').onclick = mcSavePlan;
+  if ($('#mcResetZoom')) $('#mcResetZoom').onclick = () => {
+    MC.inst.forEach(x => { try { x.dispatchAction({ type: 'dataZoom', start: 0, end: 100 }); } catch (e) {} });
+    MC.zoom = null; mcZoomTip();
+  };
+  mcLoad();
+}
+async function mcLoad() {
+  if (MC.codes.length < 2) return;
+  if ($('#mcHint')) $('#mcHint').textContent = '加载中…';
+  const seq = ++MC.seq;
+  try {
+    const data = await api(mcQuery());
+    if (seq !== MC.seq) return;
+    MC.data = data; mcRender();
+  } catch (e) {
+    if (seq !== MC.seq) return;
+    if ($('#mcHint')) $('#mcHint').textContent = '';
+    toast('比对数据加载失败：' + e.message);
+  }
+}
+function mcRanges() {
+  const host = $('#mcRanges');
+  if (!host || !MC.data) return;
+  if (MC.mode !== 'relative' && MC.window !== 'custom') { host.innerHTML = ''; return; }
+  if (MC.mode === 'relative') {
+    host.innerHTML = (MC.data.series || []).map(s => {
+      const r = MC.ranges[s.code] || {};
+      return '<div class="rr"><b>' + he(s.name || s.code) + '</b>'
+        + '<input type="date" data-mc-from="' + he(s.code) + '" value="' + he(r.from || '') + '"/>'
+        + '<input type="date" data-mc-to="' + he(s.code) + '" value="' + he(r.to || '') + '"/></div>';
+    }).join('');
+  } else {
+    host.innerHTML = '<div class="rr"><b>统一区间（可选）</b>'
+      + '<input type="date" id="mcFrom" value="' + he(MC.from) + '"/>'
+      + '<input type="date" id="mcTo" value="' + he(MC.to) + '"/></div>';
+  }
+}
+function mcApplyRanges() {
+  if (MC.mode === 'relative') {
+    const r = {};
+    $$('#mcRanges input[data-mc-from]').forEach(i => {
+      const c = i.dataset.mcFrom, t = $('#mcRanges input[data-mc-to][data-mc-to="' + c + '"]');
+      const f = i.value || '', to = (t && t.value) || '';
+      if (f || to) r[c] = { from: f || null, to: to || null };
+    });
+    MC.ranges = r;
+    MC.from = ''; MC.to = '';
+    if (Object.keys(r).length) MC.window = 'custom';
+  } else {
+    MC.from = ($('#mcFrom') || {}).value || '';
+    MC.to = ($('#mcTo') || {}).value || '';
+  }
+  MC.zoom = null;
+  mcSyncCtrls();
+  mcLoad();
+}
+function mcMa(arr, n) {
+  const out = [], buf = [];
+  (arr || []).forEach(v => {
+    if (v === null || v === undefined) { out.push(null); return; }
+    buf.push(Number(v));
+    if (buf.length > n) buf.shift();
+    out.push(buf.length === n ? +(buf.reduce((a, b) => a + b, 0) / n).toFixed(2) : null);
+  });
+  return out;
+}
+function mcZoomTip() {
+  const el = $('#mcRangeTip');
+  if (el) el.textContent = MC.zoom ? '范围 ' + MC.zoom.from + ' — ' + MC.zoom.to : '';
+}
+function mcDraw() {
+  const d = MC.data;
+  if (!d || !window.echarts) return;
+  MC.inst.forEach(x => { try { x.dispose(); } catch (e) {} });
+  MC.inst = [];
+  const host = $('#mcCharts');
+  if (!host) return;
+  const shown = mcShown();
+  if (!shown.length) return;
+  const axis = d.axis || [], CC = C();
+  const up = '#e74c3c', down = '#2ecc71';   // A 股口径：涨红跌绿
+  // 每只股票一张独立图（真实价格），组内 connect 让缩放/十字线跨图联动。
+  host.innerHTML = shown.map(({ s }, k) =>
+    '<div class="mc-chart mc-one"><div class="mc-chart-name">' + he(s.name || s.code)
+    + ' <span>' + he(s.code) + '</span></div>'
+    + '<div class="mc-chart-box" id="mcChart' + k + '"></div></div>').join('');
+  shown.forEach(({ s, i }, k) => {
+    const el = $('#mcChart' + k);
+    if (!el) return;
+    const inst = echarts.init(el);
+    inst.group = 'mc-compare';
+    MC.inst.push(inst);
+    const col = MC_COLORS[i % 8];
+    const closes = (s.ohlc_raw || []).map(oh => Array.isArray(oh) ? oh[1] : null);
+    const price = MC.view === 'candle' ? [
+      { name: s.name || s.code, type: 'candlestick', data: s.ohlc_raw || [],
+        xAxisIndex: 0, yAxisIndex: 0,
+        itemStyle: { color: up, color0: down, borderColor: up, borderColor0: down } },
+      { name: 'MA5', type: 'line', data: mcMa(closes, 5), showSymbol: false,
+        connectNulls: false, xAxisIndex: 0, yAxisIndex: 0,
+        lineStyle: { width: 1, color: '#f5a623' }, itemStyle: { color: '#f5a623' } },
+      { name: 'MA20', type: 'line', data: mcMa(closes, 20), showSymbol: false,
+        connectNulls: false, xAxisIndex: 0, yAxisIndex: 0,
+        lineStyle: { width: 1, color: '#a78bfa' }, itemStyle: { color: '#a78bfa' } },
+    ] : [{ name: s.name || s.code, type: 'line', data: closes, showSymbol: false,
+      connectNulls: false, xAxisIndex: 0, yAxisIndex: 0,
+      lineStyle: { width: 1.8, color: col }, itemStyle: { color: col } }];
+    const volArr = s.vol || [];
+    const volData = MC.volStyle === 'bar' ? volArr.map((x, z) => {
+      const oh = (s.ohlc_raw || [])[z];
+      const c = Array.isArray(oh) ? (oh[1] >= oh[0] ? up : down) : col;
+      return { value: x, itemStyle: { color: c, opacity: .82 } };
+    }) : volArr;
+    const vol = { name: '量能', type: MC.volStyle === 'bar' ? 'bar' : 'line',
+      xAxisIndex: 1, yAxisIndex: 1, barMaxWidth: 9, data: volData,
+      showSymbol: false, connectNulls: false,
+      lineStyle: { width: 1.2, color: col, opacity: .85 }, itemStyle: { color: col } };
+    inst.setOption({
+      animation: false, color: MC_COLORS,
+      grid: [{ left: 48, right: 10, top: 10, height: '55%' },
+             { left: 48, right: 10, top: '65%', height: '14%' }],
+      xAxis: [
+        { type: 'category', data: axis, gridIndex: 0, boundaryGap: true,
+          axisLine: { lineStyle: { color: CC.line } }, axisLabel: { show: false } },
+        { type: 'category', data: axis, gridIndex: 1, boundaryGap: true,
+          axisLine: { lineStyle: { color: CC.line } },
+          axisLabel: { color: CC.axis, fontSize: 9, interval: Math.max(0, Math.ceil(axis.length / 4)),
+            formatter: v => String(v).startsWith('T') ? v : String(v).slice(5), hideOverlap: true } },
+      ],
+      yAxis: [
+        { type: 'value', gridIndex: 0, scale: true,
+          splitLine: { lineStyle: { color: CC.split } },
+          axisLabel: { color: CC.axis, fontSize: 10 } },
+        { type: 'value', gridIndex: 1, scale: true, splitNumber: 2,
+          splitLine: { show: false }, axisLabel: { color: CC.axis, fontSize: 9 } },
+      ],
+      axisPointer: { link: [{ xAxisIndex: 'all' }] },
+      tooltip: { trigger: 'axis', confine: true, textStyle: { fontSize: 11 },
+        formatter: ps => {
+          const arr = Array.isArray(ps) ? ps : [ps], idx = arr.length ? arr[0].dataIndex : 0;
+          const oh = (s.ohlc_raw || [])[idx];
+          if (!Array.isArray(oh)) return he(axis[idx] || '');
+          const v = volArr[idx];
+          return '<b>' + he(axis[idx] || '') + '</b><br/>' + he(s.name || s.code)
+            + ' · 开 ' + mcNum(oh[0]) + ' 收 ' + mcNum(oh[1])
+            + ' 低 ' + mcNum(oh[2]) + ' 高 ' + mcNum(oh[3])
+            + (v !== null && v !== undefined ? ' · 量能 ' + mcNum(v) : '');
+        } },
+      dataZoom: [{ type: 'inside', xAxisIndex: [0, 1] }].concat(k === 0
+        ? [{ type: 'slider', xAxisIndex: [0, 1], bottom: 0, height: 14,
+             borderColor: CC.line, textStyle: { color: CC.axis, fontSize: 9 } }] : []),
+      series: price.concat([vol]),
+    }, true);
+    if (k === 0) inst.on('dataZoom', () => {
+      try {
+        const one = (inst.getOption().dataZoom || [])
+          .find(x => x.startValue !== undefined && x.endValue !== undefined);
+        if (!one) return;
+        if (Math.round(one.startValue) <= 0 && Math.round(one.endValue) >= axis.length - 1) {
+          MC.zoom = null;
+        } else MC.zoom = { from: axis[Math.max(0, Math.round(one.startValue))] || '',
+                           to: axis[Math.min(axis.length - 1, Math.round(one.endValue))] || '' };
+        mcZoomTip();
+      } catch (e) {}
+    });
+  });
+  if (window.echarts && echarts.connect) echarts.connect('mc-compare');
+  mcZoomTip();
+}
+function mcRender() {
+  const d = MC.data;
+  if (!d) return;
+  const m = d.meta || {};
+  if ($('#mcHint')) $('#mcHint').textContent = (d.series || []).length + ' 只 · '
+    + (d.axis || []).length + ' 点 · '
+    + (m.window_applied ? '最近 ' + m.window + ' 交易日' : '自定义区间') + ' · ' + (m.fq || '');
+  mcRanges();
+  mcRenderFocus();
+  mcDraw();
+  mcPairs();
+  mcPlans();
+}
+function mcPairs() {
+  const host = $('#mcPairs');
+  if (!host || !MC.data) return;
+  const sim = MC.data.similarity || [];
+  const nameOf = c => (MC.data.series || []).find(s => s.code === c)?.name || MC.names[c] || c;
+  host.innerHTML = '<div class="m-card"><h3>相似对 <small>' + sim.length + ' 组</small></h3>'
+    + '<div class="mc-hint">图上各股用真实价格独立绘制，相似分只用归一化形状判定：'
+    + '形状 45% + 同向 25% + 量能 20% + 领先一致 10%；'
+    + '形状用带约束 DTW 容忍错位，lag&gt;0 表示后者领先。</div>'
+    + (sim.length ? sim.map(x =>
+      '<div class="mc-pair" data-pair="' + he(x.a) + '|' + he(x.b) + '">'
+      + '<div class="pt"><b>' + he(nameOf(x.a)) + ' ↔ ' + he(nameOf(x.b)) + '</b>'
+      + '<span class="sc">' + (x.score === null ? '—' : mcNum(x.score, 1)) + '</span></div>'
+      + '<div class="kv"><span>形状 ' + mcNum(x.shape) + '</span><span>同向 ' + mcNum(x.pearson) + '</span>'
+      + '<span>量能 ' + mcNum(x.vol_pearson) + '</span><span>领先 ' + x.lag + ' 天</span>'
+      + '<span>扭曲 ' + mcNum((x.warp || 0) * 100, 0) + '%</span><span>'
+      + he(x.reason || (x.valid || 0) + ' 有效点') + '</span></div></div>').join('')
+      : '<div class="mc-hint">暂无相似对</div>') + '</div>';
+  $$('#mcPairs .mc-pair').forEach(el => el.onclick = () => {
+    const p = el.dataset.pair.split('|');
+    MC.pair = (MC.pair && MC.pair[0] === p[0] && MC.pair[1] === p[1]) ? null : p;
+    mcPairs(); mcDraw();
+  });
+}
+async function mcPlans() {
+  const box = $('#mcPlans');
+  if (!box) return;
+  try { MC.plans = (await api('/api/compare/plans')).plans || []; }
+  catch (e) { MC.plans = []; }
+  box.innerHTML = '<h3>已存方案 <small>' + MC.plans.length + '</small></h3>'
+    + (MC.plans.length ? MC.plans.map(p =>
+      '<button data-mcp="' + he(p.id) + '" style="margin:0 6px 6px 0">' + he(p.name) + '</button>'
+      + '<button data-mcd="' + he(p.id) + '" style="margin:0 6px 6px 0">×</button>').join('')
+      : '<div class="mc-hint">未登录或未保存方案</div>');
+  $$('#mcPlans button[data-mcp]').forEach(b => b.onclick = () => {
+    const p = MC.plans.find(x => String(x.id) === b.dataset.mcp);
+    if (!p) return;
+    MC.codes = (p.codes || []).slice(0, 8);
+    MC.names = {}; MC.mode = p.mode || 'absolute'; MC.vol = p.vol || 'ma20';
+    MC.fq = p.fq || 'qfq'; MC.period = p.period || 'day';
+    MC.window = (p.from || p.to || Object.keys(p.ranges || {}).length) ? 'custom' : (p.window || 60);
+    MC.view = p.view || 'candle';
+    MC.volStyle = p.vol_style || 'bar'; MC.focus = p.focus || '';
+    MC.ranges = p.ranges || {}; MC.from = p.from || ''; MC.to = p.to || '';
+    MC.pair = null; MC.zoom = null;
+    mcBarUpdate(); mcSyncCtrls(); mcLoad(); toast('已载入方案：' + (p.name || ''));
+  });
+  $$('#mcPlans button[data-mcd]').forEach(b => b.onclick = async () => {
+    try { await api('/api/compare/plans/' + encodeURIComponent(b.dataset.mcd), { method: 'DELETE' }); mcPlans(); }
+    catch (e) { toast('删除失败：' + e.message); }
+  });
+}
+async function mcSavePlan() {
+  const dflt = MC.codes.map(c => MC.names[c] || c).slice(0, 2).join(' / ');
+  const body = { name: (($('#mcPlanName') || {}).value || '').trim()
+      || dflt + (MC.codes.length > 2 ? ' 等 ' + MC.codes.length + ' 只' : ''),
+    codes: MC.codes.slice(), mode: MC.mode, vol: MC.vol, fq: MC.fq, period: MC.period,
+    window: Number(MC.window) || 60, view: MC.view, vol_style: MC.volStyle,
+    focus: MC.focus || null,
+    ranges: MC.ranges, from: MC.from || null, to: MC.to || null };
+  try {
+    await api('/api/compare/plans', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    mcPlans(); toast('方案已保存');
+  } catch (e) { toast('保存失败：' + e.message); }
+}
+function mcCsv() {
+  const d = MC.data;
+  if (!d) return;
+  const ss = d.series || [];
+  const rows = [['axis'].concat(ss.flatMap(s => {
+    const n = s.name || s.code;
+    return [n + ' 日期', n + ' 归一化收盘', n + ' 开(真实价)', n + ' 收(真实价)',
+            n + ' 低(真实价)', n + ' 高(真实价)', n + ' 量能', n + ' 成交量'];
+  }))];
+  (d.axis || []).forEach((a, i) => rows.push([a].concat(ss.flatMap(s => {
+    const oh = (s.ohlc_raw || [])[i];
+    return [(s.dates || [])[i] || '', (s.close_idx || [])[i] ?? '',
+      Array.isArray(oh) ? oh[0] : '', Array.isArray(oh) ? oh[1] : '',
+      Array.isArray(oh) ? oh[2] : '', Array.isArray(oh) ? oh[3] : '',
+      (s.vol || [])[i] ?? '', (s.volume || [])[i] ?? ''];
+  }))));
+  const text = '\ufeff' + rows.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  a.download = '多股比对.csv'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+// ---------------- 相似曲线：当天异动池分组 ----------------
+const MSC = { loaded:false, current:null, dates:[], date:'', threshold:75, window:60, busy:false };
+function mscSpark(vals) {
+  const v = (vals || []).filter(x => x !== null && x !== undefined && Number.isFinite(Number(x))).map(Number);
+  if (v.length < 2) return '';
+  const lo = Math.min(...v), hi = Math.max(...v), sp = (hi - lo) || 1;
+  const pts = v.map((x, i) => (i / (v.length - 1) * 100).toFixed(1) + ','
+    + (20 - (x - lo) / sp * 18).toFixed(1)).join(' ');
+  return '<svg viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">'
+    + '<polyline points="' + pts + '" fill="none" stroke="var(--accent)" stroke-width="1.4"'
+    + ' vector-effect="non-scaling-stroke"/></svg>';
+}
+async function mscLoad(force) {
+  const host = $('#p-moves');
+  if (MSC.loaded && !force) { mscPaint(); return; }
+  host.innerHTML = '<div class="loading">相似曲线加载中…</div>';
+  try {
+    const q = new URLSearchParams();
+    if (MSC.date) q.set('date', MSC.date);
+    if (MSC.threshold != null) q.set('threshold', String(MSC.threshold));
+    const d = await api('/api/compare/similar' + (q.toString() ? '?' + q : ''));
+    MSC.dates = d.dates || []; MSC.current = d.current; MSC.loaded = true;
+  } catch (e) { host.innerHTML = '<div class="empty">加载失败：' + he(e.message) + '</div>'; return; }
+  mscPaint();
+}
+function mscPaint() {
+  const host = $('#p-moves'), d = MSC.current, st = (d && d.stats) || {};
+  const curDate = d?.date || MSC.date;
+  const dates = [...new Set([curDate, ...MSC.dates, ...(M.moves.dates || [])].filter(Boolean))].sort().reverse();
+  const head = '<div class="m-card"><h3>相似曲线 <small>' + he((d && d.date) || '') + '</small></h3>'
+    + '<div class="sim-ctrls">'
+    + '<select id="mscDate">' + (dates.length ? dates.map(x =>
+        '<option value="' + he(x) + '"' + (x === curDate ? ' selected' : '') + '>' + he(x) + '</option>').join('')
+        : '<option value="">暂无</option>') + '</select>'
+    + '<select id="mscWindow">' + [60,120,250].map(x =>
+        '<option value="' + x + '"' + (Number(d && d.window) === x ? ' selected' : '') + '>最近 ' + x + ' 交易日</option>').join('')
+      + '<option value="custom"' + (d && ![60,120,250].includes(Number(d.window)) ? ' selected' : '') + '>自定义</option></select>'
+    + '<input type="number" id="mscWindowNum" min="30" max="250" value="' + (Number(d && d.window) || 60) + '"/>'
+    + '<select id="mscThreshold">' + [60,65,70,75,80,85,90].map(x =>
+        '<option value="' + x + '"' + (Number(d?.threshold ?? MSC.threshold) === x ? ' selected' : '') + '>最低 ' + x + ' 分</option>').join('') + '</select>'
+    + '<button id="mscRescan"' + (MSC.busy ? ' disabled' : '') + '>' + (MSC.busy ? '分组中…' : '重新分组') + '</button>'
+    + '<button data-sim-back>‹ 返回异动</button></div>'
+    + (d ? '<div class="mc-hint">异动池 ' + d.universe + ' 只 · 有效 ' + d.covered + ' 只 · 排除 '
+        + (d.excluded || []).length + ' 只' + (d.filled ? ' · 补抓 ' + d.filled + ' 只' : '')
+        + '<br/>区间 ' + he(d.from || '') + ' ~ ' + he(d.to || '') + ' · 最近 ' + d.window + ' 交易日'
+        + '<br/>粗筛 ' + (st.screened || 0) + ' 对 / 精算 ' + (st.scored || 0)
+        + ' 对 / ' + (st.groups || 0) + ' 组 / 命中 ' + (st.grouped || 0) + ' 只</div>'
+      : '') + '</div>';
+  const groups = (d && d.groups) || [];
+  const cards = groups.length ? groups.map(g =>
+    '<div class="sim-card"><h3><span>' + he(g.id) + ' · 代表 ' + he(g.rep_name || g.rep) + '</span>'
+    + '<span class="sc">' + mcNum(g.avg_score, 1) + '</span></h3>'
+    + '<div class="mc-hint">' + he(g.shape || '') + ' · ' + g.members.length + ' 只</div>'
+    + g.members.map(m => '<div class="sim-member"><span class="nm">' + he(m.name || m.code) + '</span>'
+      + mscSpark(m.close_idx) + '<span class="sc">' + (m.code === g.rep ? '代表' : mcNum(m.score, 1)) + '</span></div>').join('')
+    + '<button data-sim-group="' + he(g.id) + '" style="margin-top:8px">看这组 K 线</button></div>').join('')
+    : '<div class="m-card"><div class="empty">' + (d
+      ? '当前阈值下没有相似分组 · 调低最低分或点「重新分组」换一个窗口'
+      : '该日期还没有分组结果 · 点「重新分组」遍历当天异动池') + '</div></div>';
+  host.innerHTML = head + cards;
+  const ds = $('#mscDate'), ts = $('#mscThreshold'), ws = $('#mscWindow'), wn = $('#mscWindowNum');
+  if (ds) ds.onchange = () => { MSC.date = ds.value; MSC.loaded = false; mscLoad(true); };
+  if (ts) ts.onchange = () => { MSC.threshold = Number(ts.value); MSC.loaded = false; mscLoad(true); };
+  if (ws && wn) { const sync = () => { wn.style.display = ws.value === 'custom' ? '' : 'none'; }; sync(); ws.onchange = sync; }
+  const btn = $('#mscRescan'); if (btn) btn.onclick = mscRescan;
+  host.querySelectorAll('[data-sim-back]').forEach(b => b.onclick = paintMoves);
+  host.querySelectorAll('[data-sim-group]').forEach(b => b.onclick = () => {
+    const g = groups.find(x => x.id === b.dataset.simGroup);
+    if (g && d) mscOpenGroup(g.members, d);
+  });
+  mcBarUpdate();
+}
+async function mscRescan() {
+  if (MSC.busy) return;
+  const ws = $('#mscWindow'), wn = $('#mscWindowNum');
+  let w = ws ? ws.value : String(MSC.window);
+  if (w === 'custom') w = wn ? wn.value : '60';
+  const body = { date: MSC.date || (MSC.current && MSC.current.date) || null,
+    window: Number(w) || 60, threshold: MSC.threshold, fill_limit: 60 };
+  MSC.busy = true;
+  const btn = $('#mscRescan');
+  if (btn) { btn.disabled = true; btn.textContent = '分组中…'; }
+  try {
+    const r = await api('/api/compare/similar/scan', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    MSC.window = Number(w) || 60;
+    if (r && r.current && r.current.date) MSC.date = r.current.date;
+    toast(r && r.current && r.current.rate_limited
+      ? '距上次分组太近，已返回现有结果' : '分组完成：' + ((r.current || {}).groups || []).length + ' 组');
+  } catch (e) { toast('分组失败：' + e.message); }
+  finally { MSC.busy = false; MSC.loaded = false; await mscLoad(true); }
+}
+function mscOpenGroup(members, meta) {
+  const list = (members || []).slice(0, 8);
+  if (list.length < 2) { toast('这组不足 2 只股票'); return; }
+  MC.codes = list.map(m => m.code);
+  MC.names = {};
+  list.forEach(m => { MC.names[m.code] = m.name || m.code; });
+  MC.mode = 'absolute'; MC.period = 'day'; MC.fq = 'qfq';
+  MC.ranges = {}; MC.pair = null; MC.focus = ''; MC.zoom = null;
+  if (meta && meta.from && meta.to) { MC.window = 'custom'; MC.from = meta.from; MC.to = meta.to; }
+  else { MC.window = 60; MC.from = ''; MC.to = ''; }
+  $$('input[data-mc]').forEach(cb => { cb.checked = MC.codes.includes(cb.dataset.mc); });
+  mcBarUpdate(); mcOpen();
+}
+function renderSimilar(force) { return mscLoad(force); }
+
+$('#mcGo').onclick = mcOpen;
+$('#mcClear').onclick = () => {
+  MC.codes = []; MC.names = {}; MC.ranges = {}; MC.pair = null;
+  $$('input[data-mc]').forEach(cb => { cb.checked = false; });
+  mcBarUpdate();
+};
 
 // ---------------- 更多 / 设置 ----------------
 async function renderMore(){
@@ -718,11 +1315,11 @@ async function loadDetail(){
   const [rLive, rProf, rChart] = await Promise.all([
     api('/api/live/' + encodeURIComponent(code)).catch(()=>({})),
     api('/api/profile/' + encodeURIComponent(code)).catch(()=>({})),
-    api('/api/chart/' + encodeURIComponent(code)).catch(()=>null)
+    api('/api/chart/' + encodeURIComponent(code) + '?fq=' + M.fq).catch(()=>null)
   ]);
   live = rLive; prof = rProf; chartData = rChart;
   if (seq !== M.detailSeq) return;
-  M.chartCache = {code, data: chartData};
+  M.chartCache = {code, fq: M.fq, data: chartData};
   const basic = prof.basic || {}, name = live.name || prof.name || code;
   const last = (chartData && chartData.last) || {};
   const stage = live.stage != null ? live.stage : (last.stage != null ? last.stage : M.ctx.stage);
@@ -778,15 +1375,25 @@ function getChart(id){
 async function renderDetailChart(){
   const body = $('#mDetailBody');
   if (!body) return;
+  const seq = M.detailSeq, code = M.code;
   body.innerHTML = '<div class="loading">K 线加载中…</div>';
   try {
-    const d = (M.chartCache.code === M.code && M.chartCache.data) ? M.chartCache.data
-      : await api('/api/chart/' + encodeURIComponent(M.code));
+    const fq = M.fq;
+    const d = (M.chartCache.code === M.code && M.chartCache.fq === fq && M.chartCache.data)
+      ? M.chartCache.data
+      : await api('/api/chart/' + encodeURIComponent(M.code) + '?fq=' + fq);
+    if (seq !== M.detailSeq || M.fq !== fq || M.detailTab !== 'chart') return;
+    M.chartCache = {code, fq, data: d};
     const news = await api('/api/stock/news?code=' + encodeURIComponent(M.code)).catch(()=>({items:[]}));
+    if (seq !== M.detailSeq || M.fq !== fq || M.detailTab !== 'chart') return;
     const c = C(), dates = d.dates || [], bars = d.bars || [], vols = d.volumes || [];
-    body.innerHTML = '<div class="m-card"><h3>关键点图 <small>日 K · 近 ' + dates.length + ' 根</small></h3>'
+    body.innerHTML = '<div class="m-card"><h3>关键点图 <small>日 K · ' + MFQ_LABEL[fq] + ' · 近 ' + dates.length + ' 根</small></h3>'
+      + '<div class="m-fqbar">' + ['qfq','bfq','hfq'].map(f =>
+          '<button type="button" data-mfq="' + f + '" class="' + (f === fq ? 'active' : '') + '">' + MFQ_LABEL[f] + '</button>').join('')
+      + '</div>'
       + '<div id="mKline" class="m-chart"></div>'
-      + '<div class="m-hint">MA30 黄 · MA60 蓝 · MA120 紫 · MA250 灰 · B 买点 / S 卖点</div>'
+      + '<div class="m-hint">MA30 黄 · MA60 蓝 · MA120 紫 · MA250 灰 · B 买点 / S 卖点'
+      + (fq === 'hfq' ? ' · 后复权最新价≠现价' : '') + '</div>'
       + '</div>'
       + '<div class="m-card"><h3>信号与关键点</h3><div class="m-kvs">'
       + '<div class="m-kv"><span>当前阶段</span><b>' + he((d.last && d.last.sub) || '—') + '</b></div>'
@@ -807,6 +1414,13 @@ async function renderDetailChart(){
         : '<div class="empty">暂无个股新闻</div>')
       + '</div>'
       + '<div class="m-hint">数据来源：本地日 K 与公开资讯 · 以上为数据分析，不构成买卖建议。</div>';
+    body.querySelectorAll('[data-mfq]').forEach(b => b.addEventListener('click', () => {
+      const f = b.dataset.mfq;
+      if (f === M.fq) return;
+      M.fq = f;
+      try { localStorage.setItem('astock_chart_fq', f); } catch (e) {}
+      renderDetailChart();
+    }));
 
     const inst = getChart('mKline');
     if (inst) inst.setOption({

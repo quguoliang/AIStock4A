@@ -171,25 +171,31 @@ class TencentSource(DataSource):
                     fq: str = "qfq") -> dict[str, list[dict]]:
         """并发抓 K 线；单只约 0.1~0.3 秒，60 只约 1 秒。
 
-        腾讯被限流（501）或某只取不到时，自动落到新浪日 K 兜底（不复权）。
-        复权口径差异只影响除权除息日附近，对阶段判定影响可忽略。
+        fq: qfq / hfq / bfq（或空串），分别对应腾讯 qfqday / hfqday / day。
+        腾讯限流或取不到时，不复权可落新浪兜底；前/后复权绝不落新浪（新浪只有
+        不复权），改退 Tushare 同口径，避免把不复权价误写进判定与缓存。
         """
         codes = [c for c in dict.fromkeys(codes) if c]
         out: dict[str, list[dict]] = {}
         tx_err: list[str] = []
         sina_err: list[str] = []
+        fqflag = (fq or "").lower()
+        field = {"qfq": "qfqday", "hfq": "hfqday"}.get(fqflag, "day")
+        allow_sina = fqflag in ("", "bfq", "none")
 
         def one(code: str):
             bars = None
             if time.time() >= _sina_only_until[0]:
-                fqflag = fq or ""
-                param = f"{code},{period},,,{limit},{fqflag}".rstrip(",")
+                param = f"{code},{period},,,{limit},{fqflag if fqflag != 'bfq' else ''}".rstrip(",")
                 url = f"{KLINE_URL}?param={param}"
                 try:
                     d = _get_json(url, retry=1)
                     node = (d.get("data") or {}).get(code)
                     if node:
-                        arr = node.get("qfqday") or node.get("day") or node.get("hfqday") or []
+                        arr = node.get(field) or []
+                        # 宽基指数没有分红复权，腾讯对它们可能只返回 day。
+                        if not arr and code.startswith(("sh000", "sz399")):
+                            arr = node.get("day") or []
                         bars = _bars(arr)
                     if not bars:
                         tx_err.append(f"{code}:空数据")
@@ -200,13 +206,20 @@ class TencentSource(DataSource):
                 except Exception as e:
                     tx_err.append(_err_text(e))
                     bars = None
-            if not bars:                     # 腾讯限流/无数据 → 新浪兜底
+            if not bars and allow_sina:
                 try:
                     bars = _sina_kline(code, limit)
                     if not bars:
                         sina_err.append(f"{code}:空数据")
                 except Exception as e:
                     sina_err.append(_err_text(e))
+            if not bars and fqflag in ("qfq", "hfq"):
+                try:
+                    from datasource import tushare as _ts
+                    if _ts.available():
+                        bars = _ts.stock_bars(code, limit=limit, end=end, fq=fqflag)
+                except Exception:
+                    bars = None
             return code, bars
 
         with ThreadPoolExecutor(max_workers=WORKERS) as ex:
@@ -220,8 +233,8 @@ class TencentSource(DataSource):
             "sina": sina_err[0] if sina_err else None,
             "sina_only": sina_only,
         })
-        src = "新浪兜底" if sina_only else "腾讯"
-        self._log(f"  [日K·{src}] 请求 {len(codes)} 只，成功 {len(out)} 只")
+        src = ("新浪兜底" if allow_sina else "Tushare兜底") if sina_only else "腾讯"
+        self._log(f"  [日K·{src}·{fqflag or 'bfq'}] 请求 {len(codes)} 只，成功 {len(out)} 只")
         return out
 
     # ------------------------------------------------------------ 实时行情
@@ -394,7 +407,7 @@ def _sina_kline(code: str, limit: int) -> list[dict] | None:
     """新浪日 K 兜底（不复权）。腾讯限流时自动启用。
 
     返回jsonp包裹的数组：var([{day, open, high, low, close, volume}, ...])
-    成交量单位是股（腾讯是手），只影响绝对值不影响量比等相对指标。
+    新浪原始成交量单位是股，这里统一折算成「手」，与腾讯/Tushare 保持一致。
     """
     n = min(int(limit), 1023)                # 新浪单次上限
     url = f"{SINA_KLINE_URL}?symbol={code}&scale=240&ma=no&datalen={n}"
@@ -412,7 +425,7 @@ def _sina_kline(code: str, limit: int) -> list[dict] | None:
                     continue
                 out.append({"date": str(row["day"]), "open": float(row["open"]),
                             "high": float(row["high"]), "low": float(row["low"]),
-                            "close": c, "volume": float(row.get("volume") or 0),
+                            "close": c, "volume": float(row.get("volume") or 0) / 100,
                             "amount": None})
             except (KeyError, TypeError, ValueError):
                 continue

@@ -5,7 +5,7 @@
     2. 全量标的（指数 + 124 行业 + 自选 + 持仓 + 信号池）逐批抓取
        · 库里没有的 → 全量 500 根
        · 已有但落后 → 增量 60 根
-       · 已是最新 → 跳过
+       · 已是最新 → 核验末根，分红除权后校验相同日期的历史价格
     3. 按日期并集合并进 data/raw/klines.json（分段/增量抓取必需，不能整体覆盖）
     4. 抓市场情绪 → data/raw/sentiment.json
 
@@ -14,6 +14,7 @@
     python -m jobs.fetch_daily --force         # 忽略最新判断，全部重抓最近 60 根
     python -m jobs.fetch_daily --only sh000001,sh000688
     python -m jobs.fetch_daily --limit 500 --no-sentiment
+    python -m jobs.fetch_daily --sentiment-only
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ import os
 import sys
 import time
 from datetime import datetime
+from statistics import median
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -67,6 +69,16 @@ def load_store() -> dict[str, list[dict]]:
     return store
 
 
+def basis_changed(old, incoming):
+    """相同日期的历史收盘价系统性偏移时不能仅替换尾段。单根盘中价不触发。"""
+    if not old or not incoming or old[0]["date"] >= incoming[0]["date"]:
+        return False
+    old_price = {b["date"]: b["close"] for b in old if b.get("close")}
+    ratios = [b["close"] / old_price[b["date"]] for b in incoming[:-1]
+              if b["date"] in old_price]
+    return len(ratios) >= 5 and abs(median(ratios) - 1) > .002
+
+
 def merge(store: dict, incoming: dict) -> int:
     """按日期并集合并，返回新增或更新的标的数"""
     changed = 0
@@ -96,12 +108,45 @@ def save_store(store: dict):
     integrity.publish(KLINE_FILE, payload)
 
 
+def fetch_sentiment_with_retry(src, market_date, fh):
+    """每次都先用本地完整性规则核验，不发布过期或不平的统计。"""
+    for attempt in range(1, 4):
+        try:
+            s = src.fetch_sentiment()
+            s["fetched_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            # 叠加同花顺封板率与炸板家数（无 Key 自动跳过）
+            if s.get("source") != "hithink":
+                try:
+                    from datasource import hithink as _ht
+                    if _ht.available():
+                        st_ht = _ht.limit_up_statistics(market_date or s.get("date")) or {}
+                        if st_ht.get("seal_rate") is not None:
+                            s["seal_rate"] = round(float(st_ht["seal_rate"]) * 100, 1)
+                            s["limit_break"] = int(st_ht.get("open_stock_count") or 0)
+                            s["touched_limit_up"] = int(st_ht.get("touched_limit_up_stock_count") or 0)
+                            s["board_stats"] = st_ht.get("page_boards") or []
+                except Exception:
+                    pass
+            if integrity.sentiment(s, market_date)["status"] != "ok":
+                raise ValueError("市场情绪日期或涨跌家数不一致")
+            integrity.publish(SENTIMENT_FILE, s)
+            log(f"   上涨 {s['up']} / 下跌 {s['down']} / 涨停 {s['limit_up']} / "
+                f"跌停 {s['limit_down']} → {SENTIMENT_FILE}", fh)
+            return True
+        except Exception as e:
+            log(f"   [warn] 情绪抓取第 {attempt}/3 次失败：{e}", fh)
+            if attempt < 3:
+                time.sleep(2)
+    return False
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="每日行情抓取")
     ap.add_argument("--force", action="store_true", help="忽略最新判断，全部重抓")
     ap.add_argument("--only", default="", help="只抓指定代码，逗号分隔")
     ap.add_argument("--limit", type=int, default=0, help="覆盖抓取根数")
     ap.add_argument("--no-sentiment", action="store_true", help="跳过市场情绪")
+    ap.add_argument("--sentiment-only", action="store_true", help="仅补抓最近收盘日的市场情绪")
     ap.add_argument("--no-pool", action="store_true", help="不含历史信号股池")
     args = ap.parse_args(argv)
 
@@ -115,6 +160,14 @@ def main(argv=None) -> int:
 
     store = load_store()
     log(f"本地已有 {len(store)} 个标的", fh)
+
+    if args.sentiment_only:
+        day = integrity.expected_day()
+        with fh:
+            if integrity.sentiment(integrity.read(SENTIMENT_FILE), day)["status"] == "ok":
+                return 0
+            with get_source() as src:
+                return 0 if fetch_sentiment_with_retry(src, day, fh) else 1
 
     codes = [c.strip() for c in args.only.split(",") if c.strip()] if args.only \
         else universe.all_codes(include_pool=not args.no_pool)
@@ -181,6 +234,20 @@ def main(argv=None) -> int:
         def apply_quotes(incoming):
             current = {c: rows for c, rows in incoming.items()
                        if rows and rows[-1]["date"] == market_date and integrity.valid_bars(rows)}
+            for code, rows in list(current.items()):
+                old = store.get(code)
+                if not basis_changed(old, rows):
+                    continue
+                from datasource.base import clean_qfq_bars
+                # 用完整同源历史覆盖旧因子。若另一端只提供短历史，保留原库等待重试。
+                full, source = clean_qfq_bars(code, max(FULL_LIMIT, len(old) + 5), src.fetch_kline)
+                if (source == "unclean" or not integrity.valid_bars(full)
+                        or full[-1]["date"] != market_date or full[0]["date"] > old[0]["date"]):
+                    del current[code]
+                    log(f"   [warn] {code} 复权基准变化，完整历史不可用，跳过拼接", fh)
+                    continue
+                current[code] = full
+                log(f"   {code} 复权基准变化，重抓 {len(full)} 根日线", fh)
             refreshed.update(current)
             return merge(store, current)
 
@@ -200,8 +267,8 @@ def main(argv=None) -> int:
                     dump_got.update(inc_got)
                 if dump_got:
                     new_count += apply_quotes(dump_got)
-                    todo_full = [c for c in todo_full if c not in dump_got or not store.get(c) or (market_date and store[c][-1]["date"] < market_date)]
-                    todo_inc = [c for c in todo_inc if c not in dump_got or not store.get(c) or (market_date and store[c][-1]["date"] < market_date)]
+                    todo_full = [c for c in todo_full if c not in refreshed]
+                    todo_inc = [c for c in todo_inc if c not in refreshed]
                     log(f"   本地 market_dump 命中 {len(dump_got)} 只，剩余待抓 全量 {len(todo_full)} / 增量 {len(todo_inc)}", fh)
         except Exception as e:
             log(f"   [warn] 本地 market_dump 读取跳过：{type(e).__name__}: {e}", fh)
@@ -250,30 +317,7 @@ def main(argv=None) -> int:
         sentiment_ok = False
         if not args.no_sentiment:
             log("④ 抓取市场情绪 …", fh)
-            try:
-                s = src.fetch_sentiment()
-                s["fetched_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                # 叠加同花顺封板率与炸板家数（无 Key 自动跳过）
-                if s.get("source") != "hithink":
-                    try:
-                        from datasource import hithink as _ht
-                        if _ht.available():
-                            st_ht = _ht.limit_up_statistics(market_date or s.get("date")) or {}
-                            if st_ht.get("seal_rate") is not None:
-                                s["seal_rate"] = round(float(st_ht["seal_rate"]) * 100, 1)
-                                s["limit_break"] = int(st_ht.get("open_stock_count") or 0)
-                                s["touched_limit_up"] = int(st_ht.get("touched_limit_up_stock_count") or 0)
-                                s["board_stats"] = st_ht.get("page_boards") or []
-                    except Exception:
-                        pass
-                if integrity.sentiment(s, market_date)["status"] != "ok":
-                    raise ValueError("市场情绪日期或涨跌家数不一致")
-                integrity.publish(SENTIMENT_FILE, s)
-                log(f"   上涨 {s['up']} / 下跌 {s['down']} / 涨停 {s['limit_up']} / "
-                    f"跌停 {s['limit_down']} → {SENTIMENT_FILE}", fh)
-                sentiment_ok = True
-            except Exception as e:
-                log(f"   [error] 情绪抓取失败：{e}（快照将回退到上一次的值）", fh)
+            sentiment_ok = fetch_sentiment_with_retry(src, market_date, fh)
 
         cost = time.time() - t0
         log(f"完成，耗时 {cost:.1f}s · 接口调用 {src.client.call_count if hasattr(src, 'client') else '-'} 次", fh)
