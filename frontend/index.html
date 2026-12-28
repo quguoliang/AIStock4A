@@ -14,11 +14,15 @@
   try {
     var __t = localStorage.getItem('astock_theme');
     if (__t === 'light' || __t === 'dark') document.documentElement.dataset.theme = __t;
+    if (new URLSearchParams(location.search).get('embed') === '1') {
+      document.documentElement.classList.add('embed-mode');
+    }
   } catch (e) {}
   // 宽度兜底：服务端按 UA 分流后，若代理改写了 UA 头导致移动端没识别到，
-  // 前端用真实 navigator.userAgent + 窄屏补跳一次；?view=desktop / Cookie / 桌面壳不跳。
+  // 前端用真实 navigator.userAgent + 窄屏补跳一次；?view=desktop / ?embed=1 / Cookie / 桌面壳不跳。
   (function(){
     try {
+      if (document.documentElement.classList.contains('embed-mode')) return;
       if ((window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.aistock) ||
           (window.chrome && window.chrome.webview)) return;
       var q = new URLSearchParams(location.search).get('view');
@@ -97,7 +101,7 @@
   html[data-theme="light"] .pos-advice.s4{background:rgba(18,153,107,.10)}
   /* 综合仓位横幅：白底 + 左侧阶段色条 + 深墨字，去掉发灰的淡色块 */
   html[data-theme="light"] .idx-pos-summary{background:var(--panel);border-color:var(--line);
-    border-left:3px solid var(--s4);color:var(--text);box-shadow:0 1px 6px rgba(120,86,52,.06)}
+    border-left:3px solid var(--s4);color:var(--text);box-shadow:var(--shadow)}
   html[data-theme="light"] .idx-pos-summary.s1{border-left-color:var(--s1)}
   html[data-theme="light"] .idx-pos-summary.s2{border-left-color:var(--s2)}
   html[data-theme="light"] .idx-pos-summary.s3{border-left-color:var(--s3)}
@@ -181,8 +185,8 @@
   html[data-theme="light"] .news-card.ni-mix{border-left-color:var(--s3)}
   /* 图表上方工具条：白底深字 + 蓝色激活态（在文档流中常驻，不再悬浮遮图） */
   html[data-theme="light"] .fs-btn,
-  html[data-theme="light"] .chart-modes{background:rgba(255,255,255,.96);border-color:var(--line);
-    box-shadow:0 2px 10px rgba(120,86,52,.12)}
+  html[data-theme="light"] .chart-modes{background:var(--panel2);border-color:var(--line);
+    box-shadow:none}
   html[data-theme="light"] .fs-btn,
   html[data-theme="light"] .chart-modes button{color:var(--muted)}
   html[data-theme="light"] .fs-btn:hover,
@@ -199,7 +203,7 @@
   html[data-theme="light"] .chart-sub-head .s-close:hover{color:var(--accent);background:rgba(49,95,230,.1)}
   /* 关注页提醒卡：白卡 + 买卖语义色左条，取代深色渐变灰块 */
   html[data-theme="light"] .alert{background:var(--panel);border:1px solid var(--line);
-    border-left:3px solid var(--up);box-shadow:0 2px 12px rgba(120,86,52,.07)}
+    border-left:3px solid var(--up);box-shadow:var(--shadow)}
   html[data-theme="light"] .alert.sell{border-left-color:var(--down)}
   html[data-theme="light"] .alert .at{color:var(--text)}
   html[data-theme="light"] .alert .ad{color:var(--muted)}
@@ -209,7 +213,7 @@
   /* 消息模块：摘要/逻辑摘录/标签全部转深墨字，红绿收进主题色 */
   html[data-theme="light"] .news-summary{background:rgba(49,95,230,.06);
     border-left-color:var(--accent);color:var(--metric)}
-  html[data-theme="light"] .news-stats .ns{background:var(--panel);box-shadow:0 2px 12px rgba(120,86,52,.05)}
+  html[data-theme="light"] .news-stats .ns{background:var(--panel);box-shadow:var(--shadow)}
   html[data-theme="light"] .news-stats .v.bull,
   html[data-theme="light"] .nc-impact.bull,
   html[data-theme="light"] .nc-tag i.bull{color:var(--up)}
@@ -388,7 +392,7 @@
     background:var(--panel2);background:color-mix(in srgb,var(--accent) 12%,var(--panel))}
   html[data-theme="light"] #tab-focus .focus-layout > .panel:first-child .table-wrap th:last-child,
   html[data-theme="light"] #tab-focus .focus-layout > .panel:first-child .table-wrap td:last-child:not([colspan]){
-    box-shadow:inset 1px 0 0 var(--tdline),-8px 0 10px -8px rgba(120,86,52,.18)}
+    box-shadow:inset 1px 0 0 var(--tdline),-8px 0 10px -8px rgba(15,23,42,.10)}
   .focus-layout .act-pair{gap:3px}
   .focus-layout .act-pair .mini-btn{padding:1px 5px;font-size:10px}
   .focus-layout > .panel > h3,.focus-layout > .panel > .chips,
@@ -767,8 +771,8 @@
   #dgTrackDetail .hint{line-height:1.7;margin:10px 0}
   #dgTrackDetail .dg-vol{display:inline-block;vertical-align:middle;width:60px;margin-left:6px;border-radius:3px;background:var(--line);overflow:hidden}
   #dgTrackDetail .dg-vol i{display:block;height:5px;background:var(--softblue)}
-  #dgLanes button{border-radius:8px;padding:5px 13px;font-size:12px;font-weight:700;
-    border:1px solid var(--line);background:var(--panel2);color:var(--muted);transition:all .15s;position:relative}
+  #dgLanes button{border-radius:8px;padding:5px 13px;font-size:12px;font-weight:650;
+    border:1px solid var(--line);background:var(--panel2);color:var(--muted);transition:background-color .15s,border-color .15s,color .15s;position:relative}
   #dgLanes button:hover{filter:brightness(1.08)}
   #dgLanes button[data-tip]{cursor:help}
   #dgLanes button[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 8px);
@@ -805,8 +809,8 @@
   #dgLanes button.active .pill{background:rgba(255,255,255,.3);color:#fff}
   /* 擒龙 · 日期回溯器 */
   .dg-dates{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:7px 0}
-  .dg-dates button{border-radius:7px;padding:3px 9px;font-size:11px;border:1px solid var(--line);
-    background:var(--panel2);color:var(--muted);transition:all .15s}
+  .dg-dates button{border-radius:7px;padding:3px 9px;font-size:11.5px;border:1px solid var(--line);
+    background:var(--panel2);color:var(--muted);transition:background-color .15s,border-color .15s,color .15s}
   .dg-dates button:hover{filter:brightness(1.12)}
   .dg-dates button.active{border-color:#c9902e;background:rgba(201,144,46,.18);color:#f5c876;font-weight:700}
   html[data-theme="light"] .dg-dates button.active{border-color:#b8801e;background:rgba(184,128,30,.14);color:#8a5d10}
@@ -933,7 +937,7 @@
   html[data-theme="light"] #signalTableWrap tbody tr.selected td:nth-last-child(2),
   html[data-theme="light"] #memberTableWrap tbody tr.selected td:last-child,
   html[data-theme="light"] #mvStockWrap tbody tr.selected td:last-child{
-    background:linear-gradient(rgba(255,107,26,.09),rgba(255,107,26,.09)),var(--panel)}
+    background:var(--tint)}
   #dgViewTomorrow{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
   #dgViewTomorrow .table-wrap,#dgViewList .table-wrap{flex:1 1 auto;min-height:0;max-height:none;overflow:auto}
   /* 接力矩阵：renderDragonMatrix 把表格塞进 #dgMatrix 这一层 wrapper。
@@ -1146,9 +1150,9 @@
   .dg-itrack .dg-islot b{color:var(--soft);font-weight:600}
   /* 同题材涨停名单：可点击小卡片 */
   .dg-peers{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
-  .dg-peer{font-size:11px;padding:3px 9px;border-radius:7px;cursor:pointer;
+  .dg-peer{font-size:11.5px;padding:3px 9px;border-radius:7px;cursor:pointer;
     border:1px solid rgba(77,141,255,.35);background:rgba(77,141,255,.08);color:var(--softblue);
-    transition:all .15s;white-space:nowrap}
+    transition:background-color .15s,border-color .15s,color .15s;white-space:nowrap}
   .dg-peer:hover,.dg-peer.sel{border-color:rgba(77,141,255,.75);background:rgba(77,141,255,.2);color:#fff}
   html[data-theme="light"] .dg-peer:hover,html[data-theme="light"] .dg-peer.sel{color:#fff;background:#2f6fe0;border-color:#2459c4}
   .dg-peer-lbc{font-size:9px;opacity:.75;margin-left:2px}
@@ -1319,10 +1323,10 @@
   .chart-fq button:hover{color:#b9d3ff}
   .chart-fq button.active{background:rgba(77,141,255,.22);color:#cfe0ff}
   .chart-fq-note{font-size:10px;color:var(--muted);margin-left:6px;white-space:nowrap}
-  html[data-theme="light"] .chart-fq{background:rgba(255,255,255,.96);border-color:var(--line)}
-  html[data-theme="light"] .chart-fq button{color:#5f5248}
-  html[data-theme="light"] .chart-fq button:hover{color:#c2520a}
-  html[data-theme="light"] .chart-fq button.active{background:rgba(255,107,26,.12);color:#c2520a}
+  html[data-theme="light"] .chart-fq{background:var(--panel2);border-color:var(--line)}
+  html[data-theme="light"] .chart-fq button{color:var(--muted)}
+  html[data-theme="light"] .chart-fq button:hover{color:var(--text)}
+  html[data-theme="light"] .chart-fq button.active{background:var(--panel);color:var(--accent);box-shadow:var(--shadow)}
   /* ===== 日K 下方的当日分时子图 ===== */
   .chart-sub{margin-top:6px;padding-top:2px;border-top:1px solid var(--line)}
   .chart-sub[hidden]{display:none}
@@ -1369,7 +1373,7 @@
   .sort-cond{display:inline-flex;align-items:center;gap:5px;background:rgba(77,141,255,.15);
     border:1px solid rgba(77,141,255,.6);color:#fff;border-radius:16px;padding:3px 8px 3px 10px;
     font-size:12px;cursor:pointer;user-select:none}
-  html[data-theme="light"] .sort-cond{color:var(--text);background:rgba(255,107,26,.12);border-color:rgba(255,107,26,.45)}
+  html[data-theme="light"] .sort-cond{color:var(--accent);background:var(--tint);border-color:color-mix(in srgb,var(--accent) 36%,transparent)}
   .sort-cond .sc-idx{font-size:10px;color:var(--softblue);font-weight:700}
   .sort-cond .sc-dir{color:var(--softblue);font-size:10px}
   .sort-cond .sc-del{background:none;border:0;color:var(--muted);cursor:pointer;font-size:13px;line-height:1;padding:0 1px}
@@ -1427,12 +1431,12 @@
   .sync-log{margin:6px 0 0;padding:8px 10px;border-radius:7px;background:rgba(6,10,18,.68);border:1px solid var(--line);color:#cbd5e1;font:11px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;max-height:200px;overflow:auto;white-space:pre-wrap;word-break:break-word}
   button.cfg-item{width:100%;border:0;background:none;text-align:left;font:inherit}
   button.cfg-item .cfg-ico{color:#2ecc71;border-color:rgba(46,204,113,.38)}
-  html[data-theme="light"] .sync-box{background:#fff;border-color:rgba(49,95,230,.35);box-shadow:0 2px 10px rgba(120,86,52,.06)}
+  html[data-theme="light"] .sync-box{background:var(--panel);border-color:color-mix(in srgb,var(--accent) 32%,var(--line));box-shadow:var(--shadow)}
   html[data-theme="light"] .sync-box.ok{border-color:rgba(11,122,82,.4);background:rgba(11,122,82,.05)}
   html[data-theme="light"] .sync-box.warn{border-color:rgba(178,106,0,.4);background:rgba(178,106,0,.05)}
   html[data-theme="light"] .sync-box.err{border-color:rgba(224,57,43,.4);background:rgba(224,57,43,.05)}
   html[data-theme="light"] .sync-btn.primary{background:var(--action);color:#fff}
-  html[data-theme="light"] .sync-log{background:#f7f3ed;color:#3b352f}
+  html[data-theme="light"] .sync-log{background:var(--panel2);color:var(--metric)}
   .footer{max-width:1500px;margin:auto auto 0;padding:0 24px 14px;width:100%;color:var(--muted);font-size:11px;line-height:1.8}
   .empty{color:var(--muted);text-align:center;padding:30px 0}
   .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-top:8px}
@@ -1450,7 +1454,7 @@
   .ctxbar .stat b{display:block;font-size:16px;color:#dbe5f5;font-variant-numeric:tabular-nums}
   /* 浅色下上下文条与其他页面卡片统一：白卡 + 暖边 + 深墨字 + 橙色交互 */
   html[data-theme="light"] .ctxbar{background:var(--panel);border-color:var(--line);
-    box-shadow:0 2px 12px rgba(120,86,52,.07)}
+    box-shadow:var(--shadow)}
   html[data-theme="light"] .ctxbar .ctx-name{color:var(--text)}
   html[data-theme="light"] .ctxbar .stat b{color:var(--text)}
   html[data-theme="light"] .ctxbar .back:hover{color:var(--accent);border-color:rgba(49,95,230,.5);
@@ -1586,7 +1590,7 @@
   .fr-tabs button:hover{color:var(--text)}
   .fr-tabs button.active{background:rgba(77,141,255,.18);border-color:var(--accent);color:#fff}
   html[data-theme="light"] .fr-tabs button.active,
-  html[data-theme="light"] .fw-date.active{background:rgba(255,107,26,.12);border-color:var(--accent);color:var(--accent)}
+  html[data-theme="light"] .fw-date.active{background:var(--tint);border-color:color-mix(in srgb,var(--accent) 38%,transparent);color:var(--accent)}
   .fr-tabs button[hidden]{display:none}
   .fw-card{font-size:12px;line-height:1.7;color:var(--text)}
   .fw-card h4{font-size:12.5px;color:var(--accent);margin:14px 0 6px;font-weight:600}
@@ -2494,7 +2498,7 @@
     #tab-focus .mob-card .mini-btn{min-height:32px;padding:4px 10px;font-size:12px}
   }
 </style>
-<link rel="stylesheet" href="/static/workspace.css?v=1">
+<link rel="stylesheet" href="/static/workspace.css?v=4">
 <link rel="stylesheet" href="/static/kline.css?v=1">
 </head>
 <body class="dashboard">
@@ -3442,15 +3446,15 @@
   // 深色沿用原值；浅色把轴字/网格压成可读的深灰、涨跌压成更饱和的红绿。
   const _lightChart = () => document.documentElement.dataset.theme === 'light';
   const CHART = {
-    axisText:  () => _lightChart() ? '#5f6b78' : '#8a93a6',
-    axisLine:  () => _lightChart() ? '#d9dfe6' : '#2a3345',
-    splitLine: () => _lightChart() ? '#eef1f5' : '#1c2432',
-    up:        () => _lightChart() ? '#d92d20' : '#e74c3c',
-    down:      () => _lightChart() ? '#0f9d58' : '#2ecc71',
-    upSoft:    () => _lightChart() ? 'rgba(217,45,32,.30)' : 'rgba(231,76,60,.55)',
-    downSoft:  () => _lightChart() ? 'rgba(15,157,88,.30)' : 'rgba(46,204,113,.55)',
-    handle:    () => _lightChart() ? '#315fe6' : '#4d8dff',
-    band:      () => _lightChart() ? 'rgba(49,95,230,.14)' : 'rgba(77,141,255,.12)',
+    axisText:  () => _lightChart() ? '#64748b' : '#8b98ae',
+    axisLine:  () => _lightChart() ? '#e4e7ee' : 'rgba(255,255,255,0.10)',
+    splitLine: () => _lightChart() ? '#eef0f5' : 'rgba(255,255,255,0.06)',
+    up:        () => _lightChart() ? '#d92d20' : '#f05252',
+    down:      () => _lightChart() ? '#0f8a5f' : '#22c58b',
+    upSoft:    () => _lightChart() ? 'rgba(217,45,32,.28)' : 'rgba(240,82,82,.52)',
+    downSoft:  () => _lightChart() ? 'rgba(15,138,95,.28)' : 'rgba(34,197,139,.52)',
+    handle:    () => _lightChart() ? '#2563eb' : '#60a5fa',
+    band:      () => _lightChart() ? 'rgba(29,78,216,.12)' : 'rgba(96,165,250,.14)',
   };
   const C_UP = '#e74c3c', C_DOWN = '#2ecc71';
   const stageClass = s => 's' + (s || 4);
@@ -14926,6 +14930,12 @@
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.href = riskUrl(code);
+    if (document.documentElement.classList.contains('embed-mode') && window.parent !== window) {
+      link.addEventListener('click', ev => {
+        ev.preventDefault();
+        window.parent.postMessage({ type: 'aistock:openTab', tab: 'risk', riskCode: code }, location.origin);
+      });
+    }
     $(selector).append(link);
   }
   $('#riskNav').addEventListener('click', () => location.assign(riskUrl()));
@@ -14940,11 +14950,73 @@
     }
     switchTab(tab);
   }));
-  // 支持 #tab 直达（如 #rumors），方便把某个页签链接直接发给别人
+  // 支持 #tab 直达（如 #rumors），以及 ?embed=1&tab=xxx 首屏零闪烁定位
   (() => {
-    const t = (location.hash || '').replace('#', '');
-    if (t && $$('#tabs button').some(b => b.dataset.tab === t)) switchTab(t);
+    const qs = new URLSearchParams(location.search);
+    const t = qs.get('tab') || (location.hash || '').replace('#', '');
+    if (t && $$('#tabs button').some(b => b.dataset.tab === t)) {
+      if (qs.get('embed') === '1') {
+        current = t;
+        $$('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+        $$('.tab').forEach(el => el.classList.toggle('active', el.id === 'tab-' + t));
+      } else {
+        switchTab(t);
+      }
+    }
   })();
+
+  // React 宿主嵌入桥接：支持深浅主题同步、无刷新切换模块、深链直达与 AI 抽屉联动
+  window.addEventListener('message', ev => {
+    if (ev.origin !== location.origin || !ev.data || typeof ev.data !== 'object') return;
+    const d = ev.data;
+    if (d.type === 'aistock:setTheme') {
+      if (typeof window.__astockApplyTheme === 'function') window.__astockApplyTheme(d.theme);
+      else document.documentElement.dataset.theme = d.theme === 'dark' ? 'dark' : 'light';
+    } else if (d.type === 'aistock:openAI') {
+      const fab = $('#aiFab');
+      if (fab) fab.click();
+    } else if (d.type === 'aistock:resize') {
+      resizeAllCharts();
+      fitListHeights();
+    } else if (d.type === 'aistock:syncAuth') {
+      try {
+        if (window.AStockAuth) {
+          const raw = localStorage.getItem('astock_auth_v2');
+          const parsed = raw ? JSON.parse(raw) : null;
+          if (parsed && parsed.access_token) AStockAuth.setTokens(parsed);
+          else AStockAuth.clear();
+        }
+      } catch (_) {}
+      if (current === 'holdings') renderHoldingsTab(true);
+    } else if (d.type === 'aistock:navigate') {
+      if (d.industryCompare) {
+        const compareCodes = [...new Set(String(d.industryCompare).split(','))].filter(c => /^(sh|sz|bj)\d{6}$/.test(c));
+        if (compareCodes.length >= 2 && compareCodes.length <= 8) {
+          cmpOpenGroup(compareCodes.map(code => ({ code })));
+        }
+      }
+      if (d.focusSector) {
+        S.pendingSectorCode = d.focusSector;
+        switchTab('sector');
+      } else if (d.holdCode) {
+        switchTab('holdings');
+        S.holdingCode = d.holdCode;
+        renderHoldingsTab(true);
+      } else if (d.focusCode) {
+        S.focusSector = null;
+        S.focusCode = d.focusCode;
+        S.focusPin = true;
+        switchTab('focus');
+        renderFocusTab(true);
+      } else if (d.tab && ['market', 'radar', 'sector', 'focus', 'moves', 'holdings', 'news', 'dragon', 'rumors', 'hithink'].includes(d.tab)) {
+        if (d.tab === 'holdings' && window.AStockAuth) {
+          AStockAuth.requireLogin(() => switchTab('holdings'));
+        } else {
+          switchTab(d.tab);
+        }
+      }
+    }
+  });
   window.addEventListener('resize', () => {
     resizeAllCharts();
     fitListHeights();
@@ -15306,7 +15378,7 @@
           switchTab('focus');
           renderFocusTab(true);
         }, 120);
-      } else if (['market', 'radar', 'sector', 'focus', 'moves', 'holdings', 'news', 'dragon'].includes(q)) {
+      } else if (['market', 'radar', 'sector', 'focus', 'moves', 'holdings', 'news', 'dragon', 'rumors', 'hithink'].includes(q)) {
         // /?tab=dragon&date=2026-11-26 直达某个池子日（分享 / 验证用）
         const dgDay = q === 'dragon' ? params.get('date') : null;
         if (dgDay) DG.date = dgDay;

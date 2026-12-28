@@ -456,11 +456,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private func applyPanelChrome() {
         guard let layer = panelContainer?.layer else { return }
         if isDarkTheme {
-            layer.backgroundColor = NSColor(calibratedRed: 0.11, green: 0.114, blue: 0.129, alpha: 1.0).cgColor
-            layer.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
+            layer.backgroundColor = NSColor(calibratedRed: 0.035, green: 0.039, blue: 0.051, alpha: 1.0).cgColor
+            layer.borderColor = NSColor.white.withAlphaComponent(0.11).cgColor
         } else {
-            layer.backgroundColor = NSColor(calibratedRed: 0.957, green: 0.949, blue: 0.933, alpha: 1.0).cgColor
-            layer.borderColor = NSColor.black.withAlphaComponent(0.12).cgColor
+            layer.backgroundColor = NSColor(calibratedRed: 0.945, green: 0.953, blue: 0.965, alpha: 1.0).cgColor
+            layer.borderColor = NSColor.black.withAlphaComponent(0.10).cgColor
         }
     }
 
@@ -693,22 +693,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private func renderFallbackPage() {
         let baseCSS = """
         *{box-sizing:border-box;margin:0;padding:0}
-        body{height:100vh;background:#1c1d21;color:#eef0f4;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:28px;text-align:center}
-        .logo{width:46px;height:46px;border-radius:12px;background:#141821;border:1px solid rgba(255,255,255,.12);display:grid;place-items:center;margin-bottom:14px}
-        .spin{width:18px;height:18px;border:2px solid rgba(255,255,255,.16);border-top-color:#6c8cff;border-radius:50%;animation:s .8s linear infinite;margin:0 auto 12px}
+        body{height:100vh;background:#090a0d;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:28px;text-align:center;-webkit-font-smoothing:antialiased}
+        .logo{width:48px;height:48px;border-radius:13px;background:linear-gradient(145deg,#1b2436,#0f141e);border:1px solid rgba(255,255,255,.12);box-shadow:0 4px 14px rgba(0,0,0,.35);display:grid;place-items:center;margin-bottom:16px}
+        .spin{width:18px;height:18px;border:2px solid rgba(255,255,255,.14);border-top-color:#60a5fa;border-radius:50%;animation:s .8s linear infinite;margin:0 auto 12px}
         @keyframes s{to{transform:rotate(360deg)}}
-        h2{font-size:15px;font-weight:600;margin-bottom:6px}
-        p{font-size:12px;color:#8a919e;line-height:1.5;max-width:360px}
-        pre{margin-top:14px;width:100%;max-height:180px;overflow:auto;text-align:left;background:#141519;border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:10px;font-size:10.5px;line-height:1.45;color:#c5cbd6;white-space:pre-wrap;word-break:break-all;font-family:ui-monospace,Menlo,monospace}
-        .form{width:100%;max-width:300px;margin-top:14px;text-align:left;display:flex;flex-direction:column;gap:9px}
-        label{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:#8a919e}
-        input{height:34px;padding:0 10px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:#141519;color:#eef0f4;font-size:12.5px;outline:none;width:100%}
-        input:focus{border-color:#6c8cff}
+        h2{font-size:15.5px;font-weight:650;letter-spacing:-.01em;margin-bottom:6px}
+        p{font-size:12.5px;color:#8b98ae;line-height:1.55;max-width:360px}
+        pre{margin-top:14px;width:100%;max-height:180px;overflow:auto;text-align:left;background:#121721;border:1px solid rgba(255,255,255,.085);border-radius:9px;padding:10px;font-size:11px;line-height:1.5;color:#cbd5e1;white-space:pre-wrap;word-break:break-all;font-family:ui-monospace,Menlo,monospace}
+        .form{width:100%;max-width:308px;margin-top:16px;text-align:left;display:flex;flex-direction:column;gap:10px}
+        label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:500;color:#8b98ae}
+        input{height:36px;padding:0 11px;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:#121721;color:#f1f5f9;font-size:13px;outline:none;width:100%;transition:border-color .15s}
+        input:focus{border-color:#60a5fa}
         .err{min-height:16px;font-size:11.5px;color:#f05252;line-height:1.4;text-align:left}
         .btns{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:14px}
-        button{height:30px;padding:0 12px;border-radius:7px;border:1px solid rgba(255,255,255,.12);background:#262932;color:#eef0f4;font-size:12px;cursor:pointer}
-        button.primary{background:rgba(108,140,255,.22);border-color:rgba(108,140,255,.48);color:#9eb4ff;font-weight:500}
-        button.full{width:100%;height:34px}
+        button{height:32px;padding:0 13px;border-radius:8px;border:1px solid rgba(255,255,255,.11);background:#181e2b;color:#f1f5f9;font-size:12.5px;font-weight:500;cursor:pointer;transition:background-color .15s,border-color .15s}
+        button:hover{background:#1e2636;border-color:rgba(96,165,250,.35)}
+        button.primary{background:#3b82f6;border-color:#3b82f6;color:#ffffff;font-weight:600}
+        button.primary:hover{background:#2563eb;border-color:#2563eb}
+        button.full{width:100%;height:36px}
         button:disabled{opacity:.6;cursor:wait}
         button.danger{color:#f05252}
         """

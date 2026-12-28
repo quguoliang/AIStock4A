@@ -1,0 +1,1097 @@
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { LineChart, RefreshCw, AlertTriangle } from 'lucide-react';
+import type * as echarts from 'echarts';
+import { apiFetch } from '../lib/api';
+import { fmtLocale, fmtMoney, fmtSigned, shortDate, shortDateTime } from '../lib/format';
+import { useTheme } from '../context/ThemeContext';
+import { EmptyState, Panel, PanelHeader, SegmentedControl } from '../components/ui';
+import { EChart } from '../components/EChart';
+import type {
+  BookKey,
+  FilterExtraBook,
+  ProfitGuardPayload,
+  RiskReport,
+  StrategyBookState,
+  StrategyCheck,
+  StrategyDay,
+  StrategyLabPayload,
+} from '../types/api';
+
+const BOOK_META: Record<BookKey, { title: string; colorVar: string }> = {
+  follow: { title: '10 万跟随仓', colorVar: 'var(--book-follow)' },
+  early_one: { title: '一席埋伏组合', colorVar: 'var(--book-early)' },
+  tail_guard: { title: '分歧过滤仓', colorVar: 'var(--book-tail)' },
+  profit_guard: { title: '分歧过滤＋动态止盈仓', colorVar: 'var(--book-profit)' },
+  filtered: { title: '风险过滤仓', colorVar: 'var(--book-filtered)' },
+  core: { title: '趋势基准', colorVar: 'var(--book-core)' },
+};
+
+const BOOK_ORDER: BookKey[] = ['follow', 'early_one', 'tail_guard', 'profit_guard', 'filtered', 'core'];
+const EXTRA_KEYS = new Set<BookKey>(['filtered', 'tail_guard', 'profit_guard']);
+
+const DELIVERY_STATES: Record<string, string> = {
+  sent: '飞书已送达',
+  quiet: '无操作，未推送',
+  backfill: '历史补记，未推送',
+  missing: '缺少投递回执',
+  unconfirmed: '投递未确认',
+};
+
+const DECISION_REASONS: Record<string, string> = {
+  held: '已持有',
+  cooldown: '处于冷却期',
+  full: '仓位已满',
+  blocked: '缺报价或开盘受限',
+  lot: '不足最低股数',
+  capital: '现金或总仓位不足',
+  bought: '已买入',
+  paused: '暂停开仓',
+  sat_full: '埋伏席位已满',
+  headroom: '回撤余量不足',
+  risk: '高风险跳过',
+};
+
+const CHECK_ORIGINS: Record<string, string> = {
+  report: '正式评测',
+  bars: '盘后日线',
+  supplement: '当晚补评',
+  missing: '补评缺失',
+  late: '事后补记',
+  unavailable: '当日无有效报告',
+};
+
+function checkAlignment(base: StrategyLabPayload, extra: FilterExtraBook, expectedRule: string): Map<string, StrategyBookState> | null {
+  const refDays = base.days.filter((d) => d.day >= extra.start);
+  if (
+    base.closed !== extra.closed ||
+    extra.rule !== expectedRule ||
+    extra.capital !== 1000000 ||
+    extra.days.length !== refDays.length ||
+    extra.days.some((d, i) => d.day !== refDays[i].day || d.reference !== refDays[i].books.early_one?.equity) ||
+    (refDays.length ? extra.current.day !== base.closed : !extra.current.initial)
+  ) {
+    return null;
+  }
+  return new Map(extra.days.map((d) => [d.day, d.book]));
+}
+
+function formatCheckNote(check: StrategyCheck): string {
+  const isTail = typeof check.hit === 'boolean' || 'hit' in check;
+  const originLabel = isTail && check.origin === 'missing' ? '日线缺失' : CHECK_ORIGINS[check.origin] || '无有效评测';
+  const parts = [originLabel];
+  if (typeof check.hit === 'boolean') {
+    if (check.veto) parts.push('触发分歧/炸板过滤', ...(check.reasons || []));
+    else {
+      parts.push('未触发分歧过滤');
+      if (check.vr20 != null && check.amp != null) parts.push(`量比 ${check.vr20} 倍`, `振幅 ${check.amp}%`);
+    }
+    return parts.join(' · ');
+  }
+  if (check.score != null) parts.push(`${check.score} 分`, `完整度 ${check.coverage}%`);
+  if (check.veto) parts.push(...(check.reasons || []));
+  else if (!check.eligible) parts.push('资料不足，沿用原规则');
+  else parts.push('未触发过滤');
+  return parts.join(' · ');
+}
+
+function GuardComparisonPanel({
+  title,
+  subtitle,
+  accentVar,
+  extra,
+  names,
+  noun,
+  readyLabel,
+  evidenceCol,
+  renderEvidence,
+  rules,
+  onOpenRisk,
+}: {
+  title: string;
+  subtitle: string;
+  accentVar: string;
+  extra: FilterExtraBook;
+  names: Record<string, string>;
+  noun: string;
+  readyLabel: string;
+  evidenceCol: string;
+  renderEvidence: (c: FilterExtraBook['analysis']['cases'][number]) => { head: string; detail: string };
+  rules: string[];
+  onOpenRisk: () => void;
+}) {
+  const [showCases, setShowCases] = useState(false);
+  const a = extra.analysis;
+  const point = (n: number | null) => (n == null ? '—' : `${fmtSigned(n)} 个百分点`);
+  const frac = (n: number, d: number) => (d ? `${n} / ${d}` : '—');
+  const labelOf = (code: string) => [names[code], code].filter(Boolean).join(' ');
+
+  return (
+    <Panel>
+      <PanelHeader
+        title={
+          <span className="flex items-center gap-2">
+            <span className="h-4 w-1.5 rounded-full" style={{ background: accentVar }} />
+            {title}
+          </span>
+        }
+        hint={subtitle}
+        actions={
+          a.cases.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowCases((v) => !v)}
+              className="rounded-lg border border-line bg-panel2 px-3 py-1 text-[12px] font-medium text-metric hover:text-ink"
+            >
+              {showCases ? '收起记录' : `拦截记录（${a.cases.length}）`}
+            </button>
+          )
+        }
+      />
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[
+          { k: '累计收益差', v: point(a.difference), sub: '过滤仓减原组合' },
+          { k: '最大回撤改善', v: point(a.saved_dd), sub: '正值表示回撤减小' },
+          { k: '避开亏损', v: a.realized ? fmtMoney(a.avoided) : '—', sub: '按原组合已平仓交易' },
+          { k: '错过利润', v: a.realized ? fmtMoney(a.missed) : '—', sub: '含减仓与交易费用' },
+        ].map((box) => (
+          <div key={box.k} className="rounded-xl border border-tdline bg-panel2 px-3.5 py-3">
+            <div className="text-[11.5px] text-muted">{box.k}</div>
+            <div className="mt-1 font-display text-[18px] font-bold text-ink">{box.v}</div>
+            <div className="mt-0.5 text-[11px] text-muted">{box.sub}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-panel2/60 px-3.5 py-2.5 text-[12.5px] text-metric">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <b className="text-ink">20 日观察</b>
+          <span>
+            避开重挫 <strong className="text-ink">{frac(a.skipped.severe, a.original.severe)}</strong>
+          </span>
+          <span>
+            错过大涨 <strong className="text-ink">{frac(a.skipped.winners, a.original.winners)}</strong>
+          </span>
+        </div>
+        <span className="text-[11.5px] text-muted">
+          {a.checked
+            ? `${readyLabel} ${a.eligible}/${a.checked} · 拦截 ${a.cases.length} 笔 · 原组合买入且被过滤 ${a.skipped.total} 笔`
+            : `尚未触发${noun}`}
+        </span>
+      </div>
+
+      {showCases && a.cases.length > 0 && (
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full border-collapse text-[12.5px]">
+            <thead className="bg-panel2 text-[11.5px] text-muted">
+              <tr>
+                <th className="px-2.5 py-2 text-left">信号日</th>
+                <th className="px-2.5 py-2 text-left">股票 / 来源</th>
+                <th className="px-2.5 py-2 text-left">{evidenceCol}</th>
+                <th className="px-2.5 py-2 text-right">原组合成交</th>
+                <th className="px-2.5 py-2 text-right">整笔盈亏</th>
+                <th className="px-2.5 py-2 text-right">20 日变动</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-tdline">
+              {a.cases.map((c, idx) => {
+                const ev = renderEvidence(c);
+                const statusLabel =
+                  c.status === 'matched'
+                    ? `${c.date} 买入`
+                    : { waiting: '待下个交易日', no_fill: '原组合未买入', other: '其他约束先阻止' }[c.status];
+                return (
+                  <tr key={`${c.signal}-${c.code}-${idx}`} className="hover:bg-panel2/50">
+                    <td className="px-2.5 py-2 text-muted">{c.signal}</td>
+                    <td className="px-2.5 py-2">
+                      <div className="font-semibold text-ink">{labelOf(c.code)}</div>
+                      <div className="text-[11px] text-muted">{c.source === 'early' ? '埋伏' : '趋势'}</div>
+                    </td>
+                    <td className="px-2.5 py-2">
+                      <div className="font-medium text-ink">{ev.head}</div>
+                      {ev.detail && <div className="text-[11px] text-muted">{ev.detail}</div>}
+                    </td>
+                    <td className="px-2.5 py-2 text-right text-metric">{statusLabel}</td>
+                    <td className="px-2.5 py-2 text-right">
+                      {c.exit ? (
+                        <span className={c.pnl > 0 ? 'text-up font-semibold' : c.pnl < 0 ? 'text-down font-semibold' : ''}>
+                          {fmtSigned(c.pnl)}
+                        </span>
+                      ) : c.status === 'matched' ? (
+                        '未平仓'
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td className="px-2.5 py-2 text-right text-muted">
+                      {c.status === 'matched'
+                        ? `${fmtSigned(c.low)}% 至 ${fmtSigned(c.peak)}%${c.severe ? ' · 重挫' : ''}${c.winner ? ' · 大涨' : ''}`
+                        : '—'}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <details className="mt-3 border-t border-tdline pt-3 text-[12px] text-muted">
+        <summary className="cursor-pointer font-medium text-metric">过滤条件与对照口径</summary>
+        <div className="mt-2 space-y-1.5 leading-relaxed">
+          {rules.map((p, i) => (
+            <p key={i}>{p}</p>
+          ))}
+          <button type="button" onClick={onOpenRisk} className="text-accent font-medium hover:underline">
+            前往个股风险评测 →
+          </button>
+        </div>
+      </details>
+    </Panel>
+  );
+}
+
+export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) => void }) {
+  const { theme } = useTheme();
+  const [showCurve, setShowCurve] = useState(false);
+  const [accountFilter, setAccountFilter] = useState<'all' | BookKey>('all');
+  const [ledgerView, setLedgerView] = useState<'decisions' | 'holdings' | 'fills'>('decisions');
+  const [selectedDayIndex, setSelectedDayIndex] = useState<number | null>(null);
+
+  const labQ = useQuery({
+    queryKey: ['strategy-lab'],
+    queryFn: () => apiFetch<StrategyLabPayload>('/api/strategy-lab', { raw: true }),
+    staleTime: 60_000,
+  });
+
+  const filterQ = useQuery({
+    queryKey: ['strategy-filter'],
+    queryFn: () => apiFetch<FilterExtraBook>('/api/strategy-filter', { raw: true }),
+    enabled: Boolean(labQ.data),
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const profitQ = useQuery({
+    queryKey: ['strategy-profit'],
+    queryFn: () => apiFetch<ProfitGuardPayload>('/api/strategy-profit', { raw: true }),
+    enabled: Boolean(labQ.data && filterQ.data?.tail_guard),
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  // Merge validated extra books cleanly
+  const merged = useMemo(() => {
+    const base = labQ.data;
+    if (!base) return null;
+
+    let names = { ...base.names };
+    const capitals: Partial<Record<BookKey, number>> = { ...base.capitals };
+    const current: Partial<Record<BookKey, StrategyBookState>> = { ...base.current };
+    let days: StrategyDay[] = base.days.map((d) => ({ ...d, books: { ...d.books } }));
+    let validFilter: FilterExtraBook | null = null;
+    let validTail: FilterExtraBook | null = null;
+    let validProfit: ProfitGuardPayload | null = null;
+
+    if (filterQ.data) {
+      const fMap = checkAlignment(base, filterQ.data, 'early-filter-v1');
+      if (fMap) {
+        validFilter = filterQ.data;
+        names = { ...(filterQ.data.names || {}), ...names };
+        capitals.filtered = filterQ.data.capital;
+        current.filtered = filterQ.data.current;
+        days = days.map((d) => (fMap.has(d.day) ? { ...d, books: { ...d.books, filtered: fMap.get(d.day) } } : d));
+
+        if (filterQ.data.tail_guard) {
+          const tMap = checkAlignment(base, filterQ.data.tail_guard, 'early-tail-v1');
+          if (tMap) {
+            validTail = filterQ.data.tail_guard;
+            names = { ...(validTail.names || {}), ...names };
+            capitals.tail_guard = validTail.capital;
+            current.tail_guard = validTail.current;
+            days = days.map((d) =>
+              tMap.has(d.day) ? { ...d, books: { ...d.books, tail_guard: tMap.get(d.day) } } : d,
+            );
+          }
+        }
+      }
+    }
+
+    if (validTail && profitQ.data) {
+      const p = profitQ.data;
+      const dates = days.filter((d) => d.day >= p.start);
+      const aligned =
+        p.rule === 'early-tail-profit-v1' &&
+        p.capital === 1000000 &&
+        base.closed === p.closed &&
+        (dates.length ? !p.current.initial && p.current.day === p.closed : p.current.initial && p.current.day === p.start) &&
+        dates.length === p.days.length &&
+        p.days.every((x, i) => x.day === dates[i].day && x.reference === dates[i].books.tail_guard?.equity) &&
+        (!dates.length || p.days[p.days.length - 1].book.equity === p.current.equity);
+      if (aligned) {
+        validProfit = p;
+        const pMap = new Map(p.days.map((x) => [x.day, x.book]));
+        names = { ...(p.names || {}), ...names };
+        capitals.profit_guard = p.capital;
+        current.profit_guard = p.current;
+        days = days.map((d) =>
+          pMap.has(d.day) ? { ...d, books: { ...d.books, profit_guard: pMap.get(d.day) } } : d,
+        );
+      }
+    }
+
+    const keys = BOOK_ORDER.filter((k) => Boolean(current[k]));
+    return { base, names, capitals, current, days, keys, validFilter, validTail, validProfit };
+  }, [labQ.data, filterQ.data, profitQ.data]);
+
+  const dayIdx = merged ? Math.min(selectedDayIndex ?? merged.days.length - 1, merged.days.length - 1) : 0;
+  const currentDayStr = merged?.days[dayIdx]?.day || merged?.base.closed || '';
+
+  const riskDayQ = useQuery({
+    queryKey: ['risk-report-day', currentDayStr],
+    queryFn: () =>
+      apiFetch<RiskReport>(`/api/risk-review/${encodeURIComponent(currentDayStr)}`, {
+        raw: true,
+        skipAuthIntercept: true,
+      }).catch(() => null),
+    enabled: Boolean(currentDayStr),
+    staleTime: 300_000,
+  });
+
+  const tailRiskCodes = useMemo(() => {
+    const map = new Map<string, string[]>();
+    const r = riskDayQ.data;
+    if (!r || r.preview || r.day !== currentDayStr) return map;
+    for (const row of r.rows || []) {
+      if (row.tail_risk?.hit) map.set(row.code, row.tail_risk.tags || []);
+    }
+    return map;
+  }, [riskDayQ.data, currentDayStr]);
+
+  const equityChartOption: echarts.EChartsCoreOption | null = useMemo(() => {
+    if (!merged || merged.days.length < 2) return null;
+    const isDark = theme === 'dark';
+    const colors: Record<BookKey, string> = isDark
+      ? {
+          core: '#60a5fa',
+          early_one: '#c084fc',
+          follow: '#34d399',
+          filtered: '#fbbf24',
+          tail_guard: '#fb7185',
+          profit_guard: '#38bdf8',
+        }
+      : {
+          core: '#2563eb',
+          early_one: '#7c3aed',
+          follow: '#059669',
+          filtered: '#b45309',
+          tail_guard: '#be123c',
+          profit_guard: '#0284c7',
+        };
+    const muted = isDark ? '#8b95a7' : '#64748b';
+    const line = isDark ? 'rgba(255,255,255,0.08)' : '#e2e6ee';
+
+    return {
+      animation: false,
+      grid: { top: 44, left: 16, right: 20, bottom: 28, containLabel: true },
+      tooltip: {
+        trigger: 'axis',
+        backgroundColor: isDark ? 'rgba(14,16,22,0.96)' : 'rgba(255,255,255,0.98)',
+        borderColor: line,
+        textStyle: { color: isDark ? '#f8fafc' : '#0f172a', fontSize: 12 },
+      },
+      legend: { type: 'scroll', top: 4, textStyle: { color: muted, fontSize: 11.5 } },
+      xAxis: {
+        type: 'category',
+        boundaryGap: false,
+        data: merged.days.map((d) => d.day),
+        axisLabel: { color: muted, formatter: shortDate },
+      },
+      yAxis: {
+        type: 'value',
+        axisLabel: { color: muted, formatter: '{value}%' },
+        splitLine: { lineStyle: { color: line } },
+      },
+      series: [...merged.keys].reverse().map((k) => ({
+        type: 'line',
+        name: BOOK_META[k].title,
+        smooth: 0.15,
+        showSymbol: merged.days.length < 16,
+        itemStyle: { color: colors[k] },
+        lineStyle: { width: 2 },
+        data: merged.days.map((d) => d.books[k]?.total ?? null),
+      })),
+    };
+  }, [merged, theme]);
+
+  if (labQ.isLoading) {
+    return (
+      <div className="mx-auto max-w-[1260px] px-4 py-8 text-[13px] text-muted md:px-7">
+        正在读取策略实验室模拟账本…
+      </div>
+    );
+  }
+
+  if (labQ.isError || !merged) {
+    const errMsg = labQ.error instanceof Error ? labQ.error.message : '暂时无法读取模拟账本';
+    return (
+      <div className="mx-auto max-w-[1260px] px-4 py-8 md:px-7">
+        <Panel>
+          <EmptyState
+            title="无法读取策略实验室"
+            description={errMsg.includes('403') ? '策略实验室仅限管理员查看，请切换管理员账号。' : errMsg}
+          />
+        </Panel>
+      </div>
+    );
+  }
+
+  const { base, names, capitals, current, days, keys, validFilter, validTail, validProfit } = merged;
+  const follow = current.follow!;
+  const early = current.early_one!;
+  const core = current.core!;
+  const activeBooks = keys.filter((k) => accountFilter === 'all' || accountFilter === k);
+  const labelOf = (code: string) => [names[code], code].filter(Boolean).join(' ');
+
+  // Hero ticket state
+  const buys = follow.candidates.filter((c) => !c.block && c.ceiling > 0);
+  const sales = Object.entries(follow.holdings).filter(
+    ([, h]) => Boolean(h.action && h.action !== 'hold' && h.action !== '继续持有'),
+  );
+  const phaseLabel = { initial: '账户已建立', close: '收盘已核对', open: '开盘暂记', waiting: '等待报价' }[base.phase];
+  const lastDay = days[days.length - 1];
+  let ticketTitle = '等待一席埋伏组合推送';
+  let ticketDesc = '只跟随飞书已送达的组合买点，下一交易日按开盘价模拟买入。';
+  let ticketStep = 0;
+  if (base.phase === 'waiting') {
+    ticketTitle = '开盘报价不完整，等待核对';
+    ticketDesc = '暂时保留上次收盘状态，报价齐全或盘后核对后更新。';
+    ticketStep = 1;
+  } else if (base.phase === 'open') {
+    ticketTitle = `开盘暂记 · 成交 ${follow.fills.length} 笔`;
+    ticketDesc = `${shortDateTime(base.opened)} 更新，按开盘价估值，盘后以日线核对为准。`;
+    ticketStep = 2;
+  } else if (sales.length || buys.length) {
+    ticketTitle = `${shortDate(base.next)} 开盘 · 待买 ${buys.length} 只，待卖 ${sales.length} 只`;
+    ticketDesc = [
+      ...sales.map(([code, h]) => `${h.action} ${labelOf(code)}`),
+      ...buys.map((x) => `买入 ${labelOf(x.code)}`),
+    ].join('、');
+    ticketStep = 1;
+  } else if (follow.drawdown_stop || follow.pause) {
+    ticketTitle = '风控暂停新开仓';
+    ticketDesc = follow.drawdown_stop ? '已触发账户保护，停止新开仓。' : `暂停还剩 ${follow.pause} 个交易日。`;
+  } else if (['missing', 'unconfirmed'].includes(lastDay?.delivery || '')) {
+    ticketTitle = '推送未确认，本次不开新仓';
+    ticketDesc = '组合候选可在下方「每日决策」中查看。';
+  } else if (!follow.initial) {
+    ticketTitle = follow.count ? '持仓观察 · 暂无新操作' : '暂无待执行计划';
+    ticketDesc = `${shortDate(follow.day)} 已核对，当日模拟成交 ${follow.fills.length} 笔。`;
+  }
+
+  const dayObj = days[dayIdx];
+  const todayStr = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  const isStale = Boolean(base.failed || (base.next && todayStr > base.next));
+  const reasonFor = (k: BookKey, v: string) =>
+    (k === 'tail_guard' || k === 'profit_guard') && v === 'risk'
+      ? '分歧/炸板跳过'
+      : DECISION_REASONS[v] || v;
+
+  return (
+    <div className="mx-auto max-w-[1260px] space-y-4 px-3.5 py-4 md:px-7">
+      {isStale && (
+        <div
+          className="flex items-center gap-2 rounded-xl border px-4 py-2.5 text-[12.5px] font-medium"
+          style={{
+            color: 'var(--warn)',
+            background: 'var(--warn-bg)',
+            borderColor: 'color-mix(in srgb, var(--warn) 30%, transparent)',
+          }}
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>收盘更新尚未完成，最近核对日为 {base.closed}。</span>
+        </div>
+      )}
+      {/* Top Meta Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-muted">
+        <div className="flex items-center gap-2">
+          <span className="rounded-md bg-panel px-2 py-0.5 text-[11.5px] font-semibold text-ink border border-line">
+            仅模拟核算
+          </span>
+          <span>更新于 {shortDateTime(base.updated)} 北京时间</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            void labQ.refetch();
+            void filterQ.refetch();
+            void profitQ.refetch();
+          }}
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 text-[12px] font-medium text-metric hover:bg-panel2 hover:text-ink"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${labQ.isFetching ? 'animate-spin' : ''}`} />
+          刷新账本
+        </button>
+      </div>
+
+      {/* Sculpted Executive Hero Ticket (Matte Carbon Desk Aesthetic) */}
+      <section className="grid grid-cols-1 overflow-hidden rounded-2xl border border-white/10 bg-[#0f131b] text-slate-100 shadow-lg md:grid-cols-[36%_1fr]">
+        <div className="relative border-b border-dashed border-white/15 bg-gradient-to-br from-[#171e2c] to-[#0f131b] p-6 md:border-b-0 md:border-r">
+          <div className="flex items-center justify-between gap-2 text-[12.5px] font-medium text-slate-300">
+            <span>10 万跟随仓 · 总资产</span>
+            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-slate-200">
+              {shortDate(follow.day)} · {phaseLabel}
+            </span>
+          </div>
+          <div className="mt-2 font-display text-[34px] font-bold tracking-[-0.03em] text-white">
+            {fmtMoney(follow.equity)}
+          </div>
+          <p className="mt-1 text-[12.5px] text-slate-400">
+            可用现金 {fmtMoney(follow.cash)} · 持仓 {follow.count} 只
+          </p>
+        </div>
+
+        <div className="flex flex-col justify-center p-6 md:px-8">
+          <h2 className="font-display text-[19px] font-bold text-white">{ticketTitle}</h2>
+          <p className="mt-1.5 text-[13px] leading-relaxed text-slate-300">{ticketDesc}</p>
+          <div className="mt-5 flex items-center gap-2 text-[12px]">
+            {['盘后推送', '次日开盘', '盘后核对'].map((st, idx) => (
+              <div key={st} className="flex flex-1 items-center gap-2 last:flex-none">
+                <span
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap ${
+                    idx === ticketStep ? 'font-semibold text-emerald-400' : 'text-slate-400'
+                  }`}
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      idx === ticketStep ? 'bg-emerald-400 shadow-[0_0_0_4px_rgba(52,211,153,0.18)]' : 'border border-slate-500'
+                    }`}
+                  />
+                  {st}
+                </span>
+                {idx < 2 && <span className="h-[1px] flex-1 bg-white/15" />}
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Multi-Book Performance Comparison */}
+      <Panel>
+        <PanelHeader
+          title="收益对比"
+          hint={`${shortDate(base.closed)} 收盘 · ${days.length} 个交易日`}
+          actions={
+            days.length >= 2 && (
+              <button
+                type="button"
+                onClick={() => setShowCurve((v) => !v)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel2 px-3 text-[12px] font-medium text-metric hover:text-ink"
+              >
+                <LineChart className="h-3.5 w-3.5" />
+                {showCurve ? '收起曲线' : '查看曲线'}
+              </button>
+            )
+          }
+        />
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[600px] border-collapse text-[13px]">
+            <thead className="bg-panel2 text-[11.5px] font-semibold text-muted">
+              <tr>
+                <th className="rounded-l-lg px-3 py-2 text-left whitespace-nowrap">模拟账户</th>
+                <th className="px-3 py-2 text-right whitespace-nowrap">总资产 / 元</th>
+                <th className="px-3 py-2 text-right whitespace-nowrap">现金 / 元</th>
+                <th className="px-3 py-2 text-right whitespace-nowrap">累计收益</th>
+                <th className="px-3 py-2 text-right whitespace-nowrap">当前回撤</th>
+                <th className="px-3 py-2 text-right whitespace-nowrap">最大回撤</th>
+                <th className="rounded-r-lg px-3 py-2 text-right whitespace-nowrap">仓位</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-tdline">
+              {keys.map((k) => {
+                const b = current[k]!;
+                const status =
+                  k === 'follow' && base.phase === 'open'
+                    ? '开盘暂记'
+                    : EXTRA_KEYS.has(k) && b.initial
+                      ? '本金 100 万 · 待结算'
+                      : b.initial
+                        ? '初始资金'
+                        : `本金 ${(capitals[k] || 0) / 10000} 万`;
+                return (
+                  <tr
+                    key={k}
+                    onClick={() => setAccountFilter(k)}
+                    className="cursor-pointer transition-colors hover:bg-panel2/70"
+                  >
+                    <td className="min-w-[144px] px-3 py-3 whitespace-nowrap">
+                      <div className="flex items-center gap-2 font-semibold text-ink">
+                        <span className="h-3.5 w-1 shrink-0 rounded-full" style={{ background: BOOK_META[k].colorVar }} />
+                        {BOOK_META[k].title}
+                      </div>
+                      <div className="mt-0.5 pl-3 text-[11.5px] text-muted">
+                        {status} · {b.count} 只
+                      </div>
+                    </td>
+                    <td className="px-3 py-3 text-right font-semibold text-ink whitespace-nowrap">{fmtLocale(b.equity)}</td>
+                    <td className="px-3 py-3 text-right text-metric whitespace-nowrap">{fmtLocale(b.cash)}</td>
+                    <td
+                      className={`px-3 py-3 text-right font-bold whitespace-nowrap ${
+                        b.total > 0 ? 'text-up' : b.total < 0 ? 'text-down' : 'text-muted'
+                      }`}
+                    >
+                      {fmtSigned(b.total)}%
+                    </td>
+                    <td className="px-3 py-3 text-right text-metric whitespace-nowrap">{fmtLocale(Math.abs(b.dd))}%</td>
+                    <td className="px-3 py-3 text-right text-metric whitespace-nowrap">{fmtLocale(Math.abs(b.max_dd))}%</td>
+                    <td className="px-3 py-3 text-right text-metric whitespace-nowrap">{fmtLocale(b.exposure)}%</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        {showCurve && equityChartOption && (
+          <div className="mt-4 h-[260px] border-t border-tdline pt-3">
+            <EChart option={equityChartOption} className="h-full" />
+          </div>
+        )}
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-panel2 px-4 py-2.5 text-[12.5px] text-muted">
+          <b className="font-semibold text-ink">
+            组合相对基准 {fmtSigned(early.total - core.total)} 个百分点
+          </b>
+          <span>曲线按各自起始本金计算，开盘暂记不计入</span>
+        </div>
+      </Panel>
+
+      {/* Dynamic Profit Guard Panel */}
+      {validProfit && (
+        <Panel>
+          <PanelHeader
+            title={
+              <span className="flex items-center gap-2">
+                <span className="h-4 w-1.5 rounded-full" style={{ background: 'var(--book-profit)' }} />
+                分歧过滤＋动态止盈仓
+              </span>
+            }
+            hint="对照分歧过滤仓 · 独立模拟 100 万元"
+            actions={
+              <button
+                type="button"
+                onClick={() => {
+                  setAccountFilter('profit_guard');
+                  setLedgerView('decisions');
+                }}
+                className="rounded-lg border border-line bg-panel2 px-3 py-1 text-[12px] font-medium text-metric hover:text-ink"
+              >
+                查看明细
+              </button>
+            }
+          />
+          {!validProfit.current.initial && (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                {
+                  k: '累计收益差',
+                  v: validProfit.analysis.difference == null ? '—' : `${fmtSigned(validProfit.analysis.difference)} 个百分点`,
+                  sub: '新仓减分歧过滤仓',
+                },
+                {
+                  k: '最大回撤改善',
+                  v: validProfit.analysis.saved_dd == null ? '—' : `${fmtSigned(validProfit.analysis.saved_dd)} 个百分点`,
+                  sub: '正值表示回撤减小',
+                },
+                { k: '保护已启动', v: `${validProfit.analysis.armed} 只`, sub: '不含等待清仓的持仓' },
+                { k: '动态止盈成交', v: `${validProfit.analysis.exits} 笔`, sub: '仅计新增退出规则' },
+              ].map((b) => (
+                <div key={b.k} className="rounded-xl border border-tdline bg-panel2 px-3.5 py-3">
+                  <div className="text-[11.5px] text-muted">{b.k}</div>
+                  <div className="mt-1 font-display text-[18px] font-bold text-ink">{b.v}</div>
+                  <div className="mt-0.5 text-[11px] text-muted">{b.sub}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="mt-3 rounded-xl bg-panel2/60 px-3.5 py-2.5 text-[12.5px] text-muted">
+            {validProfit.current.initial
+              ? `账户已建立（${fmtMoney(validProfit.current.cash)}），${validProfit.start} 收盘后首次选股。`
+              : `${validProfit.start} 起已结算 ${validProfit.days.length} 日 · 待动态止盈 ${validProfit.analysis.pending} 只 · 最高涨达 5% 后浮盈回吐一半即次日开盘止盈。`}
+          </div>
+        </Panel>
+      )}
+
+      {/* Tail Guard Comparison */}
+      {validTail && (
+        <GuardComparisonPanel
+          title="分歧过滤对照"
+          subtitle="与一席埋伏组合比较 · 涨停分歧 / 炸板排除（post_zt_div）"
+          accentVar="var(--book-tail)"
+          extra={validTail}
+          names={names}
+          noun="分歧/炸板过滤"
+          readyLabel="日线齐全"
+          evidenceCol="触发特征"
+          renderEvidence={(c) => {
+            const head = c.zha ? '当日炸板' : '近3日涨停分歧';
+            const tags = (c.reasons || []).filter((t) => t && t !== head);
+            const fallback = [
+              c.vr20 != null ? `量比 ${c.vr20} 倍` : '',
+              c.amp != null ? `振幅 ${c.amp}%` : '',
+              c.upper_sh != null ? `上影 ${c.upper_sh}%` : '',
+            ].filter(Boolean);
+            return { head, detail: (tags.length ? tags : fallback).join('、') };
+          }}
+          rules={[
+            '触发当日炸板，或近 3 日有涨停且今日未封板并伴随量比 ≥ 2.0 / 振幅 ≥ 8.0% / 上影 ≥ 3.0% 之一时跳过买入。',
+            '独立账户使用 100 万模拟本金，不发送飞书买卖推送，不参与 10 万跟随仓。',
+          ]}
+          onOpenRisk={() => onOpenRisk()}
+        />
+      )}
+
+      {/* Risk Filter Comparison */}
+      {validFilter && (
+        <GuardComparisonPanel
+          title="风险过滤对照"
+          subtitle="与一席埋伏组合比较 · 风险分 ≥ 60 且资料齐全跳过"
+          accentVar="var(--book-filtered)"
+          extra={validFilter}
+          names={names}
+          noun="风险过滤"
+          readyLabel="资料齐全"
+          evidenceCol="风险依据"
+          renderEvidence={(c) => ({
+            head: `${c.score ?? '—'} 分 · ${c.coverage ?? 0}%`,
+            detail: (c.reasons || []).join('、'),
+          })}
+          rules={[
+            '仅在新买入前检查当日正式风险报告：风险分达到 60、完整度 ≥ 80% 且关键资料齐全时跳过买入。',
+            '独立账户不发送买卖推送，晚间原组合结算后自动对齐核对。',
+          ]}
+          onOpenRisk={() => onOpenRisk()}
+        />
+      )}
+
+      {/* Account Ledger Panel */}
+      <Panel>
+        <PanelHeader
+          title="账户明细"
+          actions={
+            <select
+              aria-label="筛选模拟账户"
+              value={accountFilter}
+              onChange={(e) => setAccountFilter(e.target.value as 'all' | BookKey)}
+              className="h-8 rounded-lg border border-line bg-panel2 px-2.5 text-[12.5px] font-medium text-ink"
+            >
+              <option value="all">全部账户</option>
+              {keys.map((k) => (
+                <option key={k} value={k}>
+                  {BOOK_META[k].title}
+                </option>
+              ))}
+            </select>
+          }
+        />
+
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+          <SegmentedControl
+            ariaLabel="账本视图"
+            value={ledgerView}
+            onChange={setLedgerView}
+            options={[
+              { value: 'decisions', label: '每日决策' },
+              { value: 'holdings', label: '当前持仓' },
+              { value: 'fills', label: '交易记录' },
+            ]}
+          />
+
+          {ledgerView === 'decisions' && dayObj && (
+            <div className="flex items-center gap-2">
+              <select
+                aria-label="决策日期"
+                value={dayIdx}
+                onChange={(e) => setSelectedDayIndex(Number(e.target.value))}
+                className="h-8 rounded-lg border border-line bg-panel2 px-2.5 text-[12px] text-ink"
+              >
+                {days
+                  .map((d, i) => ({ d: d.day, i }))
+                  .reverse()
+                  .map((o) => (
+                    <option key={o.d} value={o.i}>
+                      {o.d}
+                    </option>
+                  ))}
+              </select>
+              <span className="rounded-md bg-panel2 px-2 py-1 text-[11.5px] font-medium text-metric">
+                {EXTRA_KEYS.has(accountFilter as BookKey)
+                  ? '独立模拟，不推送'
+                  : DELIVERY_STATES[dayObj.delivery] || dayObj.delivery}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {ledgerView === 'decisions' && dayObj && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-x-5 gap-y-1 rounded-xl bg-panel2 px-4 py-2.5 text-[12px] text-muted">
+              <span>
+                沪深 300 <b className="text-ink">{fmtLocale(dayObj.market.close)}</b>
+              </span>
+              <span>
+                60 日均线 <b className="text-ink">{fmtLocale(dayObj.market.ma60)}</b>
+              </span>
+              <span>
+                成交额比（5/20日） <b className="text-ink">{fmtLocale(dayObj.market.turnover, 3)}</b>
+              </span>
+              <span>
+                覆盖 <b className="text-ink">{fmtLocale(dayObj.market.coverage, 0)} 只</b>
+              </span>
+            </div>
+
+            <div className="divide-y divide-tdline">
+              {activeBooks.map((k) => {
+                const b = dayObj.books[k];
+                const meta = BOOK_META[k];
+                const buysList = b ? b.candidates.filter((x) => !x.block && x.ceiling > 0) : [];
+                const sellsList = b ? b.exits : [];
+                const rejected = b?.checks?.filter((c) => c.veto).length || 0;
+                const headline = !b
+                  ? '当日尚未开户'
+                  : buysList.length || sellsList.length
+                    ? `${shortDate(dayObj.next)} 计划 · ${[
+                        sellsList.length ? `待卖 ${sellsList.length} 只` : '',
+                        buysList.length ? `${k === 'follow' ? '待买' : '候选'} ${buysList.length} 只` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}${rejected ? ` · 跳过 ${rejected} 只` : ''}`
+                    : b.count
+                      ? '持仓观察'
+                      : '保持空仓';
+
+                return (
+                  <div key={k} className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[175px_1fr]">
+                    <div className="flex items-center gap-2 self-start font-semibold text-ink text-[13.5px]">
+                      <span className="h-3.5 w-1 rounded-full" style={{ background: meta.colorVar }} />
+                      {meta.title}
+                    </div>
+                    <div className="space-y-1 text-[13px]">
+                      <div className="font-semibold text-ink">{headline}</div>
+                      {!b ? (
+                        <p className="text-muted">该账户于此时点尚未开始独立核算。</p>
+                      ) : (
+                        <>
+                          {b.events.map((ev, i) => (
+                            <p key={`ev-${i}`} className="text-metric">
+                              {ev}
+                            </p>
+                          ))}
+                          {b.orders.map((o, i) => (
+                            <p key={`od-${i}`} className="text-metric">
+                              {labelOf(o.code)} · {reasonFor(k, o.decision)}
+                            </p>
+                          ))}
+                          {b.exits.map((ex, i) => (
+                            <p key={`ex-${i}`} className="text-metric">
+                              {ex.action} {labelOf(ex.code)} {ex.qty} 股 · {ex.reason}
+                            </p>
+                          ))}
+                          {b.candidates.map((cand, i) => {
+                            const ck = b.checks?.find(
+                              (c) => c.code === cand.code && c.source === cand.source,
+                            );
+                            const warnTags = tailRiskCodes.get(cand.code);
+                            const amt = cand.block
+                              ? reasonFor(k, cand.block)
+                              : cand.estimate && k === 'follow'
+                                ? cand.estimate.short_lot
+                                  ? `不足最低 ${cand.estimate.min_lot} 股`
+                                  : `建议约 ${fmtLocale(cand.estimate.shares, 0)} 股（约 ${fmtMoney(cand.estimate.amount)}）`
+                                : `上限 ${fmtMoney(cand.ceiling)}`;
+                            return (
+                              <p key={`ca-${i}`} className="flex flex-wrap items-center gap-1.5 text-metric">
+                                <span>
+                                  {cand.source === 'early' ? '埋伏' : '趋势'} {labelOf(cand.code)} · {amt}
+                                  {ck ? ` · ${formatCheckNote(ck)}` : ''}
+                                </span>
+                                {warnTags && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenRisk(cand.code)}
+                                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold"
+                                    style={{ color: 'var(--up)', background: 'var(--up-bg)' }}
+                                  >
+                                    <AlertTriangle className="h-3 w-3" />
+                                    涨停分歧/炸板
+                                  </button>
+                                )}
+                              </p>
+                            );
+                          })}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {ledgerView === 'holdings' && (
+          <div className="overflow-x-auto">
+            {(() => {
+              const rows = activeBooks.flatMap((k) =>
+                Object.entries(current[k]!.holdings).map(([code, h]) => ({ k, code, h })),
+              );
+              if (!rows.length) {
+                return <EmptyState title="当前空仓" description="模拟买入成交后，持仓会自动显示在这里。" />;
+              }
+              return (
+                <table className="w-full border-collapse text-[12.5px]">
+                  <thead className="bg-panel2 text-[11.5px] text-muted">
+                    <tr>
+                      <th className="px-2.5 py-2 text-left">账户</th>
+                      <th className="px-2.5 py-2 text-left">股票</th>
+                      <th className="px-2.5 py-2 text-right">建仓日</th>
+                      <th className="px-2.5 py-2 text-right">股数</th>
+                      <th className="px-2.5 py-2 text-right">估值 / 元</th>
+                      <th className="px-2.5 py-2 text-right">含减仓盈亏</th>
+                      <th className="px-2.5 py-2 text-right">价格涨幅</th>
+                      <th className="px-2.5 py-2 text-right">状态</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-tdline">
+                    {rows.map(({ k, code, h }) => (
+                      <tr key={`${k}-${code}`} className="hover:bg-panel2/60">
+                        <td className="px-2.5 py-2.5 font-medium text-ink">{BOOK_META[k].title}</td>
+                        <td className="px-2.5 py-2.5">
+                          <div className="font-semibold text-ink">{labelOf(code)}</div>
+                          <div className="text-[11px] text-muted">{h.source === 'early' ? '埋伏' : '趋势'}</div>
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right text-muted">{h.entry}</td>
+                        <td className="px-2.5 py-2.5 text-right text-metric">{fmtLocale(h.shares, 0)}</td>
+                        <td className="px-2.5 py-2.5 text-right text-ink font-medium">{fmtLocale(h.amount)}</td>
+                        <td
+                          className={`px-2.5 py-2.5 text-right font-semibold ${
+                            h.pnl > 0 ? 'text-up' : h.pnl < 0 ? 'text-down' : ''
+                          }`}
+                        >
+                          {fmtSigned(h.pnl)}
+                        </td>
+                        <td
+                          className={`px-2.5 py-2.5 text-right font-semibold ${
+                            h.change > 0 ? 'text-up' : h.change < 0 ? 'text-down' : ''
+                          }`}
+                        >
+                          {fmtSigned(h.change)}%
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right text-metric">
+                          {h.action ? (
+                            <div>
+                              <div>待{h.action} {h.qty} 股</div>
+                              {h.reason && <div className="text-[11px] text-muted">{h.reason}</div>}
+                            </div>
+                          ) : k === 'profit_guard' ? (
+                            <div>
+                              <div>持有</div>
+                              <div className="text-[11px] text-muted">
+                                收盘峰值 {fmtLocale(h.peak)}% · {h.peak >= 5 ? '保护已启动' : '待涨至 5%'}
+                              </div>
+                            </div>
+                          ) : (
+                            '持有'
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              );
+            })()}
+          </div>
+        )}
+
+        {ledgerView === 'fills' && (
+          <div className="overflow-x-auto">
+            {(() => {
+              const allDays: { day: string; open?: boolean; delivery?: string; books: Partial<Record<BookKey, StrategyBookState>> }[] =
+                [...days].reverse();
+              if (base.phase === 'open' && current.follow) {
+                allDays.unshift({ day: current.follow.day, open: true, books: { follow: current.follow } });
+              }
+              const rows = allDays.flatMap((d) =>
+                activeBooks.flatMap((k) =>
+                  (d.books[k]?.fills || []).map((f, idx) => ({
+                    day: d.day,
+                    open: d.open,
+                    delivery: d.delivery,
+                    k,
+                    f,
+                    idx,
+                  })),
+                ),
+              );
+              if (!rows.length) {
+                return <EmptyState title="暂无模拟成交" description="待执行和未成交的原因可在「每日决策」查看。" />;
+              }
+              return (
+                <table className="w-full border-collapse text-[12.5px]">
+                  <thead className="bg-panel2 text-[11.5px] text-muted">
+                    <tr>
+                      <th className="px-2.5 py-2 text-left">账户</th>
+                      <th className="px-2.5 py-2 text-left">股票</th>
+                      <th className="px-2.5 py-2 text-right">成交日</th>
+                      <th className="px-2.5 py-2 text-right">方向</th>
+                      <th className="px-2.5 py-2 text-right">股数</th>
+                      <th className="px-2.5 py-2 text-right">开盘价</th>
+                      <th className="px-2.5 py-2 text-right">结算盈亏</th>
+                      <th className="px-2.5 py-2 text-right">原因</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-tdline">
+                    {rows.map(({ day, open, delivery, k, f, idx }) => (
+                      <tr key={`${day}-${open ? 'open' : 'eod'}-${k}-${f.code}-${idx}`} className="hover:bg-panel2/60">
+                        <td className="px-2.5 py-2.5 font-medium text-ink">{BOOK_META[k].title}</td>
+                        <td className="px-2.5 py-2.5 font-semibold text-ink">{labelOf(f.code)}</td>
+                        <td className="px-2.5 py-2.5 text-right text-muted">
+                          <div>{day}</div>
+                          {(open || delivery === 'backfill') && (
+                            <div className="text-[10.5px] text-warn">{open ? '开盘暂记' : '补记'}</div>
+                          )}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right text-metric">{f.action}</td>
+                        <td className="px-2.5 py-2.5 text-right text-metric">{fmtLocale(f.qty, 0)}</td>
+                        <td className="px-2.5 py-2.5 text-right text-ink">{fmtLocale(f.raw_open)}</td>
+                        <td
+                          className={`px-2.5 py-2.5 text-right font-semibold ${
+                            (f.pnl || 0) > 0 ? 'text-up' : (f.pnl || 0) < 0 ? 'text-down' : 'text-muted'
+                          }`}
+                        >
+                          {f.pnl == null ? '—' : fmtSigned(f.pnl)}
+                        </td>
+                        <td className="px-2.5 py-2.5 text-right text-muted">{f.reason || '次日开盘'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              );
+            })()}
+          </div>
+        )}
+      </Panel>
+
+      <footer className="pb-2 text-center text-[12px] text-muted">
+        各账户独立核算 · 仅供模拟观察 · 不向券商提交订单
+      </footer>
+    </div>
+  );
+}

@@ -73,3 +73,7 @@ macos/build/
 windows/build/
 windows/AIStock4A/bin/
 windows/AIStock4A/obj/
+
+# ---- React 前端依赖（构建产物 frontend/app/ 按需部署）----
+web/node_modules/
+web/.vite/

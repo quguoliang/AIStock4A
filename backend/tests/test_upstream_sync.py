@@ -172,18 +172,18 @@ class TestMainRoutesWhenFastApiAvailable(unittest.TestCase):
                 cookies=cookies or {},
             )
 
-        # 1. UA 分流：桌面返回 index.html，手机返回 mobile.html，?view= 与 Cookie 可覆盖
+        # 1. 路由分流：默认走 React 响应式工作台（不存在时回退），?view=mobile 返回 mobile.html，?legacy=1 保留经典 UA 分流
         r_desk = app_main.index(fake_req("Mozilla/5.0 (Macintosh; Intel Mac OS X)"))
         self.assertTrue(str(r_desk.path).endswith("index.html"))
         self.assertIn("User-Agent", r_desk.headers.get("vary", ""))
 
-        r_mob = app_main.index(fake_req("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile"))
-        self.assertTrue(str(r_mob.path).endswith("mobile.html"))
+        r_mob_legacy = app_main.index(fake_req("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile", query={"legacy": "1"}))
+        self.assertTrue(str(r_mob_legacy.path).endswith("mobile.html"))
 
-        r_override = app_main.index(fake_req("Mozilla/5.0 (iPhone) Mobile", query={"view": "desktop"}))
+        r_override = app_main.index(fake_req("Mozilla/5.0 (iPhone) Mobile", query={"legacy": "1", "view": "desktop"}))
         self.assertTrue(str(r_override.path).endswith("index.html"))
 
-        r_cookie = app_main.index(fake_req("Mozilla/5.0 (iPhone) Mobile", cookies={"astock_view": "desktop"}))
+        r_cookie = app_main.index(fake_req("Mozilla/5.0 (iPhone) Mobile", query={"legacy": "1"}, cookies={"astock_view": "desktop"}))
         self.assertTrue(str(r_cookie.path).endswith("index.html"))
 
         r_preview = app_main.index(fake_req("Mozilla/5.0 (Macintosh)", query={"view": "mobile"}))

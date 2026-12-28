@@ -2646,23 +2646,33 @@ def ai_chat(code: str, body: ChatIn):
 
 @app.get("/")
 def index(request: Request):
-    """按 UA / Cookie / 参数选择桌面端或移动端首页。
+    """按参数 / UA / Cookie 选择 React 工作台或经典桌面/移动端首页。
 
-    手机访问根路径直接返回 frontend/mobile.html，地址栏保持根路径无闪烁；
-    ?view=desktop|mobile 与 Cookie astock_view=desktop|mobile 可手动覆盖（查询参数优先）。
+    默认返回 React 构建产物 frontend/app/index.html（同时适配桌面与手机响应式）；
+    ?view=mobile 或 Cookie astock_view=mobile 可访问经典轻量手机版 frontend/mobile.html；
+    ?legacy=1 可临时切回经典单文件桌面/手机版。
     """
     ua = (request.headers.get("user-agent") or "").lower()
     view = request.query_params.get("view") or request.cookies.get("astock_view") or ""
+    legacy = (request.query_params.get("legacy") or "").strip().lower() in ("1", "true", "yes")
     mobile_ua = any(k in ua for k in ("mobile", "android", "iphone", "ipod", "micromessenger"))
-    want_mobile = (view == "mobile") or (view != "desktop" and mobile_ua)
-    fname = "mobile.html" if want_mobile else "index.html"
-    p = os.path.join(FRONTEND, fname)
+
+    react_entry = os.path.join(FRONTEND, "app", "index.html")
+    if view == "mobile":
+        p = os.path.join(FRONTEND, "mobile.html")
+    elif not legacy and os.path.exists(react_entry):
+        p = react_entry
+    else:
+        want_mobile = (view == "mobile") or (view != "desktop" and mobile_ua)
+        fname = "mobile.html" if want_mobile else "index.html"
+        p = os.path.join(FRONTEND, fname)
+
     if not os.path.exists(p):
         p = os.path.join(FRONTEND, "index.html")
     if not os.path.exists(p):
         return JSONResponse({"code": 404, "message": "frontend/index.html 不存在"}, status_code=404)
     # 页面迭代频繁：禁用缓存，确保浏览器每次都拿最新 HTML/JS；
-    # Vary 防止反代把桌面版缓存发给手机。
+    # Vary 防止反代把不同端缓存串用。
     return FileResponse(p, media_type="text/html; charset=utf-8",
                         headers={"Cache-Control": "no-cache, no-store, must-revalidate",
                                  "Vary": "User-Agent, Cookie"})

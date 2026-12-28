@@ -1,0 +1,516 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  Activity,
+  BarChart3,
+  Briefcase,
+  FlaskConical,
+  Flame,
+  GitBranch,
+  LayoutGrid,
+  Layers,
+  Menu,
+  MessageSquareText,
+  Moon,
+  Newspaper,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Radar,
+  Settings,
+  ShieldAlert,
+  Sparkles,
+  Star,
+  Sun,
+  User,
+  LogOut,
+  ExternalLink,
+  RefreshCw,
+} from 'lucide-react';
+import { useTheme } from '../context/ThemeContext';
+import { useAuth } from '../context/AuthContext';
+import { GlobalSearch } from './GlobalSearch';
+import { apiFetch } from '../lib/api';
+import { useToast } from './ui';
+import type { NavTabId } from '../types/api';
+
+interface NavItem {
+  id: NavTabId;
+  label: string;
+  pageTitle: string;
+  group: '行情' | '研究与跟踪' | '资讯';
+  icon: typeof LayoutGrid;
+  nativeReact?: boolean;
+}
+
+export const NAV_ITEMS: NavItem[] = [
+  { id: 'market', label: '大盘概览', pageTitle: '大盘概览', group: '行情', icon: LayoutGrid, nativeReact: true },
+  { id: 'radar', label: '资金雷达', pageTitle: '资金雷达', group: '行情', icon: Radar },
+  { id: 'sector', label: '行业板块', pageTitle: '行业板块', group: '行情', icon: Layers },
+  { id: 'industry', label: '行业追踪', pageTitle: '行业追踪', group: '研究与跟踪', icon: GitBranch, nativeReact: true },
+  { id: 'focus', label: '我的关注', pageTitle: '我的关注', group: '研究与跟踪', icon: Star },
+  { id: 'moves', label: '市场异动', pageTitle: '市场异动', group: '研究与跟踪', icon: Activity },
+  { id: 'dragon', label: '擒龙', pageTitle: '擒龙', group: '研究与跟踪', icon: Flame },
+  { id: 'holdings', label: '我的持仓', pageTitle: '我的持仓', group: '研究与跟踪', icon: Briefcase },
+  { id: 'risk', label: '个股风险', pageTitle: '个股风险评测', group: '研究与跟踪', icon: ShieldAlert, nativeReact: true },
+  { id: 'lab', label: '策略实验室', pageTitle: '策略实验室', group: '研究与跟踪', icon: FlaskConical, nativeReact: true },
+  { id: 'news', label: '市场消息', pageTitle: '市场消息', group: '资讯', icon: Newspaper },
+  { id: 'rumors', label: '小作文', pageTitle: '小作文', group: '资讯', icon: MessageSquareText },
+  { id: 'hithink', label: '同花顺', pageTitle: '同花顺', group: '资讯', icon: BarChart3 },
+];
+
+const NAV_GROUPS: NavItem['group'][] = ['行情', '研究与跟踪', '资讯'];
+const MOBILE_PRIMARY: NavTabId[] = ['market', 'industry', 'lab', 'risk', 'holdings'];
+
+export function AppShell({
+  activeTab,
+  onSelectTab,
+  onSelectStock,
+  onSelectSector,
+  onOpenAI,
+  children,
+}: {
+  activeTab: NavTabId;
+  onSelectTab: (tab: NavTabId) => void;
+  onSelectStock: (code: string) => void;
+  onSelectSector: (code: string) => void;
+  onOpenAI: () => void;
+  children: ReactNode;
+}) {
+  const qc = useQueryClient();
+  const { theme, toggleTheme, setTheme } = useTheme();
+  const { user, authEnabled, isLoggedIn, openLoginModal, logout } = useAuth();
+  const { toast } = useToast();
+
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('astock_fold') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [mobileDrawer, setMobileDrawer] = useState(false);
+  const [cfgOpen, setCfgOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const cfgRef = useRef<HTMLDivElement>(null);
+  const userRef = useRef<HTMLDivElement>(null);
+
+  const currentItem = NAV_ITEMS.find((n) => n.id === activeTab) || NAV_ITEMS[0];
+
+  useEffect(() => {
+    document.title = `${currentItem.pageTitle} · AIStock4A`;
+  }, [currentItem.pageTitle]);
+
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      if (cfgRef.current && !cfgRef.current.contains(e.target as Node)) setCfgOpen(false);
+      if (userRef.current && !userRef.current.contains(e.target as Node)) setUserMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setCfgOpen(false);
+        setUserMenuOpen(false);
+        setMobileDrawer(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  const toggleFold = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      localStorage.setItem('astock_fold', next ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  };
+
+  const triggerSync = async () => {
+    setCfgOpen(false);
+    try {
+      const res = await apiFetch<{ started?: boolean; reason?: string; status?: { mode?: string } }>('/api/sync/run', {
+        method: 'POST',
+        body: { mode: 'quick' },
+      });
+      if (res?.started) {
+        toast(res?.status?.mode === 'live' ? '盘中行情已刷新' : '已启动数据同步');
+        void qc.invalidateQueries();
+      } else {
+        toast(res?.reason || '同步任务已在运行中');
+      }
+    } catch (e) {
+      toast(e instanceof Error ? `同步失败：${e.message}` : '同步失败', true);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-canvas text-ink">
+      {/* Desktop Adaptive Rail */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 hidden md:flex flex-col border-r transition-[width] duration-150 ${
+          collapsed ? 'w-[68px]' : 'w-[204px]'
+        }`}
+        style={{ background: 'var(--rail-bg)', borderColor: 'var(--rail-line)' }}
+      >
+        <button
+          type="button"
+          onClick={() => onSelectTab('market')}
+          className={`flex h-[62px] shrink-0 items-center gap-2.5 border-b text-left ${
+            collapsed ? 'justify-center px-0' : 'px-[18px]'
+          }`}
+          style={{ borderColor: 'var(--rail-line)' }}
+          aria-label="AIStock4A 大盘"
+        >
+          <span
+            className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[8px] border border-white/15"
+            style={{ background: theme === 'dark' ? '#1c2230' : '#111827' }}
+          >
+            <svg viewBox="0 0 34 34" className="h-[22px] w-[22px]" aria-hidden="true">
+              <path d="M7 24l9-16 10 16h-5l-5-8-4 8z" fill="#ffffff" />
+              <circle cx="25.5" cy="9.5" r="2.8" fill="var(--up)" />
+            </svg>
+          </span>
+          {!collapsed && (
+            <span className="font-display text-[18px] font-bold tracking-[-0.035em] text-ink">
+              AIStock<span className="text-up">4A</span>
+            </span>
+          )}
+        </button>
+
+        <nav className="flex-1 overflow-y-auto px-2.5 py-3" aria-label="功能导航">
+          {NAV_GROUPS.map((group, gi) => (
+            <div key={group} className={gi > 0 ? 'mt-4' : ''}>
+              {!collapsed && (
+                <div
+                  className="mb-1.5 px-3 text-[11px] font-semibold tracking-[0.04em]"
+                  style={{ color: 'var(--rail-muted)' }}
+                >
+                  {group}
+                </div>
+              )}
+              <div className="space-y-0.5">
+                {NAV_ITEMS.filter((i) => i.group === group).map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={item.pageTitle}
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => onSelectTab(item.id)}
+                      className={`group relative flex h-[38px] w-full items-center rounded-[10px] border text-[13.5px] ${
+                        collapsed ? 'justify-center px-0' : 'gap-2.5 px-3'
+                      } ${
+                        active
+                          ? 'border-line font-semibold'
+                          : 'border-transparent font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
+                      }`}
+                      style={
+                        active
+                          ? {
+                              background: 'var(--rail-active-bg)',
+                              color: 'var(--rail-active-text)',
+                              boxShadow: 'var(--rail-active-shadow)',
+                            }
+                          : { color: 'var(--rail-text)' }
+                      }
+                    >
+                      {active && (
+                        <span
+                          className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r"
+                          style={{ background: 'var(--rail-active-bar)' }}
+                        />
+                      )}
+                      <Icon className="h-[17px] w-[17px] shrink-0" strokeWidth={active ? 2.1 : 1.75} />
+                      {!collapsed && <span className="truncate">{item.label}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        <button
+          type="button"
+          onClick={toggleFold}
+          className={`flex h-[48px] shrink-0 items-center border-t text-[12.5px] text-muted transition-colors hover:text-ink ${
+            collapsed ? 'justify-center px-0' : 'gap-2.5 px-5'
+          }`}
+          style={{ borderColor: 'var(--rail-line)' }}
+          aria-expanded={!collapsed}
+          title={collapsed ? '展开导航' : '收起导航'}
+        >
+          {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+          {!collapsed && <span>收起导航</span>}
+        </button>
+      </aside>
+
+      {/* Main Column */}
+      <div
+        className={`flex min-h-screen flex-col pb-16 md:pb-0 transition-[padding] duration-150 ${
+          collapsed ? 'md:pl-[68px]' : 'md:pl-[204px]'
+        }`}
+      >
+        {/* Frosted Sticky Topbar */}
+        <header
+          className="sticky top-0 z-40 flex h-[62px] items-center gap-2.5 border-b border-line px-3.5 md:px-7 backdrop-blur-md"
+          style={{ background: 'var(--topbar-glass)' }}
+        >
+          <button
+            type="button"
+            onClick={() => setMobileDrawer(true)}
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] text-metric hover:bg-panel2 md:hidden"
+            aria-label="全部功能"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+
+          <h1 className="font-display shrink-0 text-[18px] md:text-[20px] font-bold tracking-[-0.03em] text-ink">
+            {currentItem.pageTitle}
+          </h1>
+
+          <div className="ml-auto flex flex-1 items-center justify-end gap-2 min-w-0">
+            <div className="hidden sm:flex flex-1 justify-end max-w-[320px]">
+              <GlobalSearch onSelectStock={onSelectStock} onSelectSector={onSelectSector} />
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenAI}
+              title="打开 AI 解读与对话"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] bg-action px-3 text-[12.5px] font-semibold text-action-ink shadow-sm transition-transform hover:-translate-y-[1px]"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span className="hidden lg:inline">AI 解读</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title="切换深浅主题"
+              aria-label="切换深浅主题"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] border border-line bg-panel text-metric transition-colors hover:bg-panel2 hover:text-ink"
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+
+            {authEnabled && (
+              <div ref={userRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => (isLoggedIn && user ? setUserMenuOpen((o) => !o) : openLoginModal())}
+                  className="inline-flex h-9 max-w-[120px] items-center gap-1.5 rounded-[10px] border border-line bg-panel px-2.5 text-[12.5px] font-semibold text-ink transition-colors hover:bg-panel2"
+                >
+                  <User className="h-3.5 w-3.5 shrink-0 text-muted" />
+                  <span className="truncate">{user?.username || '登录'}</span>
+                </button>
+                {userMenuOpen && (
+                  <div className="desk-float absolute right-0 top-[calc(100%+8px)] z-50 w-48 p-1.5">
+                    <div className="border-b border-line px-2.5 py-2 text-[11.5px] text-muted">
+                      当前账号 <b className="ml-1 text-ink">{user?.username || '—'}</b>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        openLoginModal();
+                      }}
+                      className="mt-1 flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-[12.5px] text-ink hover:bg-panel2"
+                    >
+                      <User className="h-3.5 w-3.5 text-muted" />
+                      切换账号
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        void logout();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-[12.5px] text-up hover:bg-panel2"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      退出登录
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div ref={cfgRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setCfgOpen((o) => !o)}
+                title="配置与运维"
+                aria-label="配置与运维"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] border border-line bg-panel text-metric transition-colors hover:bg-panel2 hover:text-ink"
+              >
+                <Settings className="h-4 w-4" />
+              </button>
+
+              {cfgOpen && (
+                <div className="desk-float absolute right-0 top-[calc(100%+8px)] z-50 w-[290px] p-2">
+                  <div className="flex items-center justify-between border-b border-line px-2.5 pb-2 pt-1 text-[12px] font-semibold text-ink">
+                    <span>配置与运维</span>
+                    <span className="text-[11px] font-normal text-muted">React 工作台</span>
+                  </div>
+                  <div className="mt-1 space-y-0.5">
+                    {[
+                      { href: '/static/config.html', title: '系统设置', sub: 'AI 模型、数据源与密钥配置' },
+                      { href: '/static/config.html#notify', title: '盘中提醒', sub: '通知渠道、巡检频率与仓位提示' },
+                      { href: '/static/autotrade.html', title: '自动交易', sub: '交易开关、限额与试算' },
+                      { href: '/static/jobs.html', title: '调度任务', sub: '运行计划与系统健康报告' },
+                      { href: '/static/ops.html', title: '运行监控', sub: '实例状态与数据检查' },
+                      { href: '/?legacy=1', title: '切换经典版界面', sub: '临时切回旧版单文件主站' },
+                      { href: '/?view=mobile', title: '经典手机版视图', sub: '轻量移动端直出页面' },
+                    ].map((link) => (
+                      <a
+                        key={link.href}
+                        href={link.href}
+                        className="flex items-center justify-between rounded-lg px-2.5 py-2 text-ink transition-colors hover:bg-panel2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-semibold">{link.title}</div>
+                          <div className="truncate text-[11px] text-muted">{link.sub}</div>
+                        </div>
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted" />
+                      </a>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => void triggerSync()}
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-ink transition-colors hover:bg-panel2"
+                    >
+                      <div>
+                        <div className="text-[13px] font-semibold">快速同步数据</div>
+                        <div className="text-[11px] text-muted">拉取最新指数、板块与自选行情</div>
+                      </div>
+                      <RefreshCw className="h-3.5 w-3.5 shrink-0 text-muted" />
+                    </button>
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between border-t border-line px-2.5 pt-2.5 pb-1">
+                    <span className="text-[12px] font-medium text-metric">界面主题</span>
+                    <div className="inline-flex gap-1 rounded-lg border border-line bg-panel2 p-0.5">
+                      {(['light', 'dark'] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setTheme(m)}
+                          className={`rounded-md px-2.5 py-1 text-[11.5px] font-medium ${
+                            theme === m ? 'bg-panel text-ink shadow-sm' : 'text-muted'
+                          }`}
+                        >
+                          {m === 'light' ? '浅色' : '深色'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {/* Main Workspace Body */}
+        <main className="flex-1 min-w-0">{children}</main>
+      </div>
+
+      {/* Mobile Bottom Navigation */}
+      <nav
+        aria-label="移动端主导航"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)] md:hidden"
+      >
+        {MOBILE_PRIMARY.map((id) => {
+          const item = NAV_ITEMS.find((n) => n.id === id)!;
+          const Icon = item.icon;
+          const active = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onSelectTab(id)}
+              className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] ${
+                active ? 'font-semibold text-ink' : 'text-muted'
+              }`}
+            >
+              <Icon className="h-[18px] w-[18px]" strokeWidth={active ? 2.2 : 1.75} />
+              <span>{item.label.slice(0, 4)}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Mobile Full Drawer */}
+      {mobileDrawer && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 md:hidden"
+          onClick={() => setMobileDrawer(false)}
+        >
+          <div
+            className="absolute inset-y-0 left-0 flex w-[256px] flex-col border-r border-line p-3"
+            style={{ background: 'var(--rail-bg)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between border-b border-line pb-3 px-2">
+              <span className="font-display text-[17px] font-bold tracking-[-0.03em]">
+                AIStock<span className="text-up">4A</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileDrawer(false)}
+                className="text-[12px] text-muted"
+              >
+                关闭
+              </button>
+            </div>
+            <div className="mb-3">
+              <GlobalSearch
+                onSelectStock={(c) => {
+                  setMobileDrawer(false);
+                  onSelectStock(c);
+                }}
+                onSelectSector={(c) => {
+                  setMobileDrawer(false);
+                  onSelectSector(c);
+                }}
+              />
+            </div>
+            <div className="flex-1 overflow-y-auto space-y-3">
+              {NAV_GROUPS.map((group) => (
+                <div key={group}>
+                  <div className="mb-1 px-2 text-[11px] font-semibold text-muted">{group}</div>
+                  {NAV_ITEMS.filter((i) => i.group === group).map((item) => {
+                    const Icon = item.icon;
+                    const active = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setMobileDrawer(false);
+                          onSelectTab(item.id);
+                        }}
+                        className={`flex h-10 w-full items-center gap-2.5 rounded-[10px] px-3 text-[13.5px] ${
+                          active ? 'bg-panel font-semibold text-ink shadow-sm' : 'text-metric'
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
