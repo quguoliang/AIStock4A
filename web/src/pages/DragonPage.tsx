@@ -1,0 +1,783 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { RefreshCw, RotateCcw, ShieldAlert, Sparkles, Trash2 } from 'lucide-react';
+import { apiFetch } from '../lib/api';
+import { dirClass, fmtNum, fmtPct } from '../lib/format';
+import { EmptyState, Panel, PanelHeader, SegmentedControl, StageBadge, useToast } from '../components/ui';
+import { KlineChart } from '../components/KlineChart';
+import { M5Chart } from '../components/M5Chart';
+import type {
+  DragonItem,
+  DragonResponse,
+  DragonTomorrowResponse,
+  HithinkLadderResponse,
+  M5Response,
+} from '../types/api';
+
+type ViewMode = 'pool' | 'tomorrow' | 'ladder';
+type LaneKey = 'confirm' | 'retreat' | 'observe';
+
+const VERDICT_FILTERS = [
+  ['all', '全部'],
+  ['buy', '可挂单'],
+  ['watch', '观察'],
+  ['chase', '追高谨慎'],
+  ['abandon', '放弃'],
+  ['pending', '未判定'],
+] as const;
+
+const STATE_LABELS: Record<string, { label: string; color: string; bg: string }> = {
+  sealed: { label: '封板', color: 'var(--up)', bg: 'var(--up-bg)' },
+  broken: { label: '炸板', color: 'var(--warn)', bg: 'var(--warn-bg)' },
+  weak: { label: '走弱', color: 'var(--down)', bg: 'var(--down-bg)' },
+  pending: { label: '未表态', color: 'var(--muted)', bg: 'var(--panel2)' },
+};
+
+function thsToCode(ths?: string): string {
+  const s = String(ths || '').trim().toUpperCase();
+  const p = s.split('.');
+  if (p.length === 2 && (p[1] === 'SH' || p[1] === 'SZ' || p[1] === 'BJ')) {
+    return `${p[1].toLowerCase()}${p[0]}`;
+  }
+  return s.toLowerCase();
+}
+
+export function DragonPage({
+  onOpenStock,
+  onOpenRisk,
+  onOpenAI,
+}: {
+  onOpenStock: (code: string) => void;
+  onOpenRisk: (code: string) => void;
+  onOpenAI: (target: { code: string; name?: string }) => void;
+}) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+
+  const [view, setView] = useState<ViewMode>('pool');
+  const [lane, setLane] = useState<LaneKey>('confirm');
+  const [selectedDate, setSelectedDate] = useState('');
+  const [selectedCode, setSelectedCode] = useState('');
+
+  // Tomorrow Watch state
+  const [twDate, setTwDate] = useState('');
+  const [twFilter, setTwFilter] = useState<string>('all');
+  const [twSelectedCode, setTwSelectedCode] = useState('');
+
+  // Pool Queries
+  const datesQ = useQuery({
+    queryKey: ['dragon-dates'],
+    queryFn: () => apiFetch<string[]>('/api/dragon/dates').catch(() => [] as string[]),
+    staleTime: 120_000,
+  });
+
+  const dragonQ = useQuery({
+    queryKey: ['dragon', selectedDate],
+    queryFn: () =>
+      apiFetch<DragonResponse>(
+        `/api/dragon${selectedDate ? `?date=${encodeURIComponent(selectedDate)}` : ''}`,
+      ),
+    enabled: view === 'pool',
+    staleTime: 60_000,
+  });
+
+  const refreshPoolMut = useMutation({
+    mutationFn: () =>
+      apiFetch<DragonResponse>(
+        `/api/dragon?refresh=1${selectedDate ? `&date=${encodeURIComponent(selectedDate)}` : ''}`,
+      ),
+    onSuccess: (res) => {
+      qc.setQueryData(['dragon', selectedDate], res);
+      toast('盘中验证快照已刷新');
+    },
+    onError: (e) => toast(e instanceof Error ? e.message : '刷新失败', true),
+  });
+
+  // Tomorrow Watch Queries & Actions
+  const twDatesQ = useQuery({
+    queryKey: ['dragon-tw-dates'],
+    queryFn: () => apiFetch<string[]>('/api/dragon/tomorrow/dates').catch(() => [] as string[]),
+    enabled: view === 'tomorrow',
+    staleTime: 120_000,
+  });
+
+  const twQ = useQuery({
+    queryKey: ['dragon-tomorrow', twDate],
+    queryFn: () =>
+      apiFetch<DragonTomorrowResponse>(
+        `/api/dragon/tomorrow${twDate ? `?date=${encodeURIComponent(twDate)}` : ''}`,
+      ),
+    enabled: view === 'tomorrow',
+    staleTime: 60_000,
+  });
+
+  const twBuildMut = useMutation({
+    mutationFn: () =>
+      apiFetch<DragonTomorrowResponse>(
+        `/api/dragon/tomorrow?build=1${twDate ? `&date=${encodeURIComponent(twDate)}` : ''}`,
+      ),
+    onSuccess: (res) => {
+      qc.setQueryData(['dragon-tomorrow', twDate], res);
+      toast(`关注池已重建：${res.items?.length || 0} 只`);
+    },
+    onError: (e) => toast(e instanceof Error ? e.message : '建池失败', true),
+  });
+
+  const twVerdictMut = useMutation({
+    mutationFn: () =>
+      apiFetch<DragonTomorrowResponse>(
+        `/api/dragon/tomorrow/verdict${twQ.data?.date ? `?date=${encodeURIComponent(twQ.data.date)}` : ''}`,
+        { method: 'POST' },
+      ),
+    onSuccess: (res) => {
+      qc.setQueryData(['dragon-tomorrow', twDate], res);
+      toast('T+1 10:00 批量判定已更新');
+    },
+    onError: (e) => toast(e instanceof Error ? e.message : '判定失败', true),
+  });
+
+  const twStageMut = useMutation({
+    mutationFn: () =>
+      apiFetch<DragonTomorrowResponse>(
+        `/api/dragon/tomorrow/stage${twQ.data?.date ? `?date=${encodeURIComponent(twQ.data.date)}` : ''}`,
+        { method: 'POST' },
+      ),
+    onSuccess: (res) => {
+      qc.setQueryData(['dragon-tomorrow', twDate], res);
+      toast('阶段徽标已补齐');
+    },
+    onError: (e) => toast(e instanceof Error ? e.message : '补阶段失败', true),
+  });
+
+  const twRemoveMut = useMutation({
+    mutationFn: ({ code, action }: { code?: string; action: 'remove' | 'restore' | 'clear' }) => {
+      const params = new URLSearchParams({ action });
+      if (twQ.data?.date) params.set('date', twQ.data.date);
+      if (code) params.set('codes', code);
+      return apiFetch<DragonTomorrowResponse>(`/api/dragon/tomorrow/remove?${params.toString()}`, {
+        method: 'POST',
+      });
+    },
+    onSuccess: (res) => {
+      qc.setQueryData(['dragon-tomorrow', twDate], res);
+    },
+    onError: (e) => toast(e instanceof Error ? e.message : '操作失败', true),
+  });
+
+  // Ladder Query
+  const ladderQ = useQuery({
+    queryKey: ['hithink-ladder'],
+    queryFn: () => apiFetch<HithinkLadderResponse>('/api/hithink/ladder'),
+    enabled: view === 'ladder',
+    staleTime: 60_000,
+  });
+
+  const poolData = dragonQ.data;
+  const laneRows: DragonItem[] = useMemo(() => {
+    if (!poolData) return [];
+    return poolData[lane] || [];
+  }, [poolData, lane]);
+
+  const activeDragon = useMemo(
+    () => laneRows.find((r) => r.code === selectedCode) || laneRows[0] || null,
+    [laneRows, selectedCode],
+  );
+
+  // Tomorrow filtered list
+  const twData = twQ.data;
+  const twItems = twData?.items || [];
+  const twVerdicts = twData?.verdicts || {};
+  const twFiltered = useMemo(() => {
+    if (twFilter === 'all') return twItems;
+    return twItems.filter((x) => {
+      const sig = twVerdicts[x.code]?.signal || 'pending';
+      return sig === twFilter;
+    });
+  }, [twItems, twVerdicts, twFilter]);
+
+  const activeTw = useMemo(
+    () => twFiltered.find((x) => x.code === twSelectedCode) || twFiltered[0] || null,
+    [twFiltered, twSelectedCode],
+  );
+
+  const m5Q = useQuery({
+    queryKey: ['dragon-m5', activeTw?.code, twData?.date],
+    queryFn: () =>
+      apiFetch<M5Response>(
+        `/api/m5/${encodeURIComponent(activeTw!.code)}?date=${encodeURIComponent(twData!.date || '')}&as_of=10:00`,
+      ),
+    enabled: view === 'tomorrow' && Boolean(activeTw?.code && twData?.date),
+    staleTime: 120_000,
+  });
+
+  const dates = Array.isArray(datesQ.data) ? datesQ.data : [];
+  const twDates = Array.isArray(twDatesQ.data) ? twDatesQ.data : [];
+
+  return (
+    <div className="mx-auto max-w-[1680px] space-y-4 px-3.5 py-4 md:px-7">
+      {/* Top View Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SegmentedControl
+          value={view}
+          onChange={setView}
+          options={[
+            { value: 'pool', label: '潜龙池（三档）' },
+            { value: 'tomorrow', label: '明日关注（首板低吸）' },
+            { value: 'ladder', label: '连板天梯与监控' },
+          ]}
+        />
+
+        {view === 'pool' && (
+          <div className="flex flex-wrap items-center gap-2">
+            {dates.length > 0 && (
+              <select
+                aria-label="潜龙池日期"
+                value={selectedDate || poolData?.date || ''}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="h-9 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] text-ink"
+              >
+                {dates.slice(0, 20).map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              disabled={refreshPoolMut.isPending}
+              onClick={() => refreshPoolMut.mutate()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-metric hover:bg-panel2 hover:text-ink"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshPoolMut.isPending ? 'animate-spin' : ''}`} />
+              刷新盘中快照
+            </button>
+          </div>
+        )}
+
+        {view === 'tomorrow' && (
+          <div className="flex flex-wrap items-center gap-2">
+            {twDates.length > 0 && (
+              <select
+                aria-label="关注池日期"
+                value={twDate || twData?.date || ''}
+                onChange={(e) => setTwDate(e.target.value)}
+                className="h-9 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] text-ink"
+              >
+                {twDates.slice(0, 20).map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              disabled={twBuildMut.isPending}
+              onClick={() => twBuildMut.mutate()}
+              className="h-9 rounded-[10px] border border-line bg-panel px-3 text-[12px] font-medium text-metric hover:text-ink"
+            >
+              建关注池
+            </button>
+            <button
+              type="button"
+              disabled={twStageMut.isPending}
+              onClick={() => twStageMut.mutate()}
+              className="h-9 rounded-[10px] border border-line bg-panel px-3 text-[12px] font-medium text-metric hover:text-ink"
+            >
+              补阶段{twData?.stage_missing?.length ? ` (${twData.stage_missing.length})` : ''}
+            </button>
+            <button
+              type="button"
+              disabled={twVerdictMut.isPending}
+              onClick={() => twVerdictMut.mutate()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-action px-3.5 text-[12px] font-semibold text-action-ink"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${twVerdictMut.isPending ? 'animate-spin' : ''}`} />
+              刷新判定
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* VIEW 1: DRAGON POOL */}
+      {view === 'pool' && (
+        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1.05fr)]">
+          <Panel>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <SegmentedControl
+                value={lane}
+                onChange={setLane}
+                options={[
+                  { value: 'confirm', label: `确认龙 (${poolData?.confirm?.length || 0})` },
+                  { value: 'retreat', label: `退位龙 (${poolData?.retreat?.length || 0})` },
+                  { value: 'observe', label: `只观察 (${poolData?.observe?.length || 0})` },
+                ]}
+              />
+              {poolData?.date && (
+                <span className="text-[12px] text-muted">
+                  建池日 {poolData.date} · 过线门槛 {poolData.confirm_min ?? 65} 分
+                </span>
+              )}
+            </div>
+
+            {dragonQ.isLoading ? (
+              <div className="py-12 text-center text-[12.5px] text-muted">加载潜龙池…</div>
+            ) : dragonQ.isError ? (
+              <EmptyState
+                title="潜龙池加载失败"
+                description={dragonQ.error instanceof Error ? dragonQ.error.message : ''}
+              />
+            ) : (
+              <div className="overflow-x-auto max-h-[600px]">
+                <table className="w-full min-w-[470px] border-collapse text-[12px]">
+                  <thead className="sticky top-0 bg-panel2 text-[11px] font-semibold text-muted">
+                    <tr>
+                      <th className="rounded-l-lg px-2 py-2 text-left">标的</th>
+                      <th className="px-1.5 py-2 text-right">得分</th>
+                      <th className="px-1.5 py-2 text-right">连 / 炸</th>
+                      <th className="px-1.5 py-2 text-left">行业 / 阶段</th>
+                      <th className="px-1.5 py-2 text-right">现价 / 涨跌</th>
+                      <th className="rounded-r-lg px-2 py-2 text-right">状态</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-tdline">
+                    {laneRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-10 text-center text-muted">
+                          {poolData?.empty ? '还没有擒龙数据，请先跑一次盘后建池。' : '本档暂无标的'}
+                        </td>
+                      </tr>
+                    ) : (
+                      laneRows.map((r) => {
+                        const active = activeDragon?.code === r.code;
+                        const intra = poolData?.intraday?.[r.code]?.state || r.intraday_state || r.state;
+                        const st = intra ? STATE_LABELS[intra] : null;
+                        const chg = r.quote?.chg;
+                        const lbc = r.now_lbc ?? r.prev_lbc ?? r.lbc;
+                        const zbc = r.metrics?.zbc ?? r.zbc;
+                        return (
+                          <tr
+                            key={r.code}
+                            onClick={() => setSelectedCode(r.code)}
+                            className={`cursor-pointer transition-colors ${
+                              active ? 'bg-panel2 ring-1 ring-inset ring-accent/40' : 'hover:bg-panel2/60'
+                            }`}
+                          >
+                            <td className="px-2 py-2 whitespace-nowrap">
+                              <div className="flex items-center gap-1.5 font-semibold text-ink">
+                                <span>{r.name}</span>
+                                {r.reg?.text && (
+                                  <span
+                                    className="rounded px-1 py-0.5 text-[10px] font-semibold"
+                                    style={{ color: 'var(--up)', background: 'var(--up-bg)' }}
+                                  >
+                                    {r.reg.text}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10.5px] text-muted">{r.code}</div>
+                            </td>
+                            <td className="px-1.5 py-2 text-right font-display font-bold text-ink">
+                              {r.score != null ? Math.round(r.score) : '—'}
+                            </td>
+                            <td className="px-1.5 py-2 text-right whitespace-nowrap">
+                              <div className="font-semibold text-up">{lbc != null ? `${lbc}板` : '—'}</div>
+                              <div className="text-[10.5px] text-muted">{zbc != null ? `${zbc}炸` : '—'}</div>
+                            </td>
+                            <td className="px-1.5 py-2 whitespace-nowrap">
+                              <div className="text-metric">{r.industry || '—'}</div>
+                              <div className="mt-0.5">
+                                {r.stage ? <StageBadge stage={r.stage} sub={r.sub || `S${r.stage}`} /> : null}
+                              </div>
+                            </td>
+                            <td className="px-1.5 py-2 text-right whitespace-nowrap">
+                              <div className="font-medium text-ink">{fmtNum(r.quote?.price, 2)}</div>
+                              <div className={`text-[10.5px] font-semibold ${dirClass(chg)}`}>{fmtPct(chg)}</div>
+                            </td>
+                            <td className="px-2 py-2 text-right whitespace-nowrap">
+                              {st ? (
+                                <span
+                                  className="rounded px-1.5 py-0.5 text-[10.5px] font-semibold"
+                                  style={{ color: st.color, background: st.bg }}
+                                >
+                                  {st.label}
+                                </span>
+                              ) : (
+                                <span className="text-muted">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Panel>
+
+          <Panel className="space-y-4 xl:sticky xl:top-[76px]">
+            {!activeDragon ? (
+              <EmptyState title="请选择潜龙标的" description="点击左侧标的查看四支柱评分拆解、K 线结构与 AI 解读。" />
+            ) : (
+              <>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-display text-[20px] font-bold text-ink">{activeDragon.name}</h2>
+                      <span className="text-[12.5px] text-muted">{activeDragon.code}</span>
+                      {activeDragon.stage && (
+                        <StageBadge stage={activeDragon.stage} sub={activeDragon.sub || `S${activeDragon.stage}`} />
+                      )}
+                    </div>
+                    {activeDragon.score_detail && (
+                      <div className="mt-1.5 flex flex-wrap gap-2 text-[11.5px] text-muted">
+                        <span>高度 <b className="text-ink">{activeDragon.score_detail.height ?? 0}</b></span>
+                        <span>强度 <b className="text-ink">{activeDragon.score_detail.strength ?? 0}</b></span>
+                        <span>带动 <b className="text-ink">{activeDragon.score_detail.drive ?? 0}</b></span>
+                        <span>资金 <b className="text-ink">{activeDragon.score_detail.money ?? 0}</b></span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onOpenAI({ code: activeDragon.code, name: activeDragon.name })}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-action px-2.5 text-[12px] font-semibold text-action-ink"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      AI 解读
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenRisk(activeDragon.code)}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-panel2 px-2.5 text-[12px] text-metric hover:text-ink"
+                    >
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                      风险
+                    </button>
+                  </div>
+                </div>
+
+                <KlineChart code={activeDragon.code} name={activeDragon.name} height={410} />
+              </>
+            )}
+          </Panel>
+        </div>
+      )}
+
+      {/* VIEW 2: TOMORROW WATCH (FIRST-BOARD LOW-ABSORB) */}
+      {view === 'tomorrow' && (
+        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.1fr)]">
+          <Panel>
+            <PanelHeader
+              title="首板低吸 · 明日关注池"
+              hint={`池子日 ${twData?.date || '—'} · 当前 ${twItems.length} 只${twData?.removed?.length ? ` · 已剔除 ${twData.removed.length} 只` : ''}`}
+              actions={
+                twData?.removed && twData.removed.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => twRemoveMut.mutate({ action: 'clear' })}
+                    className="inline-flex items-center gap-1 rounded-lg border border-line bg-panel2 px-2.5 py-1 text-[11.5px] text-metric hover:text-ink"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    恢复全部已删
+                  </button>
+                )
+              }
+            />
+
+            <div className="mb-3 flex flex-wrap gap-1.5">
+              {VERDICT_FILTERS.map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setTwFilter(k)}
+                  className={`rounded-lg border px-2.5 py-1 text-[12px] font-medium ${
+                    twFilter === k
+                      ? 'border-action bg-action text-action-ink'
+                      : 'border-line bg-panel2 text-metric hover:text-ink'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+
+            {twQ.isLoading ? (
+              <div className="py-12 text-center text-[12.5px] text-muted">加载明日关注池…</div>
+            ) : (
+              <div className="overflow-x-auto max-h-[580px]">
+                <table className="w-full min-w-[540px] border-collapse text-[12px]">
+                  <thead className="sticky top-0 bg-panel2 text-[11px] font-semibold text-muted">
+                    <tr>
+                      <th className="rounded-l-lg px-2.5 py-2 text-left">股票 / T+1 判定</th>
+                      <th className="px-2 py-2 text-left">阶段</th>
+                      <th className="px-2 py-2 text-left">行业</th>
+                      <th className="px-2 py-2 text-right">收盘</th>
+                      <th className="px-2 py-2 text-right">换手</th>
+                      <th className="rounded-r-lg px-2 py-2 text-center">剔除</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-tdline">
+                    {twFiltered.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-10 text-center text-muted">
+                          当前筛选下无首板标的，可点击右上角「建关注池」
+                        </td>
+                      </tr>
+                    ) : (
+                      twFiltered.map((x) => {
+                        const v = twVerdicts[x.code];
+                        const active = activeTw?.code === x.code;
+                        const badgeStyle =
+                          v?.color === 'green'
+                            ? { color: 'var(--down)', background: 'var(--down-bg)' }
+                            : v?.color === 'red'
+                              ? { color: 'var(--up)', background: 'var(--up-bg)' }
+                              : v?.color === 'amber'
+                                ? { color: 'var(--warn)', background: 'var(--warn-bg)' }
+                                : { color: 'var(--muted)', background: 'var(--panel2)' };
+                        return (
+                          <tr
+                            key={x.code}
+                            onClick={() => setTwSelectedCode(x.code)}
+                            className={`cursor-pointer transition-colors ${
+                              active ? 'bg-panel2 ring-1 ring-inset ring-accent/40' : 'hover:bg-panel2/60'
+                            }`}
+                          >
+                            <td className="px-2.5 py-2">
+                              <div className="flex items-center gap-1.5 font-semibold text-ink">
+                                <span>{x.name}</span>
+                                <span className="text-[10.5px] font-normal text-muted">{x.code}</span>
+                              </div>
+                              <span
+                                className="mt-0.5 inline-flex rounded px-1.5 py-0.5 text-[10.5px] font-semibold"
+                                style={badgeStyle}
+                                title={v?.reason || ''}
+                              >
+                                {v?.label || '未判定'}
+                              </span>
+                            </td>
+                            <td className="px-2 py-2 whitespace-nowrap">
+                              {x.stage ? (
+                                <StageBadge stage={x.stage} sub={x.sub || `S${x.stage}`} confirmed={x.sub_confirmed} />
+                              ) : (
+                                <span className="text-muted">—</span>
+                              )}
+                            </td>
+                            <td className="px-2 py-2 text-metric whitespace-nowrap">{x.industry || '—'}</td>
+                            <td className="px-2 py-2 text-right font-medium text-ink">
+                              {fmtNum(x.close, 2)}
+                            </td>
+                            <td className="px-2 py-2 text-right text-muted">
+                              {x.turnover != null ? `${x.turnover.toFixed(1)}%` : '—'}
+                            </td>
+                            <td className="px-2 py-2 text-center">
+                              <button
+                                type="button"
+                                title="从关注池剔除"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  twRemoveMut.mutate({ code: x.code, action: 'remove' });
+                                }}
+                                className="inline-grid h-6 w-6 place-items-center rounded text-muted hover:bg-up/10 hover:text-up"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Panel>
+
+          <Panel className="space-y-4 xl:sticky xl:top-[76px]">
+            {!activeTw ? (
+              <EmptyState title="请选择关注池标的" description="查看 5min 承接判定图与日线走势。" />
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-[19px] font-bold text-ink">
+                      {activeTw.name}{' '}
+                      <span className="text-[12.5px] font-normal text-muted">{activeTw.code}</span>
+                    </h2>
+                    {twVerdicts[activeTw.code]?.reason && (
+                      <p className="mt-0.5 text-[12px] text-metric">{twVerdicts[activeTw.code].reason}</p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenAI({ code: activeTw.code, name: activeTw.name })}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-action px-2.5 text-[12px] font-semibold text-action-ink"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    AI 解读
+                  </button>
+                </div>
+
+                {m5Q.data?.bars && m5Q.data.bars.length > 0 && (
+                  <div className="rounded-xl border border-tdline bg-panel2/60 p-3">
+                    <div className="mb-1.5 text-[12px] font-semibold text-ink">
+                      5min 承接判定 · {m5Q.data.label || '10:00 决策时点'}
+                    </div>
+                    <div className="overflow-x-auto">
+                      <M5Chart
+                        bars={m5Q.data.bars}
+                        prevClose={m5Q.data.prev_close}
+                        hangPrice={m5Q.data.metrics?.hang_price}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <KlineChart code={activeTw.code} name={activeTw.name} height={320} />
+              </>
+            )}
+          </Panel>
+        </div>
+      )}
+
+      {/* VIEW 3: CONSECUTIVE BOARD LADDER & MONITOR */}
+      {view === 'ladder' && (
+        <Panel className="space-y-4">
+          <PanelHeader
+            title="连板天梯与官方重点监控"
+            hint={ladderQ.data?.statistics?.trade_date ? `交易日 ${ladderQ.data.statistics.trade_date}` : ''}
+            actions={
+              <button
+                type="button"
+                onClick={() => void ladderQ.refetch()}
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-panel2 px-3 text-[12px] text-metric hover:text-ink"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${ladderQ.isFetching ? 'animate-spin' : ''}`} />
+                刷新
+              </button>
+            }
+          />
+
+          {ladderQ.isLoading ? (
+            <div className="py-12 text-center text-[12.5px] text-muted">加载连板天梯…</div>
+          ) : ladderQ.data?.available === false ? (
+            <EmptyState
+              title="同花顺连板接口未配置"
+              description={ladderQ.data.reason || '请在系统设置中配置同花顺 API Key。'}
+            />
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {[
+                  ['涨停家数', ladderQ.data?.statistics?.limit_up_stock_count ?? '—', 'text-up'],
+                  ['炸板家数', ladderQ.data?.statistics?.open_stock_count ?? '—', 'text-warn'],
+                  ['跌停家数', ladderQ.data?.limit_down?.length ?? 0, 'text-down'],
+                  [
+                    '封板率',
+                    ladderQ.data?.statistics?.seal_rate != null
+                      ? `${(ladderQ.data.statistics.seal_rate <= 1
+                          ? ladderQ.data.statistics.seal_rate * 100
+                          : ladderQ.data.statistics.seal_rate
+                        ).toFixed(1)}%`
+                      : '—',
+                    'text-ink',
+                  ],
+                ].map(([k, v, cls]) => (
+                  <div key={k as string} className="rounded-xl border border-tdline bg-panel2 px-4 py-3">
+                    <div className="text-[11.5px] text-muted">{k}</div>
+                    <div className={`mt-0.5 font-display text-[22px] font-bold ${cls}`}>{v}</div>
+                  </div>
+                ))}
+              </div>
+
+              {(ladderQ.data?.monitor || []).length > 0 && (
+                <div>
+                  <div className="mb-2 text-[12.5px] font-semibold text-ink">
+                    官方严重异动 / 重点监控（{ladderQ.data!.monitor!.length} 只）
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {ladderQ.data!.monitor!.map((m) => (
+                      <button
+                        key={m.code}
+                        type="button"
+                        onClick={() => onOpenStock(m.code)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-panel2 px-3 py-1.5 text-[12px] hover:border-accent"
+                      >
+                        <b className="text-ink">{m.name}</b>
+                        <span className={m.is_severe ? 'text-up font-semibold' : 'text-warn font-semibold'}>
+                          {m.monitor_label}
+                        </span>
+                        <span className="text-[11px] text-muted">
+                          {m.start_date || '?'}~{m.end_date || '待定'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[680px] border-collapse text-[12.5px]">
+                  <thead className="bg-panel2 text-[11.5px] text-muted">
+                    <tr>
+                      <th className="w-20 rounded-l-lg px-3 py-2 text-left">板位</th>
+                      {(ladderQ.data?.ladder?.item || []).slice(0, 5).map((day) => (
+                        <th key={day.date} className="px-3 py-2 text-left">
+                          {day.date}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-tdline">
+                    {(
+                      [
+                        ['seven_over', '7', '7板+'],
+                        ['six_board', '6', '6板'],
+                        ['five_board', '5', '5板'],
+                        ['four_board', '4', '4板'],
+                        ['three_board', '3', '3板'],
+                        ['two_board', '2', '2板'],
+                      ] as const
+                    ).map(([k, alt, lbl]) => (
+                      <tr key={k}>
+                        <td className="px-3 py-2.5 font-display font-bold text-ink">{lbl}</td>
+                        {(ladderQ.data?.ladder?.item || []).slice(0, 5).map((day) => {
+                          const arr = day.boards?.[k] || day.boards?.[alt] || [];
+                          return (
+                            <td key={day.date} className="px-3 py-2.5 align-top">
+                              {arr.length === 0 ? (
+                                <span className="text-muted">—</span>
+                              ) : (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {arr.map((s, si) => (
+                                    <button
+                                      key={si}
+                                      type="button"
+                                      onClick={() => onOpenStock(thsToCode(s.thscode))}
+                                      className="rounded bg-panel2 px-1.5 py-0.5 text-[11.5px] font-medium text-ink hover:text-accent"
+                                    >
+                                      {s.name}
+                                      {s.board_num && s.board_num > 6 ? `(${s.board_num})` : ''}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </Panel>
+      )}
+    </div>
+  );
+}

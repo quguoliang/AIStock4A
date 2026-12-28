@@ -6,8 +6,7 @@ import { ToastProvider } from './components/ui';
 import { AppShell, NAV_ITEMS } from './components/AppShell';
 import { AuthModal } from './components/AuthModal';
 import { AiDrawer } from './components/AiDrawer';
-import { LegacyTabFrame, type LegacyDeepLink } from './components/LegacyTabFrame';
-import { NATIVE_TABS, type NavTabId } from './types/api';
+import type { NavTabId } from './types/api';
 
 const MarketPage = lazy(() => import('./pages/MarketPage').then((m) => ({ default: m.MarketPage })));
 const RadarPage = lazy(() => import('./pages/RadarPage').then((m) => ({ default: m.RadarPage })));
@@ -15,7 +14,12 @@ const SectorPage = lazy(() => import('./pages/SectorPage').then((m) => ({ defaul
 const IndustryWatchPage = lazy(() =>
   import('./pages/IndustryWatchPage').then((m) => ({ default: m.IndustryWatchPage })),
 );
+const FocusPage = lazy(() => import('./pages/FocusPage').then((m) => ({ default: m.FocusPage })));
 const MovesPage = lazy(() => import('./pages/MovesPage').then((m) => ({ default: m.MovesPage })));
+const DragonPage = lazy(() => import('./pages/DragonPage').then((m) => ({ default: m.DragonPage })));
+const HoldingsPage = lazy(() =>
+  import('./pages/HoldingsPage').then((m) => ({ default: m.HoldingsPage })),
+);
 const RiskReviewPage = lazy(() =>
   import('./pages/RiskReviewPage').then((m) => ({ default: m.RiskReviewPage })),
 );
@@ -37,30 +41,39 @@ const queryClient = new QueryClient({
 
 const VALID_TABS = new Set<NavTabId>(NAV_ITEMS.map((i) => i.id));
 
+function parseCompareCodes(raw: string | null): string[] | undefined {
+  if (!raw) return undefined;
+  const list = raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return list.length >= 2 ? list : undefined;
+}
+
 function parseUrlState(): {
   tab: NavTabId;
   focusCode?: string;
   focusSector?: string;
   holdCode?: string;
   riskCode?: string;
-  industryCompare?: string;
+  compareCodes?: string[];
 } {
   const qs = new URLSearchParams(window.location.search);
   const focus = qs.get('focus') || undefined;
   const focusSector = qs.get('focusSector') || undefined;
   const hold = qs.get('hold') || undefined;
   const riskCode = qs.get('riskCode') || undefined;
-  const industryCompare = qs.get('industryCompare') || undefined;
+  const compareCodes = parseCompareCodes(qs.get('industryCompare'));
   const rawTab = (qs.get('tab') || '') as NavTabId;
 
   let tab: NavTabId = 'market';
   if (VALID_TABS.has(rawTab)) tab = rawTab;
   else if (hold) tab = 'holdings';
-  else if (focus || industryCompare) tab = 'focus';
+  else if (focus || compareCodes) tab = 'focus';
   else if (focusSector) tab = 'sector';
   else if (riskCode) tab = 'risk';
 
-  return { tab, focusCode: focus, focusSector, holdCode: hold, riskCode, industryCompare };
+  return { tab, focusCode: focus, focusSector, holdCode: hold, riskCode, compareCodes };
 }
 
 function PageLoader() {
@@ -76,23 +89,13 @@ function WorkspaceApp() {
   const initial = parseUrlState();
 
   const [activeTab, setActiveTab] = useState<NavTabId>(initial.tab);
+  const [focusCode, setFocusCode] = useState<string | undefined>(initial.focusCode);
+  const [compareCodes, setCompareCodes] = useState<string[] | undefined>(initial.compareCodes);
+  const [holdCode, setHoldCode] = useState<string | undefined>(initial.holdCode);
   const [riskCode, setRiskCode] = useState<string | undefined>(initial.riskCode);
   const [sectorCode, setSectorCode] = useState<string | undefined>(initial.focusSector);
-  const [aiNonce, setAiNonce] = useState(0);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [aiTarget, setAiTarget] = useState<{ code: string; name?: string } | null>(null);
-  const [legacyLink, setLegacyLink] = useState<LegacyDeepLink | null>(() =>
-    !NATIVE_TABS.has(initial.tab)
-      ? {
-          tab: initial.tab,
-          focusCode: initial.focusCode,
-          focusSector: initial.focusSector,
-          holdCode: initial.holdCode,
-          industryCompare: initial.industryCompare,
-          nonce: 1,
-        }
-      : null,
-  );
 
   const pushUrl = useCallback((tab: NavTabId, extra?: Record<string, string | undefined>) => {
     const url = new URL(window.location.href);
@@ -110,18 +113,11 @@ function WorkspaceApp() {
     const onPop = () => {
       const next = parseUrlState();
       setActiveTab(next.tab);
+      setFocusCode(next.focusCode);
+      setCompareCodes(next.compareCodes);
+      setHoldCode(next.holdCode);
       setRiskCode(next.riskCode);
       setSectorCode(next.focusSector);
-      if (!NATIVE_TABS.has(next.tab)) {
-        setLegacyLink({
-          tab: next.tab,
-          focusCode: next.focusCode,
-          focusSector: next.focusSector,
-          holdCode: next.holdCode,
-          industryCompare: next.industryCompare,
-          nonce: Date.now(),
-        });
-      }
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -135,9 +131,6 @@ function WorkspaceApp() {
       }
       setActiveTab(tab);
       pushUrl(tab);
-      if (!NATIVE_TABS.has(tab)) {
-        setLegacyLink({ tab, nonce: Date.now() });
-      }
       window.scrollTo({ top: 0 });
     },
     [isLoggedIn, openLoginModal, pushUrl],
@@ -145,9 +138,11 @@ function WorkspaceApp() {
 
   const openStock = useCallback(
     (code: string) => {
+      setFocusCode(code);
+      setCompareCodes(undefined);
       setActiveTab('focus');
       pushUrl('focus', { focus: code });
-      setLegacyLink({ tab: 'focus', focusCode: code, nonce: Date.now() });
+      window.scrollTo({ top: 0 });
     },
     [pushUrl],
   );
@@ -174,10 +169,12 @@ function WorkspaceApp() {
 
   const openCompareStocks = useCallback(
     (codes: string[]) => {
-      const joined = codes.join(',');
+      const cleaned = codes.filter(Boolean);
+      if (cleaned.length < 2) return;
+      setCompareCodes([...cleaned]);
       setActiveTab('focus');
-      pushUrl('focus', { industryCompare: joined });
-      setLegacyLink({ tab: 'focus', industryCompare: joined, nonce: Date.now() });
+      pushUrl('focus', { industryCompare: cleaned.join(',') });
+      window.scrollTo({ top: 0 });
     },
     [pushUrl],
   );
@@ -188,31 +185,9 @@ function WorkspaceApp() {
   }, []);
 
   const openAI = useCallback(() => {
-    if (NATIVE_TABS.has(activeTab)) {
-      setAiDrawerOpen(true);
-    } else {
-      setAiNonce((n) => n + 1);
-    }
-  }, [activeTab]);
+    setAiDrawerOpen(true);
+  }, []);
 
-  // Handle reverse navigation requests from embedded legacy modules (e.g. clicking 风险评测 ↗)
-  useEffect(() => {
-    const onMsg = (ev: MessageEvent) => {
-      if (ev.origin !== window.location.origin || !ev.data || typeof ev.data !== 'object') return;
-      const d = ev.data as { type?: string; tab?: NavTabId; riskCode?: string };
-      if (d.type === 'aistock:openTab' && d.tab && VALID_TABS.has(d.tab)) {
-        if (d.tab === 'risk') {
-          openRisk(d.riskCode || undefined);
-        } else {
-          navigateTab(d.tab);
-        }
-      }
-    };
-    window.addEventListener('message', onMsg);
-    return () => window.removeEventListener('message', onMsg);
-  }, [openRisk, navigateTab]);
-
-  const isLegacy = !NATIVE_TABS.has(activeTab);
   const canRenderWorkspace = authReady && (!authRequired || isLoggedIn);
 
   return (
@@ -264,10 +239,32 @@ function WorkspaceApp() {
             {activeTab === 'industry' && (
               <IndustryWatchPage onOpenRisk={openRisk} onCompareStocks={openCompareStocks} />
             )}
+            {activeTab === 'focus' && (
+              <FocusPage
+                initialCode={focusCode}
+                initialCompareCodes={compareCodes}
+                onOpenRisk={openRisk}
+                onOpenAI={openAiForStock}
+              />
+            )}
             {activeTab === 'moves' && (
               <MovesPage
                 onOpenStock={openStock}
                 onOpenSector={openSector}
+                onOpenRisk={openRisk}
+                onOpenAI={openAiForStock}
+              />
+            )}
+            {activeTab === 'dragon' && (
+              <DragonPage
+                onOpenStock={openStock}
+                onOpenRisk={openRisk}
+                onOpenAI={openAiForStock}
+              />
+            )}
+            {activeTab === 'holdings' && (
+              <HoldingsPage
+                initialCode={holdCode}
                 onOpenRisk={openRisk}
                 onOpenAI={openAiForStock}
               />
@@ -283,7 +280,6 @@ function WorkspaceApp() {
             {activeTab === 'hithink' && <HithinkPage onOpenStock={openStock} />}
           </Suspense>
 
-          <LegacyTabFrame visible={isLegacy} deepLink={legacyLink} aiNonce={aiNonce} />
           <AiDrawer
             open={aiDrawerOpen}
             target={aiTarget}

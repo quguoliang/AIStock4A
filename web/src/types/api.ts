@@ -20,7 +20,10 @@ export const NATIVE_TABS: ReadonlySet<NavTabId> = new Set([
   'radar',
   'sector',
   'industry',
+  'focus',
   'moves',
+  'dragon',
+  'holdings',
   'lab',
   'risk',
   'news',
@@ -975,4 +978,270 @@ export interface AiBriefResponse {
   source_status?: Record<string, boolean>;
   quote?: { price?: number; chg?: number; name?: string };
   industry?: { name?: string; stage?: number; sub?: string };
+}
+
+/* ---------- Focus / Signals / Compare / Research (我的关注) ---------- */
+export interface SignalRow {
+  code: string;
+  name: string;
+  sector?: string;
+  industry?: string;
+  price?: number | null;
+  chg?: number | null;
+  type?: 'buy' | 'sell' | string;
+  grade?: string;
+  date?: string;
+  stage?: number;
+  sub?: string;
+  sub_confirmed?: string;
+  rs60?: number | null;
+  dist52?: number | null;
+  pivot?: number | null;
+  stop?: number | null;
+  quality?: number | null;
+}
+
+export interface FocusPoolResponse {
+  meta?: { date?: string; scanned?: number; total?: number; rule?: string };
+  items: SignalRow[];
+  counts?: Record<string, number>;
+}
+
+export interface LiveSignalItem {
+  code: string;
+  name: string;
+  industry?: string;
+  kind: string;
+  kind_label: string;
+  sub?: string;
+  price?: number | null;
+  chg?: number | null;
+  pivot?: number | null;
+  dist_pct?: number | null;
+  proj_vol_ratio?: number | null;
+  actual_vol_ratio?: number | null;
+  quality?: number | null;
+  grade?: string;
+  stop?: number | null;
+  hot_rank?: number | null;
+  anomaly_tag?: string;
+  anomaly_text?: string;
+  anomaly_keywords?: string[];
+}
+
+export interface LiveSignalsResponse {
+  phase?: string;
+  phase_label?: string;
+  watch_count?: number;
+  watch_date?: string;
+  quoted_count?: number;
+  vol_scale?: number;
+  sources?: string[];
+  generated_at?: string;
+  counts?: Record<string, number>;
+  stop_alerts?: { code: string; name: string; price?: number; stop?: number; dist_pct?: number; status?: string }[];
+  items: LiveSignalItem[];
+}
+
+export interface CompareResponse {
+  mode: string;
+  dates: string[];
+  series: { code: string; name: string; values: (number | null)[]; ret?: number | null }[];
+  warnings?: string[];
+}
+
+export interface StockProfileResponse {
+  code?: string;
+  name?: string;
+  basic?: Record<string, unknown>;
+  finance?: Record<string, unknown>[];
+  reports?: { title?: string; org?: string; date?: string; rating?: string }[];
+}
+
+export interface StockResearchResponse {
+  code?: string;
+  exists?: boolean;
+  updated_at?: string;
+  markdown?: string;
+  content?: string;
+  sections?: { title: string; body: string }[];
+}
+
+/* ---------- Dragon (擒龙) ---------- */
+export interface DragonItem {
+  code: string;
+  name: string;
+  score?: number | null;
+  score_detail?: { height?: number; strength?: number; drive?: number; money?: number };
+  now_lbc?: number;
+  prev_lbc?: number;
+  lbc?: number;
+  zbc?: number;
+  metrics?: { zbc?: number; turnover?: number; amount?: number };
+  industry?: string;
+  stage?: number;
+  sub?: string;
+  quote?: { price?: number | null; chg?: number | null };
+  intraday_state?: string;
+  state?: string;
+  plan?: { action?: string; label?: string; tip?: string };
+  reg?: { level?: string; label?: string; text?: string; detail?: string };
+}
+
+export interface DragonResponse {
+  date?: string;
+  verified_on?: string;
+  confirm_min?: number;
+  empty?: boolean;
+  historical?: boolean;
+  confirm?: DragonItem[];
+  retreat?: DragonItem[];
+  observe?: DragonItem[];
+  intraday?: Record<string, { state?: string; chg?: number }>;
+}
+
+export interface DragonTomorrowItem {
+  code: string;
+  name: string;
+  industry?: string;
+  close?: number | null;
+  chg?: number | null;
+  stage?: number;
+  sub?: string;
+  sub_confirmed?: string;
+  turnover?: number | null;
+  amount?: number | null;
+  reason?: string;
+}
+
+export interface DragonTomorrowVerdict {
+  signal?: 'buy' | 'watch' | 'chase' | 'abandon' | string;
+  label?: string;
+  color?: 'green' | 'red' | 'amber' | string;
+  reason?: string;
+  as_of?: string;
+}
+
+export interface DragonTomorrowResponse {
+  date?: string;
+  count_all?: number;
+  items: DragonTomorrowItem[];
+  removed?: { code: string; name?: string }[];
+  stage_missing?: string[];
+  verdicts?: Record<string, DragonTomorrowVerdict>;
+}
+
+export interface HithinkLadderResponse {
+  available?: boolean;
+  reason?: string;
+  statistics?: {
+    trade_date?: string;
+    limit_up_stock_count?: number;
+    open_stock_count?: number;
+    seal_rate?: number | null;
+  };
+  limit_down?: unknown[];
+  monitor?: { code: string; name: string; is_severe?: boolean; monitor_label?: string; start_date?: string; end_date?: string }[];
+  ladder?: {
+    item?: {
+      date: string;
+      boards?: Record<string, { thscode?: string; name: string; board_num?: number }[]>;
+    }[];
+  };
+}
+
+/* ---------- Holdings (我的持仓) ---------- */
+export interface StopDyn {
+  stop: number;
+  rule: 'cost' | 'trail' | 'pivot' | string;
+  status: 'hold' | 'warn' | 'exit' | string;
+  distance_pct?: number | null;
+  cost_stop?: number | null;
+  trail_stop?: number | null;
+  pivot_stop?: number | null;
+  peak_date?: string;
+  peak_close?: number;
+  rationale?: string[];
+}
+
+export interface HoldingRow {
+  code: string;
+  name: string;
+  group?: string | null;
+  cost?: number | null;
+  quantity?: number | null;
+  price?: number | null;
+  chg?: number | null;
+  pnl?: number | null;
+  stage?: number;
+  sub?: string;
+  sub_confirmed?: string;
+  dist52?: number | null;
+  rs60?: number | null;
+  pivot?: number | null;
+  stop?: number | null;
+  stop_dyn?: StopDyn | null;
+  added_at?: string;
+  note?: string;
+  last_signal?: { type: string; date: string };
+}
+
+export interface HoldingsPnlResponse {
+  summary: {
+    day_pnl?: number | null;
+    day_pct?: number | null;
+    total_pnl?: number | null;
+    total_pct?: number | null;
+    unrealized_pnl?: number | null;
+    realized_pnl?: number | null;
+    market_value?: number | null;
+    cost_value?: number | null;
+    covered?: number;
+    total?: number;
+  };
+  history?: { date: string; day_pnl?: number | null; total_pnl?: number | null }[];
+}
+
+export interface HoldingCalendarDay {
+  date: string;
+  day_pnl?: number | null;
+  total_pnl?: number | null;
+  items?: { code: string; name?: string; day_pnl?: number; chg?: number }[];
+}
+
+export interface HoldingsCalendarResponse {
+  month: string;
+  months?: string[];
+  month_pnl?: number | null;
+  days: HoldingCalendarDay[];
+}
+
+export interface RealizedRecord {
+  key?: string;
+  code: string;
+  name?: string;
+  date?: string;
+  buy_date?: string;
+  group?: string;
+  cost?: number | null;
+  sell_price?: number | null;
+  quantity?: number | null;
+  pnl?: number | null;
+  pnl_pct?: number | null;
+  note?: string;
+}
+
+export interface HoldingsRealizedResponse {
+  total_pnl?: number | null;
+  win_rate?: number | null;
+  count?: number;
+  records?: RealizedRecord[];
+  items?: RealizedRecord[];
+}
+
+export interface HoldingNote {
+  id: string;
+  text: string;
+  created_at?: string;
+  updated_at?: string;
 }

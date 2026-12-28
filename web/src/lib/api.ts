@@ -74,7 +74,7 @@ export async function refreshAuthToken(failedToken?: string): Promise<boolean> {
 }
 
 interface FetchOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   raw?: boolean; // when true, do not unwrap `{ data }` envelope
   skipAuthIntercept?: boolean;

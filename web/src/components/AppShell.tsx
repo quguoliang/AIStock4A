@@ -39,20 +39,19 @@ interface NavItem {
   pageTitle: string;
   group: '行情' | '研究与跟踪' | '资讯';
   icon: typeof LayoutGrid;
-  nativeReact?: boolean;
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { id: 'market', label: '大盘概览', pageTitle: '大盘概览', group: '行情', icon: LayoutGrid, nativeReact: true },
+  { id: 'market', label: '大盘概览', pageTitle: '大盘概览', group: '行情', icon: LayoutGrid },
   { id: 'radar', label: '资金雷达', pageTitle: '资金雷达', group: '行情', icon: Radar },
   { id: 'sector', label: '行业板块', pageTitle: '行业板块', group: '行情', icon: Layers },
-  { id: 'industry', label: '行业追踪', pageTitle: '行业追踪', group: '研究与跟踪', icon: GitBranch, nativeReact: true },
+  { id: 'industry', label: '行业追踪', pageTitle: '行业追踪', group: '研究与跟踪', icon: GitBranch },
   { id: 'focus', label: '我的关注', pageTitle: '我的关注', group: '研究与跟踪', icon: Star },
   { id: 'moves', label: '市场异动', pageTitle: '市场异动', group: '研究与跟踪', icon: Activity },
   { id: 'dragon', label: '擒龙', pageTitle: '擒龙', group: '研究与跟踪', icon: Flame },
   { id: 'holdings', label: '我的持仓', pageTitle: '我的持仓', group: '研究与跟踪', icon: Briefcase },
-  { id: 'risk', label: '个股风险', pageTitle: '个股风险评测', group: '研究与跟踪', icon: ShieldAlert, nativeReact: true },
-  { id: 'lab', label: '策略实验室', pageTitle: '策略实验室', group: '研究与跟踪', icon: FlaskConical, nativeReact: true },
+  { id: 'risk', label: '个股风险', pageTitle: '个股风险评测', group: '研究与跟踪', icon: ShieldAlert },
+  { id: 'lab', label: '策略实验室', pageTitle: '策略实验室', group: '研究与跟踪', icon: FlaskConical },
   { id: 'news', label: '市场消息', pageTitle: '市场消息', group: '资讯', icon: Newspaper },
   { id: 'rumors', label: '小作文', pageTitle: '小作文', group: '资讯', icon: MessageSquareText },
   { id: 'hithink', label: '同花顺', pageTitle: '同花顺', group: '资讯', icon: BarChart3 },

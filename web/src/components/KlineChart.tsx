@@ -257,7 +257,11 @@ export function KlineChart({
                   formatter: pl.label,
                   color: pl.color,
                   fontSize: 10,
-                  position: 'insideEndTop',
+                  position: 'end',
+                  distance: 4,
+                  backgroundColor: isDark ? 'rgba(17,24,39,0.88)' : 'rgba(255,255,255,0.92)',
+                  padding: [1, 4],
+                  borderRadius: 3,
                 },
               })),
             }
@@ -345,8 +349,8 @@ export function KlineChart({
         textStyle: { color: isDark ? '#f8fafc' : '#0f172a', fontSize: 12 },
       },
       grid: [
-        { left: 54, right: 16, top: 14, height: '54%' },
-        { left: 54, right: 16, top: '72%', height: '14%' },
+        { left: 54, right: priceLines.length ? 94 : 16, top: 14, height: '54%' },
+        { left: 54, right: priceLines.length ? 94 : 16, top: '72%', height: '14%' },
       ],
       xAxis: [
         {
