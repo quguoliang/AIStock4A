@@ -208,7 +208,7 @@ export function NewsPage({
         </Panel>
       ) : idxQ.isLoading || (Boolean(activeDay) && dailyQ.isLoading && !d) ? (
         <Panel>
-          <LoadingBlock label="正在加载市场消息与影响分析…" />
+          <LoadingBlock variant="feed" label="正在加载市场消息与影响分析…" />
         </Panel>
       ) : !activeDay ? (
         <Panel>
@@ -317,7 +317,7 @@ export function NewsPage({
               </div>
 
               {dailyQ.isLoading ? (
-                <LoadingBlock label="正在加载当日要闻…" />
+                <LoadingBlock variant="feed" label="正在加载当日要闻…" />
               ) : shown.length === 0 ? (
                 <EmptyState title="当前筛选下没有资讯" description="换个类别或影响方向试试。" />
               ) : (

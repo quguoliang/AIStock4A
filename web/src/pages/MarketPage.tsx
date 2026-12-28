@@ -454,7 +454,7 @@ export function MarketPage({
 
         {marketQ.isLoading ? (
           <div className="border-t border-b border-line" style={{ borderTopColor: 'var(--line-strong)' }}>
-            <LoadingBlock label="正在加载核心指数与阶段评估…" />
+            <LoadingBlock variant="cards" label="正在加载核心指数与阶段评估…" />
           </div>
         ) : marketQ.isError ? (
           <Panel>
@@ -749,7 +749,7 @@ export function MarketPage({
 
           <div className="overflow-x-auto max-h-[410px] overflow-y-auto">
             {watchQ.isLoading && watchRows.length === 0 ? (
-              <LoadingBlock compact label="正在加载自选与持仓快览…" />
+              <LoadingBlock variant="table" label="正在加载自选与持仓快览…" />
             ) : watchRows.length === 0 ? (
               <EmptyState title="暂无自选股" description="在右上角输入股票名称或代码添加观察标的。" />
             ) : (
@@ -856,7 +856,7 @@ export function MarketPage({
         />
 
         {flowQ.isLoading ? (
-          <LoadingBlock compact label="正在加载行业主力资金流…" />
+          <LoadingBlock variant="table" label="正在加载行业主力资金流…" />
         ) : !validFlowRows.length ? (
           <EmptyState title="暂无资金流数据" description="上游接口暂不可用或尚未更新当日主力资金快照。" />
         ) : (
@@ -950,7 +950,7 @@ export function MarketPage({
 
               <div className="mt-2 h-[240px]">
                 {flowHistQ.isLoading ? (
-                  <LoadingBlock compact label="正在加载资金流历史…" className="h-full" />
+                  <LoadingBlock variant="chart" compact label="正在绘制资金流历史…" className="h-full" />
                 ) : flowChartOption ? (
                   <EChart option={flowChartOption} className="h-full" />
                 ) : (

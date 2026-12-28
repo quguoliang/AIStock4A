@@ -378,7 +378,7 @@ export function DragonPage({
             </div>
 
             {dragonQ.isLoading ? (
-              <LoadingBlock label="正在加载潜龙池…" />
+              <LoadingBlock variant="table" label="正在加载潜龙池…" />
             ) : dragonQ.isError ? (
               <EmptyState
                 title="潜龙池加载失败"
@@ -482,7 +482,7 @@ export function DragonPage({
 
           <Panel className="space-y-4 xl:sticky xl:top-[76px]">
             {dragonQ.isLoading && !activeDragon ? (
-              <LoadingBlock label="正在加载潜龙 K 线与四支柱拆解…" />
+              <LoadingBlock variant="chart" label="正在绘制潜龙 K 线与四支柱拆解…" />
             ) : !activeDragon ? (
               <EmptyState title="请选择潜龙标的" description="点击左侧标的查看四支柱评分拆解、K 线结构与 AI 解读。" />
             ) : (
@@ -571,7 +571,7 @@ export function DragonPage({
             </div>
 
             {twQ.isLoading ? (
-              <LoadingBlock label="正在加载首板低吸关注池…" />
+              <LoadingBlock variant="table" label="正在加载首板低吸关注池…" />
             ) : (
               <div className="overflow-x-auto max-h-[580px]">
                 <table className="w-full min-w-[540px] border-collapse text-[12px]">
@@ -668,7 +668,7 @@ export function DragonPage({
 
           <Panel className="space-y-4 xl:sticky xl:top-[76px]">
             {twQ.isLoading && !activeTw ? (
-              <LoadingBlock label="正在加载 5min 承接与 K 线…" />
+              <LoadingBlock variant="chart" label="正在绘制 5min 承接与 K 线…" />
             ) : !activeTw ? (
               <EmptyState title="请选择关注池标的" description="查看 5min 承接判定图与日线走势。" />
             ) : (
@@ -714,7 +714,7 @@ export function DragonPage({
                     </div>
                   </div>
                   {m5Q.isLoading ? (
-                    <LoadingBlock compact label="正在加载 5min 分时承接…" />
+                    <LoadingBlock variant="chart" compact label="正在绘制 5min 分时承接…" />
                   ) : m5Q.data?.bars && m5Q.data.bars.length > 0 ? (
                     <div className="overflow-x-auto">
                       <M5Chart
@@ -757,7 +757,7 @@ export function DragonPage({
           />
 
           {ladderQ.isLoading ? (
-            <LoadingBlock label="正在加载连板天梯与官方监控…" />
+            <LoadingBlock variant="table" label="正在加载连板天梯与官方监控…" />
           ) : ladderQ.isError ? (
             <EmptyState
               title="连板天梯加载失败"

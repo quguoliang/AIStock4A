@@ -183,7 +183,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
           </div>
 
           {hotQuery.isLoading ? (
-            <LoadingBlock label="正在加载同花顺热榜…" />
+            <LoadingBlock variant="table" label="正在加载同花顺热榜…" />
           ) : hotQuery.isError ? (
             <EmptyState title="热榜加载失败" description={hotQuery.error instanceof Error ? hotQuery.error.message : ''} />
           ) : hotQuery.data?.available === false ? (
@@ -251,7 +251,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
             </div>
 
             {dtQuery.isLoading ? (
-              <LoadingBlock label="正在加载龙虎榜与游资数据…" />
+              <LoadingBlock variant="table" label="正在加载龙虎榜与游资数据…" />
             ) : dtQuery.isError ? (
               <EmptyState title="龙虎榜加载失败" description={dtQuery.error instanceof Error ? dtQuery.error.message : ''} />
             ) : dtQuery.data?.available === false ? (
@@ -356,7 +356,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
           <Panel className="xl:sticky xl:top-[76px]">
             {deptId ? (
               deptQuery.isLoading ? (
-                <LoadingBlock label="正在加载营业部历史战绩…" />
+                <LoadingBlock variant="table" label="正在加载营业部历史战绩…" />
               ) : deptQuery.isError ? (
                 <EmptyState
                   title="营业部战绩加载失败"
@@ -444,7 +444,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
               )
             ) : dtSelection ? (
               dtInstQuery.isLoading ? (
-                <LoadingBlock label={`正在加载 ${dtSelection.name} 机构与营业部明细…`} />
+                <LoadingBlock variant="table" label={`正在加载 ${dtSelection.name} 机构与营业部明细…`} />
               ) : dtInstQuery.isError ? (
                 <EmptyState
                   title="席位明细加载失败"
@@ -569,7 +569,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
             </div>
 
             {conceptsQuery.isLoading ? (
-              <LoadingBlock label="正在加载同花顺概念板块…" />
+              <LoadingBlock variant="table" label="正在加载同花顺概念板块…" />
             ) : conceptsQuery.isError ? (
               <EmptyState title="板块加载失败" description={conceptsQuery.error instanceof Error ? conceptsQuery.error.message : ''} />
             ) : conceptsQuery.data?.available === false ? (
@@ -621,7 +621,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
             {!selectedConcept ? (
               <EmptyState title="板块成分股" description="点击左侧概念/行业查看成分股与实时涨跌。" />
             ) : conceptStocksQuery.isLoading ? (
-              <LoadingBlock label={`正在加载「${selectedConcept.name}」成分股…`} />
+              <LoadingBlock variant="table" label={`正在加载「${selectedConcept.name}」成分股…`} />
             ) : conceptStocksQuery.isError ? (
               <EmptyState
                 title="成分股加载失败"

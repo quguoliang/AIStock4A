@@ -80,6 +80,8 @@ html[data-theme="light"] {
   --book-tail: #b42318;
   --book-profit: #2b6e82;
   --sb-thumb: rgba(111, 105, 93, 0.28);
+  --skel-base: #e9e4d9;
+  --skel-sheen: rgba(255, 253, 248, 0.78);
   color-scheme: light;
 }
 
@@ -131,6 +133,8 @@ html[data-theme="dark"] {
   --book-tail: #df5b48;
   --book-profit: #67a7bd;
   --sb-thumb: rgba(156, 149, 134, 0.24);
+  --skel-base: #22201b;
+  --skel-sheen: rgba(238, 233, 222, 0.095);
   color-scheme: dark;
 }
 
@@ -243,22 +247,133 @@ main .desk-card button.bg-panel2:hover {
   background-color: var(--panel2);
 }
 
-/* Global top indeterminate progress hairline */
-@keyframes topbar-progress {
+/* Global top dual-beam progress hairline (compositor-only 60fps) */
+@keyframes topbar-beam-primary {
   0% {
-    transform: translateX(-100%) scaleX(0.35);
+    transform: translateX(-110%) scaleX(0.28);
+    opacity: 0.7;
   }
   50% {
     transform: translateX(35%) scaleX(0.55);
+    opacity: 1;
   }
   100% {
-    transform: translateX(120%) scaleX(0.35);
+    transform: translateX(130%) scaleX(0.22);
+    opacity: 0.65;
+  }
+}
+
+@keyframes topbar-beam-secondary {
+  0% {
+    transform: translateX(-140%) scaleX(0.18);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.75;
+  }
+  70% {
+    transform: translateX(65%) scaleX(0.36);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(145%) scaleX(0.16);
+    opacity: 0;
   }
 }
 
 .topbar-progress-bar {
-  animation: topbar-progress 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--up) 45%,
+    color-mix(in srgb, var(--up) 68%, var(--warn)) 78%,
+    transparent 100%
+  );
+  animation: topbar-beam-primary 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   transform-origin: left center;
+}
+
+.topbar-progress-bar-trail {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--accent) 55%, var(--up)) 55%,
+    transparent 100%
+  );
+  animation: topbar-beam-secondary 1.35s cubic-bezier(0.4, 0, 0.2, 1) 0.42s infinite;
+  transform-origin: left center;
+}
+
+/* Editorial warm silk shimmer skeleton (pure transform, zero paint jank) */
+@keyframes skel-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.skel {
+  position: relative;
+  overflow: hidden;
+  border-radius: 2px;
+  background-color: var(--skel-base);
+}
+
+.skel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    100deg,
+    transparent 12%,
+    var(--skel-sheen) 50%,
+    transparent 88%
+  );
+  animation: skel-sweep 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Signature 5-bar A-share Candlestick Pulse (compositor-only scaleY + opacity) */
+@keyframes kline-candle-pulse {
+  0%, 100% {
+    transform: scaleY(0.34);
+    opacity: 0.42;
+  }
+  45% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.kline-candle-body {
+  transform-origin: center center;
+  animation: kline-candle-pulse 1.15s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+@keyframes chart-scan-beam {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0.15;
+  }
+  45% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(100%);
+    opacity: 0.15;
+  }
+}
+
+.chart-scan-overlay {
+  background: linear-gradient(
+    90deg,
+    transparent 20%,
+    var(--skel-sheen) 50%,
+    transparent 80%
+  );
+  animation: chart-scan-beam 1.9s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

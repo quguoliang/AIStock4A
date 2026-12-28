@@ -223,7 +223,7 @@ export function RumorsPage() {
         </Panel>
       ) : idxQ.isLoading || (Boolean(activeDay) && digestQ.isLoading) ? (
         <Panel>
-          <LoadingBlock label="正在加载小作文早报…" />
+          <LoadingBlock variant="feed" label="正在加载小作文早报…" />
         </Panel>
       ) : !activeDay ? (
         <Panel>

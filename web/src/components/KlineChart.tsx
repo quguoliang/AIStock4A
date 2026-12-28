@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Loader2, Maximize2, Minimize2 } from 'lucide-react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { calcBOLL, calcKDJ, calcMA, calcMACD, calcRSI, type IndicatorType } from '../lib/indicators';
 import { fmtNum, fmtPct } from '../lib/format';
 import { useTheme } from '../context/ThemeContext';
 import { EChart, type EChartsOption } from './EChart';
+import { ChartSkeleton } from './ui';
 import type { IntradayResponse, KlineData } from '../types/api';
 
 type PeriodKey = 'day' | 'week' | 'month' | 'year' | 'intraday';
@@ -575,13 +576,10 @@ export function KlineChart({
 
       {/* Chart Canvas */}
       {loading ? (
-        <div
-          className="flex items-center justify-center gap-2 border border-tdline bg-panel2/30 text-[12.5px] text-muted"
-          style={{ height: fullscreen ? 'calc(100dvh - 150px)' : height }}
-        >
-          <Loader2 className="h-4 w-4 animate-spin" />
-          <span>正在加载 {name || code} 图表数据…</span>
-        </div>
+        <ChartSkeleton
+          label={`正在绘制 ${name || code} K 线图…`}
+          height={fullscreen ? 'calc(100dvh - 150px)' : height}
+        />
       ) : errObj ? (
         <div
           className="flex flex-col items-center justify-center gap-1 rounded-xl border border-tdline bg-panel2/40 px-4 text-center text-[12.5px] text-muted"

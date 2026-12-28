@@ -496,7 +496,7 @@ export function FocusPage({
               </div>
 
               {poolQ.isLoading ? (
-                <LoadingBlock label="正在加载关注买点池…" />
+                <LoadingBlock variant="table" label="正在加载关注买点池…" />
               ) : (
                 <div className="overflow-x-auto max-h-[620px]">
                   <table className="w-full min-w-[470px] border-collapse text-[12px]">
@@ -661,7 +661,7 @@ export function FocusPage({
               </div>
 
               {liveQ.isLoading ? (
-                <LoadingBlock label="正在扫描盘中实时临界突破…" />
+                <LoadingBlock variant="table" label="正在扫描盘中实时临界突破…" />
               ) : liveQ.isError ? (
                 <EmptyState
                   title="盘中雷达扫描失败"
@@ -758,7 +758,7 @@ export function FocusPage({
         <div className="space-y-4 xl:sticky xl:top-[76px]">
           <Panel className="space-y-4">
             {(mode === 'pool' ? poolQ.isLoading : liveQ.isLoading) && !activeStock ? (
-              <LoadingBlock label="正在加载标的明细与 K 线…" />
+              <LoadingBlock variant="chart" label="正在绘制标的明细与 K 线…" />
             ) : !activeStock ? (
               <EmptyState title="请选择左侧股票" description="点击任意关注股查看关键点 K 线、基本面档案与深度研究。" />
             ) : (
@@ -1122,7 +1122,7 @@ export function FocusPage({
             </div>
             <div className="space-y-3 overflow-y-auto p-5">
               {compareQ.isLoading ? (
-                <LoadingBlock label="正在计算归一化走势比对…" />
+                <LoadingBlock variant="chart" label="正在绘制多股归一化走势比对…" />
               ) : compareQ.isError ? (
                 <EmptyState
                   title="比对失败"

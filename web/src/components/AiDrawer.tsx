@@ -364,7 +364,7 @@ export function AiDrawer({
               请先在上方搜索一只股票，或在任意页面点击标的打开 AI 证据解读与多轮追问。
             </div>
           ) : briefQ.isLoading ? (
-            <LoadingBlock label="正在取证：公告 / 龙虎榜 / 资金流 / 分时 / 板块共振 逐项核对中…" />
+            <LoadingBlock variant="default" label="正在取证：公告 / 龙虎榜 / 资金流 / 分时 / 板块共振 逐项核对中…" />
           ) : briefQ.isError ? (
             <div className="rounded-xl border border-line bg-panel2 p-4 text-[13px] text-up">
               取证失败：{briefQ.error instanceof Error ? briefQ.error.message : '请求异常'}

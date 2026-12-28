@@ -78,8 +78,10 @@ function parseUrlState(): {
 
 function PageLoader() {
   return (
-    <div className="mx-auto max-w-[1440px] px-4 py-12 md:px-8">
-      <LoadingBlock label="正在加载页面模块…" />
+    <div className="mx-auto max-w-[1640px] px-4 py-5 md:px-8">
+      <div className="desk-card py-5">
+        <LoadingBlock variant="split" label="正在载入投研模块…" />
+      </div>
     </div>
   );
 }

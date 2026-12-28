@@ -277,7 +277,7 @@ export function RadarPage({
         </Panel>
       ) : radarQ.isLoading ? (
         <Panel>
-          <LoadingBlock label="正在加载资金雷达与催化分析…" />
+          <LoadingBlock variant="split" label="正在加载资金雷达与催化分析…" />
         </Panel>
       ) : (
         <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
@@ -539,7 +539,7 @@ export function RadarPage({
                       </div>
 
                       {m5Q.isLoading ? (
-                        <LoadingBlock compact label="正在加载 5min 承接判定…" />
+                        <LoadingBlock variant="chart" compact label="正在绘制 5min 承接判定…" />
                       ) : m5Q.isError ? (
                         <div className="py-4 text-[12px] text-up">
                           5min 判定失败：{m5Q.error instanceof Error ? m5Q.error.message : '请求异常'}
@@ -614,7 +614,7 @@ export function RadarPage({
                     hint={flowHistQ.data?.note || '单位：亿元'}
                   />
                   {flowHistQ.isLoading ? (
-                    <LoadingBlock compact label="正在加载历史资金流…" className="h-[200px]" />
+                    <LoadingBlock variant="chart" compact label="正在绘制历史资金流…" className="h-[200px]" />
                   ) : flowHistQ.isError ? (
                     <div className="flex h-[160px] items-center justify-center text-[12px] text-up">
                       资金流历史加载失败：{flowHistQ.error instanceof Error ? flowHistQ.error.message : '请稍后重试'}

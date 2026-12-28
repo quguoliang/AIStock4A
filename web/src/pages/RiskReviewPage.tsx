@@ -212,7 +212,7 @@ export function RiskReviewPage({
         </Panel>
       ) : manifestQ.isLoading || reportQ.isLoading || !report ? (
         <Panel>
-          <LoadingBlock label="正在加载个股风险评测报告…" />
+          <LoadingBlock variant="split" label="正在加载个股风险评测报告…" />
         </Panel>
       ) : (
         <>

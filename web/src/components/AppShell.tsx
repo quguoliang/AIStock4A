@@ -302,9 +302,10 @@ export function AppShell({
           {globalBusy && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden bg-line/40"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden bg-line/35"
             >
-              <div className="topbar-progress-bar h-full w-1/2 bg-up/80" />
+              <div className="topbar-progress-bar absolute inset-y-0 left-0 w-1/2" />
+              <div className="topbar-progress-bar-trail absolute inset-y-0 left-0 w-1/3" />
             </div>
           )}
           <button

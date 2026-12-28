@@ -275,7 +275,7 @@ export function SectorPage({
           </div>
 
           {sectorsQ.isLoading ? (
-            <LoadingBlock label="正在加载申万二级行业…" />
+            <LoadingBlock variant="table" label="正在加载申万二级行业…" />
           ) : sectorsQ.isError ? (
             <EmptyState
               title="行业列表加载失败"
@@ -397,7 +397,7 @@ export function SectorPage({
         {/* Right: Sector K-Line & Constituents Panel */}
         <Panel className="space-y-4 xl:sticky xl:top-[76px]">
           {sectorsQ.isLoading && !activeSector ? (
-            <LoadingBlock label="正在加载行业 K 线…" />
+            <LoadingBlock variant="chart" label="正在绘制行业 K 线…" />
           ) : !activeSector ? (
             <EmptyState title="请选择左侧行业" description="点击行业查看趋势 K 线，点击「成分股」下钻查看行业内各股温斯坦阶段。" />
           ) : (
@@ -436,7 +436,7 @@ export function SectorPage({
                   allowFq={false}
                 />
               ) : membersQ.isLoading ? (
-                <LoadingBlock label={`正在加载「${activeSector.name}」成分股…`} />
+                <LoadingBlock variant="table" label={`正在加载「${activeSector.name}」成分股…`} />
               ) : membersQ.isError ? (
                 <EmptyState
                   title="成分股加载失败"

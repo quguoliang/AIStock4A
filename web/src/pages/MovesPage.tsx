@@ -296,7 +296,7 @@ export function MovesPage({
 
       {screenerQ.isLoading ? (
         <Panel>
-          <LoadingBlock label="正在加载量能异动快照…" />
+          <LoadingBlock variant="split" label="正在加载量能异动快照…" />
         </Panel>
       ) : screenerQ.isError ? (
         <Panel>

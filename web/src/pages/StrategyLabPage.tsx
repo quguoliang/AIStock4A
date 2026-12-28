@@ -435,7 +435,7 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
     return (
       <div className="mx-auto max-w-[1260px] px-4 py-6 md:px-7">
         <Panel>
-          <LoadingBlock label="正在读取策略实验室模拟账本…" />
+          <LoadingBlock variant="cards" label="正在读取策略实验室模拟账本…" />
         </Panel>
       </div>
     );

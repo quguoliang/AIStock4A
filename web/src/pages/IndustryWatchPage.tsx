@@ -7,7 +7,6 @@ import {
   FileText,
   FolderSync,
   Globe,
-  Loader2,
   Plus,
   Settings2,
   ShieldAlert,
@@ -15,7 +14,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { fmtPct, safeExternalUrl, shortDateTime } from '../lib/format';
-import { EmptyState, LoadingBlock, Panel, SegmentedControl, useToast } from '../components/ui';
+import { CandlestickPulse, EmptyState, LoadingBlock, Panel, SegmentedControl, useToast } from '../components/ui';
 import type {
   IndustryEvidence,
   IndustryPending,
@@ -295,7 +294,7 @@ export function IndustryWatchPage({
     return (
       <div className="mx-auto max-w-[1440px] px-4 py-6 md:px-7">
         <Panel>
-          <LoadingBlock label="正在读取行业追踪研究档案…" />
+          <LoadingBlock variant="split" label="正在读取行业追踪研究档案…" />
         </Panel>
       </div>
     );
@@ -397,8 +396,8 @@ export function IndustryWatchPage({
           role="status"
           className="flex items-center justify-between gap-3 rounded-xl border border-line bg-panel px-4 py-2.5 text-[12.5px] text-metric"
         >
-          <span className="inline-flex items-center gap-2">
-            {busy && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted" />}
+          <span className="inline-flex items-center gap-2.5">
+            {busy && <CandlestickPulse size="sm" />}
             {statusMsg}
           </span>
           <button type="button" onClick={() => setStatusMsg('')} className="text-muted hover:text-ink">

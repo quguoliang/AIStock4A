@@ -1,5 +1,4 @@
 import { createContext, use, useCallback, useRef, useState, type ReactNode } from 'react';
-import { Loader2 } from 'lucide-react';
 import { stageNum } from '../lib/format';
 
 /* ---------- Toast ---------- */
@@ -233,25 +232,349 @@ export function EmptyState({ title, description }: { title: string; description?
   );
 }
 
-export function LoadingBlock({
-  label = '数据加载中…',
-  compact = false,
+export type LoadingVariant = 'default' | 'feed' | 'table' | 'split' | 'cards' | 'chart';
+
+const CANDLE_SPEC = [
+  { wick: 13, body: 7, offset: 2, tone: 'var(--down)', delay: '0ms' },
+  { wick: 15, body: 9, offset: 1, tone: 'var(--up)', delay: '110ms' },
+  { wick: 18, body: 11, offset: 0, tone: 'var(--up)', delay: '220ms' },
+  { wick: 14, body: 8, offset: 2, tone: 'var(--down)', delay: '330ms' },
+  { wick: 16, body: 10, offset: 1, tone: 'var(--up)', delay: '440ms' },
+] as const;
+
+export function CandlestickPulse({ size = 'md' }: { size?: 'sm' | 'md' }) {
+  const scale = size === 'sm' ? 0.82 : 1;
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-flex shrink-0 items-center gap-[3px]"
+      style={{ height: Math.round(18 * scale) }}
+    >
+      {CANDLE_SPEC.map((c, idx) => (
+        <span
+          key={idx}
+          className="relative inline-flex items-center justify-center"
+          style={{
+            width: size === 'sm' ? 3 : 3.5,
+            height: Math.round(c.wick * scale),
+            transform: `translateY(${c.offset}px)`,
+          }}
+        >
+          <span
+            className="absolute inset-y-0 w-px opacity-30"
+            style={{ backgroundColor: c.tone }}
+          />
+          <span
+            className="kline-candle-body relative block w-full rounded-[0.5px]"
+            style={{
+              height: Math.round(c.body * scale),
+              backgroundColor: c.tone,
+              animationDelay: c.delay,
+            }}
+          />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+const CHART_GHOST_CANDLES = [
+  { lift: 14, body: 18, wu: 10, wd: 8, up: true },
+  { lift: 22, body: 14, wu: 7, wd: 9, up: false },
+  { lift: 20, body: 24, wu: 11, wd: 6, up: true },
+  { lift: 32, body: 16, wu: 8, wd: 10, up: true },
+  { lift: 28, body: 14, wu: 9, wd: 8, up: false },
+  { lift: 34, body: 26, wu: 10, wd: 7, up: true },
+  { lift: 44, body: 18, wu: 8, wd: 11, up: false },
+  { lift: 40, body: 28, wu: 12, wd: 6, up: true },
+  { lift: 52, body: 16, wu: 9, wd: 10, up: false },
+  { lift: 48, body: 24, wu: 10, wd: 8, up: true },
+  { lift: 58, body: 20, wu: 11, wd: 7, up: true },
+  { lift: 54, body: 16, wu: 8, wd: 10, up: false },
+  { lift: 60, body: 28, wu: 12, wd: 8, up: true },
+  { lift: 72, body: 22, wu: 10, wd: 7, up: true },
+  { lift: 66, body: 18, wu: 9, wd: 11, up: false },
+  { lift: 74, body: 30, wu: 12, wd: 8, up: true },
+] as const;
+
+export function ChartSkeleton({
+  label = '正在绘制图表…',
+  height = 240,
   className = '',
 }: {
   label?: string;
-  compact?: boolean;
+  height?: number | string;
   className?: string;
 }) {
   return (
     <div
       role="status"
       aria-live="polite"
-      className={`flex items-center justify-center gap-2 text-[12.5px] text-muted ${
-        compact ? 'py-5' : 'py-12'
-      } ${className}`}
+      className={`relative flex flex-col justify-between overflow-hidden border border-tdline bg-panel2/25 p-4 ${className}`}
+      style={{ height }}
     >
-      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted" />
+      {/* Faint price gridlines */}
+      <div className="pointer-events-none absolute inset-4 flex flex-col justify-between">
+        {[0, 1, 2, 3, 4].map((row) => (
+          <div key={row} className="border-t border-dashed border-tdline/80" />
+        ))}
+      </div>
+
+      {/* Ghost K-line silhouette with stepped trend curve */}
+      <div className="pointer-events-none relative flex flex-1 items-end justify-between gap-2 px-3 pb-2 pt-3 opacity-55">
+        {CHART_GHOST_CANDLES.map((c, idx) => (
+          <div key={idx} className="relative flex-1 h-full">
+            <div
+              className="absolute inset-x-0 mx-auto flex w-full max-w-[10px] flex-col items-center"
+              style={{ bottom: `${Math.round(c.lift * 0.68)}%` }}
+            >
+              <span
+                className="w-px opacity-55"
+                style={{ height: c.wu, backgroundColor: c.up ? 'var(--up)' : 'var(--down)' }}
+              />
+              <span
+                className="w-full rounded-[1px]"
+                style={{
+                  height: c.body,
+                  backgroundColor: c.up ? 'var(--up-bg)' : 'var(--down-bg)',
+                  border: `1px solid ${c.up ? 'color-mix(in srgb, var(--up) 36%, transparent)' : 'color-mix(in srgb, var(--down) 36%, transparent)'}`,
+                }}
+              />
+              <span
+                className="w-px opacity-55"
+                style={{ height: c.wd, backgroundColor: c.up ? 'var(--up)' : 'var(--down)' }}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Compositor-only silk sweep */}
+      <div aria-hidden="true" className="chart-scan-overlay pointer-events-none absolute inset-0" />
+
+      {/* Crisp centered status badge */}
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <div className="inline-flex items-center gap-2.5 border border-line bg-canvas/92 px-3.5 py-2 text-[12px] font-medium text-metric backdrop-blur-[2px]">
+          <CandlestickPulse size="sm" />
+          <span>{label}</span>
+        </div>
+      </div>
+
+      {/* Bottom axis ticks ghost */}
+      <div className="relative flex items-center justify-between gap-6 border-t border-tdline pt-2">
+        {[0, 1, 2, 3, 4].map((t) => (
+          <span key={t} className="skel h-2 w-10" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function StatusStrip({ label }: { label: string }) {
+  return (
+    <div className="mb-4 flex items-center gap-2.5 text-[12px] font-medium text-muted">
+      <CandlestickPulse size="sm" />
       <span>{label}</span>
+    </div>
+  );
+}
+
+export function LoadingBlock({
+  label = '数据加载中…',
+  compact = false,
+  variant = 'default',
+  className = '',
+}: {
+  label?: string;
+  compact?: boolean;
+  variant?: LoadingVariant;
+  className?: string;
+}) {
+  if (variant === 'chart') {
+    return <ChartSkeleton label={label} height={compact ? 200 : 320} className={className} />;
+  }
+
+  if (compact) {
+    return (
+      <div role="status" aria-live="polite" className={`py-4 space-y-3 ${className}`}>
+        <div className="flex items-center gap-2.5 text-[12px] text-muted">
+          <CandlestickPulse size="sm" />
+          <span>{label}</span>
+        </div>
+        <div className="space-y-2">
+          <div className="flex items-center gap-3">
+            <span className="skel h-2.5 w-20" />
+            <span className="skel h-2.5 flex-1" />
+            <span className="skel h-2.5 w-12" />
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="skel h-2.5 w-16" />
+            <span className="skel h-2.5 w-3/5" />
+            <span className="skel h-2.5 w-10 ml-auto" />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (variant === 'cards') {
+    return (
+      <div role="status" aria-live="polite" className={`py-3 ${className}`}>
+        <StatusStrip label={label} />
+        <div className="grid grid-cols-1 divide-y border-y border-line sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 xl:divide-x divide-line">
+          {[0, 1, 2, 3].map((k) => (
+            <div key={k} className="space-y-3.5 px-4 py-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="skel h-4 w-20" />
+                <span className="skel h-3.5 w-12" />
+              </div>
+              <div className="flex items-end justify-between gap-3">
+                <div className="space-y-2">
+                  <span className="skel block h-7 w-24" />
+                  <span className="skel block h-4 w-14" />
+                </div>
+                <span className="skel h-10 w-24" />
+              </div>
+              <div className="grid grid-cols-2 gap-2 border-t border-tdline pt-2.5">
+                <span className="skel h-2.5 w-full" />
+                <span className="skel h-2.5 w-full" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (variant === 'feed') {
+    return (
+      <div role="status" aria-live="polite" className={`py-1 ${className}`}>
+        <StatusStrip label={label} />
+        {/* 5-column KPI ribbon */}
+        <div className="mb-5 grid grid-cols-2 divide-y border-y border-tdline py-2.5 sm:grid-cols-5 sm:divide-y-0 sm:divide-x divide-line">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div key={i} className={`space-y-2 py-1 ${i === 0 ? 'sm:pr-4' : 'sm:px-4'}`}>
+              <span className="skel block h-2.5 w-14" />
+              <span className="skel block h-6 w-12" />
+            </div>
+          ))}
+        </div>
+        {/* 2-column broadsheet editorial feed */}
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.55fr)_minmax(280px,0.85fr)]">
+          <div className="divide-y divide-tdline">
+            {[0, 1, 2].map((row) => (
+              <div key={row} className="space-y-2.5 py-4 first:pt-0 pl-3.5 border-l-2 border-line">
+                <div className="flex items-center gap-2">
+                  <span className="skel h-3 w-12" />
+                  <span className="skel h-3 w-10" />
+                  <span className="skel h-3 w-20" />
+                  <span className="skel ml-auto h-3 w-24" />
+                </div>
+                <span className="skel block h-5 w-4/5" />
+                <span className="skel block h-3 w-full" />
+                <span className="skel block h-3 w-11/12" />
+                <div className="flex gap-2 pt-1">
+                  <span className="skel h-5 w-16" />
+                  <span className="skel h-5 w-20" />
+                  <span className="skel h-5 w-14" />
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="space-y-3 border-t border-tdline pt-4 xl:border-t-0 xl:border-l xl:pl-6 xl:pt-0">
+            <span className="skel block h-4 w-28" />
+            {[86, 68, 56, 42, 34].map((w, idx) => (
+              <div key={idx} className="grid grid-cols-[76px_1fr_32px] items-center gap-2.5 py-1">
+                <span className="skel h-3 w-full" />
+                <span className="skel h-2" style={{ width: `${w}%` }} />
+                <span className="skel h-3 w-full" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (variant === 'table') {
+    return (
+      <div role="status" aria-live="polite" className={`py-2 ${className}`}>
+        <StatusStrip label={label} />
+        <div className="border-y border-tdline divide-y divide-tdline">
+          <div className="grid grid-cols-[1.4fr_0.8fr_0.8fr_0.7fr_0.9fr] gap-3 py-2">
+            {[0, 1, 2, 3, 4].map((c) => (
+              <span key={c} className={`skel h-2.5 ${c === 0 ? 'w-14' : 'w-11 ml-auto'}`} />
+            ))}
+          </div>
+          {[0, 1, 2, 3, 4, 5].map((r) => (
+            <div key={r} className="grid grid-cols-[1.4fr_0.8fr_0.8fr_0.7fr_0.9fr] items-center gap-3 py-3">
+              <div className="space-y-1.5">
+                <span className="skel block h-3.5" style={{ width: `${58 + (r % 3) * 12}%` }} />
+                <span className="skel block h-2.5 w-16" />
+              </div>
+              <span className="skel ml-auto h-3.5 w-14" />
+              <span className="skel ml-auto h-3.5 w-12" />
+              <span className="skel ml-auto h-4 w-11" />
+              <span className="skel ml-auto h-3.5 w-16" />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (variant === 'split') {
+    return (
+      <div role="status" aria-live="polite" className={`py-1 ${className}`}>
+        <StatusStrip label={label} />
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(300px,0.9fr)_minmax(0,1.3fr)]">
+          {/* Left tabular column */}
+          <div className="divide-y divide-tdline border-y border-tdline">
+            {[0, 1, 2, 3, 4, 5].map((r) => (
+              <div key={r} className="flex items-center justify-between gap-3 py-3">
+                <div className="space-y-1.5 flex-1">
+                  <span className="skel block h-3.5" style={{ width: `${46 + (r % 3) * 14}%` }} />
+                  <span className="skel block h-2.5 w-24" />
+                </div>
+                <span className="skel h-4 w-12" />
+                <span className="skel h-4 w-14" />
+              </div>
+            ))}
+          </div>
+          {/* Right detail + chart silhouette */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="space-y-2">
+                <span className="skel block h-5 w-36" />
+                <span className="skel block h-3 w-56" />
+              </div>
+              <div className="flex gap-2">
+                <span className="skel h-7 w-16" />
+                <span className="skel h-7 w-14" />
+              </div>
+            </div>
+            <ChartSkeleton label="准备行情结构…" height={230} />
+            <div className="grid grid-cols-3 gap-3 border-t border-tdline pt-3">
+              <span className="skel h-12 w-full" />
+              <span className="skel h-12 w-full" />
+              <span className="skel h-12 w-full" />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* Default structured editorial block */
+  return (
+    <div role="status" aria-live="polite" className={`py-4 space-y-3.5 ${className}`}>
+      <StatusStrip label={label} />
+      <div className="space-y-2.5 border-t border-tdline pt-3.5">
+        <span className="skel block h-4 w-2/5" />
+        <span className="skel block h-3 w-full" />
+        <span className="skel block h-3 w-11/12" />
+        <span className="skel block h-3 w-3/4" />
+      </div>
     </div>
   );
 }

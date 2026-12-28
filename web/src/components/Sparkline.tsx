@@ -15,7 +15,11 @@ export function Sparkline({
   const colorClass = direction === 'up' ? 'text-up' : direction === 'down' ? 'text-down' : 'text-muted';
 
   if (loading) {
-    return <div className="flex h-[52px] items-center justify-end text-[11px] text-muted">加载走势…</div>;
+    return (
+      <div className="flex h-[52px] w-full items-end py-1" aria-label="加载走势中">
+        <div className="skel h-[38px] w-full" />
+      </div>
+    );
   }
   if (!points || points.length < 2) {
     return <div className="flex h-[52px] items-center justify-end text-[11px] text-muted">暂无走势</div>;
