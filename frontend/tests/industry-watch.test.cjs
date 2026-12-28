@@ -89,3 +89,16 @@ test('盘前预览明确标注行情基准日、观察目标日与首跑参考�
   assert.doesNotMatch(html, /<script>/);
   assert.doesNotMatch(html, /data-action="freeze"/);
 });
+
+test('页面提供联网同步按钮并调用 POST /api/industry-watch/sync', async()=>{
+  assert.match(read('industry-watch.html'), /data-action="liveSync"/);
+  const {node,payload,requests,click}=setup();
+  payload.result={solid:{accepted:3}};
+  payload.report.topics=[{key:'solid',name:'固态电池',market:{covered:22,size:22,missing:[],stocks:[],
+    windows:{'5':{index:null,industry:null},'20':{index:null,industry:null}}}}];
+  await flush();
+  await click('liveSync');
+  assert.deepEqual(requests[1], ['/api/industry-watch/sync','POST','no-store']);
+  assert.match(node('notice').textContent, /联网同步完成/);
+  assert.match(node('notice').textContent, /22\/22/);
+});

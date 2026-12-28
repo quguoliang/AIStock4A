@@ -32,11 +32,20 @@
   function clear() {
     choice=''; mode='pool'; selected=''; checked.clear();
   }
+  function setBusy(flag) {
+    busy = flag;
+    if (typeof document.querySelectorAll === 'function') {
+      for (const el of document.querySelectorAll('.tools button')) el.disabled = flag;
+    }
+  }
   async function request(action='', data={}) {
     if (busy) return;
     const id = ++requestId;
-    busy = !!action;
+    setBusy(!!action);
     $('error').hidden=true;
+    if (action==='sync') {
+      $('notice').textContent='正在联网同步最新收盘日线、公告与公开主题资讯，约需 20–40 秒，请稍候…';
+    }
     const url='/api/industry-watch'+(action?'/'+action:data.day?'?day='+encodeURIComponent(data.day):'');
     try {
       const res = await fetch(url, {cache:'no-store', ...(action ? {
@@ -50,7 +59,11 @@
       if (!topic()) key=model.topics[0].key;
       if (action==='verify') { clear(); selected=data.code; }
       if (action && action!=='freeze') $('modal').close();
-      $('notice').textContent = action==='collect' ? '本地整理完成。各主题新增线索 '+
+      const cov = (model.report?.topics || []).map(r=>`${r.name} ${r.market.covered}/${r.market.size}`).join('、');
+      $('notice').textContent = action==='sync' ? '联网同步完成。新增线索 '+
+        model.topics.map(t=>t.name+' '+(model.result[t.key]?.accepted ?? '已暂停')).join('，')+
+        (cov ? `；行情覆盖 ${cov}。` : '。')
+        : action==='collect' ? '本地整理完成。各主题新增线索 '+
         model.topics.map(t=>t.name+' '+(model.result[t.key]?.accepted ?? '已暂停')).join('，')+'。'
         : action==='verify' ? (model.result?'已保留复核记录。':'相同证据已归档。')
         : action==='topic' ? '订阅已更新。历史原稿保持不变。' : '';
@@ -59,7 +72,7 @@
     } catch (e) {
       const error=$('modal').open ? $('error') : $('notice');
       error.textContent=e.message; error.hidden=false;
-    } finally { if (id===requestId) busy=false; }
+    } finally { if (id===requestId) setBusy(false); }
   }
   function render() {
     $('workspace').hidden=false;
@@ -299,6 +312,7 @@
       case 'revise': review(current().find(e=>String(e.id)===id)); return;
       case 'review': review({},hints().find(e=>String(e.id)===selected)); return;
       case 'sync': await request('collect'); return;
+      case 'liveSync': await request('sync'); return;
       case 'freeze': await request('freeze'); return;
       case 'daily': await request('',{day:''}); return;
       case 'copy':

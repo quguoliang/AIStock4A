@@ -28,7 +28,7 @@
 - `--hithink` 是单独的联网入口，只在显式调用时运行，读取多频道快讯（A 股、公告、异动、美股、港股）、热门专题、订阅公司公告列表及重要公告正文摘要、个股资讯时间线，并默认联动公开财经主题检索（东财相关性检索 + 新浪滚动，可用 `--no-web` 关闭）与独立收盘日线缓存（`industry_watch/quotes/YYYY-MM-DD.json`，可用 `--no-quotes` 关闭，不修改全局 `snapshot/`）。未自动启用。
 - 主题筛选与去重使用本地规则。针对数据中心 800V 同时提及汽车与数据中心的混合句，按分句优先提取无汽车词的直接数据中心线索，同句并列时保留为「混合场景待核」，同时排除「同花顺数据中心」等行情统计误匹配。名称识别与风险词仅作辅助，不能独立判断原文真实性或订单归属。
 - 研究数据只写入 `industry_watch/<用户摘要>/archive.sqlite3`。没有自动清理、自动调度、通知投递、记账或下单逻辑。已保留本地资料不受原资讯模块清理影响。
-- API 为 `GET /api/industry-watch`（可选 `day`）和 `POST /api/industry-watch/{topic,collect,verify,freeze}`。网页的 collect 固定为本地整理。HTTP 请求不能打开联网采集或指定其他账户。
+- API 为 `GET /api/industry-watch`（可选 `day`）和 `POST /api/industry-watch/{topic,collect,verify,freeze,sync}`。网页的「整理本地资讯」调用 `collect`（仅离线读取本地资讯）；「联网同步」调用受登录鉴权和并发锁保护的 `sync`（显式拉取同花顺多频道快讯/公告/时间线、公开主题检索及独立收盘日线缓存，不写入实盘/模拟账本或触发推送）。HTTP 请求不能指定其他账户或触发消息发送。
 
 ## 日报口径
 

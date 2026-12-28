@@ -510,6 +510,30 @@ class IndustryWatch(unittest.TestCase):
             self.assertFalse((self.root/"astock.db").exists())
             self.assertEqual({p.name for p in self.root.iterdir()},{"snapshot","calendar","industry_watch"})
 
+    def test_api_live_sync_requires_auth_and_prevents_concurrent_runs(self):
+        request = SimpleNamespace(state=SimpleNamespace(user=None), app=SimpleNamespace(state=SimpleNamespace()))
+        with patch.object(api, "DATA_PATH", self.root), patch.dict(os.environ, STORAGE_READ="db"):
+            self.assertEqual(api.update("sync", request, {}).status_code, 401)
+            request.state.user = {"owner": "alpha"}
+            lock = api._owner_lock("user:alpha")
+            lock.acquire()
+            try:
+                self.assertEqual(api.update("sync", request, {}).status_code, 409)
+            finally:
+                lock.release()
+            src = Source()
+            fake_search = lambda _topics: ([news("广汽集团：全固态电池中试进展", "sync1", "2026-12-20 18:00")], [])
+            with patch.object(api, "_live_sync_options",
+                              return_value=dict(provider=src, web_search=fake_search, fetch_quotes=False)):
+                resp = api.update("sync", request, {"owner": "beta"})
+            self.assertEqual(resp.status_code, 200)
+            body = json.loads(resp.body)
+            self.assertTrue(body["started"])
+            self.assertGreaterEqual(body["result"]["solid"]["accepted"], 1)
+            request.state.user = {"owner": "beta"}
+            self.assertFalse(json.loads(api.overview(request).body)["started"])
+            self.assertFalse((self.root / "astock.db").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

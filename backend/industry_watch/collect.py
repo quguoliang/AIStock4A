@@ -1,6 +1,7 @@
 """独立主题检索。网页只允许读取已落盘的新闻，显式 CLI 才能访问资讯源。"""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 import html
 import inspect
@@ -239,87 +240,93 @@ def public_topic_search(topic_list, *, per_query=20, timeout=12):
 def pull(provider, codes, topic_list=None, web_search=None, now=None):
     """按公司取公告与时间线，另扫多频道快讯、热门专题和公开主题检索以发现池外公司。"""
     result, failed = [], []
-    flash_tags = getattr(provider, "FLASH_TAGS", None)
-    if isinstance(flash_tags, dict) and flash_tags:
-        tag_ids = [flash_tags[k] for k in _FLASH_ORDER if k in flash_tags]
-        if not tag_ids:
-            tag_ids = list(flash_tags.values())
-        any_flash = False
-        for tid in tag_ids:
+    web_pool = ThreadPoolExecutor(max_workers=1) if callable(web_search) else None
+    web_future = web_pool.submit(web_search, topic_list or []) if web_pool else None
+    try:
+        flash_tags = getattr(provider, "FLASH_TAGS", None)
+        if isinstance(flash_tags, dict) and flash_tags:
+            tag_ids = [flash_tags[k] for k in _FLASH_ORDER if k in flash_tags]
+            if not tag_ids:
+                tag_ids = list(flash_tags.values())
+            any_flash = False
+            for tid in tag_ids:
+                try:
+                    items = _call_opt(provider.news_flash, tag_id=tid)
+                    if not isinstance(items, list):
+                        raise ValueError()
+                    if items:
+                        any_flash = True
+                    for row in items:
+                        result.append(dict(row, code="", time=row.get("time") or row.get("date"),
+                                           channel="news_flash"))
+                except Exception:
+                    failed.append(f"news_flash {tid}")
+            if not any_flash and not any(f.startswith("news_flash") for f in failed):
+                failed.append("快讯为空")
+        else:
             try:
-                items = _call_opt(provider.news_flash, tag_id=tid)
+                items = provider.news_flash()
                 if not isinstance(items, list):
                     raise ValueError()
-                if items:
-                    any_flash = True
                 for row in items:
                     result.append(dict(row, code="", time=row.get("time") or row.get("date"),
                                        channel="news_flash"))
+                if not items:
+                    failed.append("快讯为空")
             except Exception:
-                failed.append(f"news_flash {tid}")
-        if not any_flash and not any(f.startswith("news_flash") for f in failed):
-            failed.append("快讯为空")
-    else:
-        try:
-            items = provider.news_flash()
-            if not isinstance(items, list):
-                raise ValueError()
-            for row in items:
-                result.append(dict(row, code="", time=row.get("time") or row.get("date"),
-                                   channel="news_flash"))
-            if not items:
-                failed.append("快讯为空")
-        except Exception:
-            failed.append("news_flash")
+                failed.append("news_flash")
 
-    if hasattr(provider, "news_topics"):
-        try:
-            for row in _call_opt(provider.news_topics, limit=10) or []:
-                normed = _normalize_topic_item(row)
-                if normed:
-                    result.append(normed)
-        except Exception:
-            failed.append("news_topics")
-
-    detail_fn = getattr(provider, "news_notice_detail", None)
-    detail_budget = 20
-    ref_day = (now or datetime.now(CN_TZ)).date()
-    recent_floor = (ref_day - timedelta(days=14)).isoformat()
-
-    for code in codes:
-        for method, kw in (("news_notices", {"limit": 20}), ("news_stock_timeline", {"size": 20})):
+        if hasattr(provider, "news_topics"):
             try:
-                items = _call_opt(getattr(provider, method), code, **kw)
-                if not isinstance(items, list):
-                    raise ValueError()
-                for row in items:
-                    item = dict(row, code=code, time=row.get("time") or row.get("date"),
-                                channel=method)
-                    if (method == "news_notices" and callable(detail_fn) and detail_budget > 0
-                            and not item.get("summary") and item.get("seq")
-                            and str(item.get("time") or "")[:10] >= recent_floor
-                            and _NOTICE_DETAIL_HINT.search(str(item.get("title") or ""))):
-                        detail_budget -= 1
-                        try:
-                            summary = _notice_summary(detail_fn(item["seq"]))
-                            if summary:
-                                item["summary"] = summary
-                        except Exception:
-                            pass
-                    result.append(item)
-            except Exception:  # 单只缺口不阻断其他公司，避免在日志里暴露凭据
-                failed.append(f"{method} {code}")
+                for row in _call_opt(provider.news_topics, limit=10) or []:
+                    normed = _normalize_topic_item(row)
+                    if normed:
+                        result.append(normed)
+            except Exception:
+                failed.append("news_topics")
 
-    if callable(web_search):
-        try:
-            extra_items, extra_failed = web_search(topic_list or [])
-            for row in extra_items or []:
-                result.append(dict(row, code=row.get("code") or "",
-                                   time=row.get("time") or row.get("date"),
-                                   channel=row.get("channel") or "topic_search"))
-            failed.extend(extra_failed or [])
-        except Exception:
-            failed.append("topic_search")
+        detail_fn = getattr(provider, "news_notice_detail", None)
+        detail_budget = 20
+        ref_day = (now or datetime.now(CN_TZ)).date()
+        recent_floor = (ref_day - timedelta(days=14)).isoformat()
+
+        for code in codes:
+            for method, kw in (("news_notices", {"limit": 20}), ("news_stock_timeline", {"size": 20})):
+                try:
+                    items = _call_opt(getattr(provider, method), code, **kw)
+                    if not isinstance(items, list):
+                        raise ValueError()
+                    for row in items:
+                        item = dict(row, code=code, time=row.get("time") or row.get("date"),
+                                    channel=method)
+                        if (method == "news_notices" and callable(detail_fn) and detail_budget > 0
+                                and not item.get("summary") and item.get("seq")
+                                and str(item.get("time") or "")[:10] >= recent_floor
+                                and _NOTICE_DETAIL_HINT.search(str(item.get("title") or ""))):
+                            detail_budget -= 1
+                            try:
+                                summary = _notice_summary(detail_fn(item["seq"]))
+                                if summary:
+                                    item["summary"] = summary
+                            except Exception:
+                                pass
+                        result.append(item)
+                except Exception:  # 单只缺口不阻断其他公司，避免在日志里暴露凭据
+                    failed.append(f"{method} {code}")
+
+        if web_future is not None:
+            try:
+                extra_items, extra_failed = web_future.result()
+                for row in extra_items or []:
+                    result.append(dict(row, code=row.get("code") or "",
+                                       time=row.get("time") or row.get("date"),
+                                       channel=row.get("channel") or "topic_search"))
+                failed.extend(extra_failed or [])
+            except Exception:
+                failed.append("topic_search")
+    finally:
+        if web_pool is not None:
+            web_pool.shutdown(wait=False)
 
     return result, failed
 

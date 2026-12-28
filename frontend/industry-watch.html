@@ -9,12 +9,13 @@
 <link rel="stylesheet" href="/static/workspace.css?v=1">
 <link rel="stylesheet" href="/static/industry-watch.css?v=1">
 <script src="/static/auth.js"></script>
-<script defer src="/static/industry-watch.js?v=1"></script>
+<script defer src="/static/industry-watch.js?v=2"></script>
 </head>
 <body>
 <header><div class="wrap bar">
   <a href="/" class="back">← 首页</a><h1>行业追踪</h1>
-  <div class="tools"><button data-action="sync">整理本地资讯</button>
+  <div class="tools"><button data-action="liveSync" title="联网拉取最新收盘日线、公告与公开主题资讯">联网同步</button>
+    <button data-action="sync">整理本地资讯</button>
     <button class="primary" data-action="daily">飞书日报预览</button></div>
 </div></header>
 <main class="wrap">
