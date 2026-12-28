@@ -160,8 +160,11 @@ def quotes(root, codes, day, previous, at):
                     chg20=m.get("chg20") if number(m.get("chg20")) else None,
                 )
 
-    # 若全局快照未更新或有成分缺口，回退到行业追踪独立的收盘日线缓存
-    if not result["ready"] or codes.difference(result["stocks"]):
+    # 若全局快照未更新、有成分缺口或缺少 5/20 日参考涨幅，用行业追踪独立收盘日线缓存补齐
+    need_cache = (not result["ready"] or bool(codes.difference(result["stocks"]))
+                  or result["index5"] is None or result["index20"] is None
+                  or any(s.get("chg5") is None or s.get("chg20") is None for s in result["stocks"].values()))
+    if need_cache:
         cached = read(quote_cache_path(root, day))
         if _post_close_cache(cached, day, at):
             result["date"] = day
@@ -173,7 +176,14 @@ def quotes(root, codes, day, previous, at):
             if result["index20"] is None and number(cached.get("index20")):
                 result["index20"] = cached["index20"]
             for code, row in (cached.get("stocks") or {}).items():
-                if code not in codes or code in result["stocks"] or not isinstance(row, dict):
+                if code not in codes or not isinstance(row, dict):
+                    continue
+                if code in result["stocks"]:
+                    existing = result["stocks"][code]
+                    if existing.get("chg5") is None and number(row.get("chg5")):
+                        existing["chg5"] = row["chg5"]
+                    if existing.get("chg20") is None and number(row.get("chg20")):
+                        existing["chg20"] = row["chg20"]
                     continue
                 if not number(row.get("close")) or row["close"] <= 0 or not number(row.get("chg")):
                     continue
