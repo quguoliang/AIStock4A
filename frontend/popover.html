@@ -1478,6 +1478,8 @@
     }, 30);
   }
 
+  const lastChartSig = { stage: '', board: '', pnl: '' };
+  let popoverVisible = true;
   function ensureChart(key, elId) {
     if (typeof echarts === 'undefined') return null;
     const el = $(elId);
@@ -1485,34 +1487,17 @@
     if (!charts[key] || charts[key].getDom() !== el) {
       if (charts[key]) charts[key].dispose();
       charts[key] = echarts.init(el, null, { renderer: 'svg' });
+      lastChartSig[key] = '';
     }
     return charts[key];
   }
 
-  // ---- Market Tab ----
-  function renderMarket() {
-    const m = state.market;
-    if (!m) {
-      $('indexKpi').innerHTML = '';
-      $('topSectors').innerHTML = '<div class="empty">暂无大盘快照，可在「服务」页执行一次快速同步。</div>';
-      return;
-    }
-
+  function renderIndexKpiStrip(m) {
     const gen = safeTimeHHMM(m.generated_at);
     const lq = state.native.liveQuote;
     let meta = '数据日 ' + (m.date || '—') + (gen ? ' · 快照 ' + gen : '');
     if (lq && lq.isLive && lq.time) meta += ' · 上证实时 ' + lq.time;
     $('marketMeta').textContent = meta;
-
-    const reg = state.alertStatus && state.alertStatus.regime;
-    const regEl = $('marketRegime');
-    if (reg && reg.label) {
-      regEl.style.display = 'inline-flex';
-      regEl.className = 'badge ' + stageCls(reg.stage);
-      regEl.textContent = (reg.summary || reg.label) + (reg.cap_pct != null ? ' · 仓位≤' + reg.cap_pct + '%' : '');
-    } else {
-      regEl.style.display = 'none';
-    }
 
     const shortNames = { '上证指数': '上证', '深证成指': '深成', '创业板指': '创业板', '科创50': '科创50' };
     const indices = (m.indices || []).slice(0, 4);
@@ -1532,6 +1517,28 @@
         <div class="kpi-sub num ${chgCls(chg)}">${esc(fmtPct(chg))}</div>
       </div>`;
     }).join('');
+  }
+
+  // ---- Market Tab ----
+  function renderMarket() {
+    const m = state.market;
+    if (!m) {
+      $('indexKpi').innerHTML = '';
+      $('topSectors').innerHTML = '<div class="empty">暂无大盘快照，可在「服务」页执行一次快速同步。</div>';
+      return;
+    }
+
+    renderIndexKpiStrip(m);
+
+    const reg = state.alertStatus && state.alertStatus.regime;
+    const regEl = $('marketRegime');
+    if (reg && reg.label) {
+      regEl.style.display = 'inline-flex';
+      regEl.className = 'badge ' + stageCls(reg.stage);
+      regEl.textContent = (reg.summary || reg.label) + (reg.cap_pct != null ? ' · 仓位≤' + reg.cap_pct + '%' : '');
+    } else {
+      regEl.style.display = 'none';
+    }
 
     const isSent = state.marketMode === 'sentiment';
     $('marketChartWrap').style.display = isSent ? 'none' : 'block';
@@ -1546,47 +1553,51 @@
       if (c) {
         const labels = ['S1 筑底', 'S2 上升', 'S3 顶部', 'S4 下跌'];
         const colors = [cssVar('--s1'), cssVar('--s2'), cssVar('--s3'), cssVar('--s4')];
-        const vals = [1, 2, 3, 4].map((st, i) => {
+        const counts = [1, 2, 3, 4].map((st) => {
           const hit = dist.find((d) => Number(d.stage) === st);
-          const cnt = hit ? Number(hit.count) || 0 : 0;
-          return { value: cnt, itemStyle: { color: colors[i], borderRadius: [5, 5, 0, 0] } };
+          return hit ? Number(hit.count) || 0 : 0;
         });
-        c.setOption({
-          animationDuration: 260,
-          grid: { left: 30, right: 10, top: 20, bottom: 24 },
-          tooltip: {
-            trigger: 'axis',
-            axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(128,128,128,0.08)' } },
-            backgroundColor: cssVar('--tooltip-bg'),
-            borderColor: cssVar('--tooltip-line'),
-            textStyle: { color: cssVar('--text'), fontSize: 11 },
-            formatter: (params) => {
-              const p = params[0];
-              const pct = totalSec ? ((p.value / totalSec) * 100).toFixed(1) : '0.0';
-              return `${esc(p.name)}<br/>数量：<b>${p.value}</b>（${pct}%）`;
+        const sig = document.documentElement.dataset.theme + '|' + counts.join(',') + '|' + totalSec;
+        if (lastChartSig.stage !== sig) {
+          const vals = counts.map((cnt, i) => ({ value: cnt, itemStyle: { color: colors[i], borderRadius: [5, 5, 0, 0] } }));
+          c.setOption({
+            animation: false,
+            grid: { left: 30, right: 10, top: 20, bottom: 24 },
+            tooltip: {
+              trigger: 'axis',
+              axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(128,128,128,0.08)' } },
+              backgroundColor: cssVar('--tooltip-bg'),
+              borderColor: cssVar('--tooltip-line'),
+              textStyle: { color: cssVar('--text'), fontSize: 11 },
+              formatter: (params) => {
+                const p = params[0];
+                const pct = totalSec ? ((p.value / totalSec) * 100).toFixed(1) : '0.0';
+                return `${esc(p.name)}<br/>数量：<b>${p.value}</b>（${pct}%）`;
+              },
             },
-          },
-          xAxis: {
-            type: 'category',
-            data: labels,
-            axisLine: { lineStyle: { color: cssVar('--line') } },
-            axisTick: { show: false },
-            axisLabel: { color: cssVar('--muted'), fontSize: 10.5 },
-          },
-          yAxis: {
-            type: 'value',
-            splitNumber: 3,
-            axisLabel: { color: cssVar('--muted'), fontSize: 10 },
-            splitLine: { lineStyle: { color: cssVar('--line-soft'), type: 'dashed' } },
-          },
-          series: [{
-            type: 'bar',
-            barWidth: 34,
-            data: vals,
-            label: { show: true, position: 'top', color: cssVar('--text-2'), fontSize: 11, fontWeight: 600 },
-          }],
-        }, true);
-        c.resize();
+            xAxis: {
+              type: 'category',
+              data: labels,
+              axisLine: { lineStyle: { color: cssVar('--line') } },
+              axisTick: { show: false },
+              axisLabel: { color: cssVar('--muted'), fontSize: 10.5 },
+            },
+            yAxis: {
+              type: 'value',
+              splitNumber: 3,
+              axisLabel: { color: cssVar('--muted'), fontSize: 10 },
+              splitLine: { lineStyle: { color: cssVar('--line-soft'), type: 'dashed' } },
+            },
+            series: [{
+              type: 'bar',
+              barWidth: 34,
+              data: vals,
+              label: { show: true, position: 'top', color: cssVar('--text-2'), fontSize: 11, fontWeight: 600 },
+            }],
+          }, true);
+          c.resize();
+          if ($('stageChart').clientWidth > 0) lastChartSig.stage = sig;
+        }
       }
     } else {
       const s = m.sentiment || {};
@@ -1608,44 +1619,48 @@
       const bc = ensureChart('board', 'boardChart');
       const bs = s.board_stats || [];
       if (bc) {
-        const mapName = { one: '首板', two: '2板', three: '3板', four: '4板', five_plus: '5板+' };
-        bc.setOption({
-          animationDuration: 240,
-          grid: { left: 26, right: 10, top: 18, bottom: 22 },
-          tooltip: {
-            trigger: 'axis',
-            backgroundColor: cssVar('--tooltip-bg'),
-            borderColor: cssVar('--tooltip-line'),
-            textStyle: { color: cssVar('--text'), fontSize: 11 },
-            formatter: (params) => {
-              const p = params[0];
-              const row = bs[p.dataIndex] || {};
-              const pr = row.promotion_rate != null ? `<br/>晋级率：${(row.promotion_rate * 100).toFixed(0)}%` : '';
-              return `${esc(p.name)}：<b>${p.value}</b> 家${pr}`;
+        const bSig = document.documentElement.dataset.theme + '|' + bs.map((b) => (b.board_level || '') + ':' + (b.stock_count || 0)).join(',');
+        if (lastChartSig.board !== bSig) {
+          const mapName = { one: '首板', two: '2板', three: '3板', four: '4板', five_plus: '5板+' };
+          bc.setOption({
+            animation: false,
+            grid: { left: 26, right: 10, top: 18, bottom: 22 },
+            tooltip: {
+              trigger: 'axis',
+              backgroundColor: cssVar('--tooltip-bg'),
+              borderColor: cssVar('--tooltip-line'),
+              textStyle: { color: cssVar('--text'), fontSize: 11 },
+              formatter: (params) => {
+                const p = params[0];
+                const row = bs[p.dataIndex] || {};
+                const pr = row.promotion_rate != null ? `<br/>晋级率：${(row.promotion_rate * 100).toFixed(0)}%` : '';
+                return `${esc(p.name)}：<b>${p.value}</b> 家${pr}`;
+              },
             },
-          },
-          xAxis: {
-            type: 'category',
-            data: bs.map((b) => mapName[b.board_level] || b.board_level),
-            axisLine: { lineStyle: { color: cssVar('--line') } },
-            axisTick: { show: false },
-            axisLabel: { color: cssVar('--muted'), fontSize: 10.5 },
-          },
-          yAxis: {
-            type: 'value',
-            splitNumber: 2,
-            axisLabel: { color: cssVar('--muted'), fontSize: 10 },
-            splitLine: { lineStyle: { color: cssVar('--line-soft'), type: 'dashed' } },
-          },
-          series: [{
-            type: 'bar',
-            barWidth: 26,
-            data: bs.map((b) => Number(b.stock_count) || 0),
-            itemStyle: { color: cssVar('--up'), borderRadius: [4, 4, 0, 0] },
-            label: { show: true, position: 'top', color: cssVar('--text-2'), fontSize: 10.5 },
-          }],
-        }, true);
-        bc.resize();
+            xAxis: {
+              type: 'category',
+              data: bs.map((b) => mapName[b.board_level] || b.board_level),
+              axisLine: { lineStyle: { color: cssVar('--line') } },
+              axisTick: { show: false },
+              axisLabel: { color: cssVar('--muted'), fontSize: 10.5 },
+            },
+            yAxis: {
+              type: 'value',
+              splitNumber: 2,
+              axisLabel: { color: cssVar('--muted'), fontSize: 10 },
+              splitLine: { lineStyle: { color: cssVar('--line-soft'), type: 'dashed' } },
+            },
+            series: [{
+              type: 'bar',
+              barWidth: 26,
+              data: bs.map((b) => Number(b.stock_count) || 0),
+              itemStyle: { color: cssVar('--up'), borderRadius: [4, 4, 0, 0] },
+              label: { show: true, position: 'top', color: cssVar('--text-2'), fontSize: 10.5 },
+            }],
+          }, true);
+          bc.resize();
+          if ($('boardChart').clientWidth > 0) lastChartSig.board = bSig;
+        }
       }
     }
 
@@ -1862,43 +1877,47 @@
         $('pnlChartHint').textContent = hist[hist.length - 1].date ? '截至 ' + hist[hist.length - 1].date.slice(5) : '';
         const c = ensureChart('pnl', 'pnlChart');
         if (c) {
-          c.setOption({
-            animationDuration: 240,
-            grid: { left: 42, right: 8, top: 14, bottom: 22 },
-            tooltip: {
-              trigger: 'axis',
-              backgroundColor: cssVar('--tooltip-bg'),
-              borderColor: cssVar('--tooltip-line'),
-              textStyle: { color: cssVar('--text'), fontSize: 11 },
-              formatter: (params) => {
-                const p = params[0];
-                const rec = hist[p.dataIndex] || {};
-                return `${esc(rec.date || p.name)}<br/>当日：<b>${esc(fmtMoney(rec.day_pnl))}</b>`;
+          const pSig = document.documentElement.dataset.theme + '|' + hist.map((h) => (h.date || '') + ':' + (h.day_pnl || 0)).join(',');
+          if (lastChartSig.pnl !== pSig) {
+            c.setOption({
+              animation: false,
+              grid: { left: 42, right: 8, top: 14, bottom: 22 },
+              tooltip: {
+                trigger: 'axis',
+                backgroundColor: cssVar('--tooltip-bg'),
+                borderColor: cssVar('--tooltip-line'),
+                textStyle: { color: cssVar('--text'), fontSize: 11 },
+                formatter: (params) => {
+                  const p = params[0];
+                  const rec = hist[p.dataIndex] || {};
+                  return `${esc(rec.date || p.name)}<br/>当日：<b>${esc(fmtMoney(rec.day_pnl))}</b>`;
+                },
               },
-            },
-            xAxis: {
-              type: 'category',
-              data: hist.map((h) => String(h.date || '').slice(5)),
-              axisLine: { lineStyle: { color: cssVar('--line') } },
-              axisTick: { show: false },
-              axisLabel: { color: cssVar('--muted'), fontSize: 9.5 },
-            },
-            yAxis: {
-              type: 'value',
-              splitNumber: 2,
-              axisLabel: { color: cssVar('--muted'), fontSize: 9.5, formatter: (v) => fmtMoney(v) },
-              splitLine: { lineStyle: { color: cssVar('--line-soft'), type: 'dashed' } },
-            },
-            series: [{
-              type: 'bar',
-              barMaxWidth: 20,
-              data: hist.map((h) => {
-                const v = Number(h.day_pnl) || 0;
-                return { value: v, itemStyle: { color: v >= 0 ? cssVar('--up') : cssVar('--down'), borderRadius: v >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3] } };
-              }),
-            }],
-          }, true);
-          c.resize();
+              xAxis: {
+                type: 'category',
+                data: hist.map((h) => String(h.date || '').slice(5)),
+                axisLine: { lineStyle: { color: cssVar('--line') } },
+                axisTick: { show: false },
+                axisLabel: { color: cssVar('--muted'), fontSize: 9.5 },
+              },
+              yAxis: {
+                type: 'value',
+                splitNumber: 2,
+                axisLabel: { color: cssVar('--muted'), fontSize: 9.5, formatter: (v) => fmtMoney(v) },
+                splitLine: { lineStyle: { color: cssVar('--line-soft'), type: 'dashed' } },
+              },
+              series: [{
+                type: 'bar',
+                barMaxWidth: 20,
+                data: hist.map((h) => {
+                  const v = Number(h.day_pnl) || 0;
+                  return { value: v, itemStyle: { color: v >= 0 ? cssVar('--up') : cssVar('--down'), borderRadius: v >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3] } };
+                }),
+              }],
+            }, true);
+            c.resize();
+            if ($('pnlChart').clientWidth > 0) lastChartSig.pnl = pSig;
+          }
         }
       } else {
         chartCard.style.display = 'none';
@@ -2107,8 +2126,13 @@
       logEl.classList.add('hidden');
     }
 
-    if (running && !state.syncTimer) {
+    if (running && popoverVisible && !document.hidden && !state.syncTimer) {
       state.syncTimer = setInterval(async () => {
+        if (!popoverVisible || document.hidden) {
+          clearInterval(state.syncTimer);
+          state.syncTimer = null;
+          return;
+        }
         try {
           const r = await api('/api/sync/status');
           state.sync = r.data;
@@ -2121,7 +2145,7 @@
           }
         } catch (_) {}
       }, 2500);
-    } else if (!running && state.syncTimer) {
+    } else if ((!running || !popoverVisible || document.hidden) && state.syncTimer) {
       clearInterval(state.syncTimer);
       state.syncTimer = null;
     }
@@ -2441,10 +2465,11 @@
   window.__onNativeState = function (payload) {
     if (!payload || typeof payload !== 'object') return;
     Object.assign(state.native, payload);
+    if (!popoverVisible || document.hidden) return;
     updateHeaderAndFooter();
     applyNativePrefs();
     updateAlertBadge();
-    if (state.tab === 'market' && state.market) renderMarket();
+    if (state.tab === 'market' && state.market) renderIndexKpiStrip(state.market);
     if (state.tab === 'alerts') renderAlerts();
     if (state.tab === 'service') renderService();
   };
@@ -2456,9 +2481,25 @@
   };
 
   window.__onPopoverOpen = function () {
+    popoverVisible = true;
     if (state.tab === 'alerts') postNative('clearUnread');
     refreshAll(false);
   };
+
+  window.__onPopoverClose = function () {
+    popoverVisible = false;
+    if (state.syncTimer) {
+      clearInterval(state.syncTimer);
+      state.syncTimer = null;
+    }
+  };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && state.syncTimer) {
+      clearInterval(state.syncTimer);
+      state.syncTimer = null;
+    }
+  });
 
   window.__onSwitchTab = function (tab) {
     switchTab(tab);

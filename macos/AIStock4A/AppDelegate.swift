@@ -23,19 +23,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private var appearanceObservation: NSKeyValueObservation?
     private var panel: FloatingPanel!
     private var panelContainer: NSView!
-    private var webView: WKWebView!
+    private var webView: WKWebView?
+    private var idleUnloadTimer: Timer?
     private var globalClickMonitor: Any?
     private var localKeyMonitor: Any?
     private var sigTermSource: DispatchSourceSignal?
     private var sigIntSource: DispatchSourceSignal?
 
     private let panelDefaultSize = NSSize(width: 476, height: 604)
+    private let webViewIdleUnloadDelay: TimeInterval = 30.0
     private var isDarkTheme = true
     private var webLoadedRemote = false
     private var webReady = false
     private var showingServerConfig = false
     private var pendingTab: String?
     private var lastFallbackSignature: String?
+    private var lastStatusBarSignature: String?
     private var lastClosedByGlobalAt: Date = .distantPast
     private var lastClosedByGlobalPoint: NSPoint = .zero
 
@@ -82,13 +85,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             object: nil
         )
 
-        renderFallbackPage()
+        // 延迟创建 WKWebView：启动时零 WebKit 辅助进程，首次点击菜单栏才加载。
         server.start()
         updateStatusBar()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         stopEventMonitors()
+        teardownWebView()
         server.stopOwned(wait: true)
     }
 
@@ -196,7 +200,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             }
         }
 
-        button.attributedTitle = attr
+        let barSig = "\(isDark)|\(attr.string)|\(server.status.rawValue)|\(server.unreadCount)|\(server.stale)|\(server.isSyncRunning)|\(server.liveQuote?.chg ?? 0)"
+        if lastStatusBarSignature != barSig {
+            lastStatusBarSignature = barSig
+            button.attributedTitle = attr
+        }
 
         var tipParts = ["AIStock4A"]
         switch server.status {
@@ -221,7 +229,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         case .stopped:
             tipParts.append("已停止")
         }
-        button.toolTip = tipParts.joined(separator: " · ")
+        let newTip = tipParts.joined(separator: " · ")
+        if button.toolTip != newTip {
+            button.toolTip = newTip
+        }
     }
 
     @objc private func handleStatusBarClick(_ sender: NSStatusBarButton) {
@@ -326,7 +337,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     @objc private func menuShowPopover() { showPopover(fromClick: false, clickPoint: nil) }
     @objc private func menuRefresh() {
         server.pollNow(forceQuote: true)
-        if webReady { evalJS("window.__onPopoverOpen && window.__onPopoverOpen();") }
+        if panel.isVisible && webReady { evalJS("window.__onPopoverOpen && window.__onPopoverOpen();") }
     }
     @objc private func menuQuickSync() {
         server.triggerQuickSync(mode: "quick") { [weak self] started, reason in
@@ -338,7 +349,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     @objc private func menuRestart() {
         webLoadedRemote = false
         webReady = false
-        renderFallbackPage()
+        lastFallbackSignature = nil
+        if panel.isVisible { renderFallbackPage() }
         server.restart()
     }
     @objc private func menuToggleLaunch() { applyPref(key: "launchAtLogin", value: !LaunchAgentManager.isEnabled) }
@@ -362,33 +374,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         webReady = false
         lastFallbackSignature = nil
         server.logout()
-        renderFallbackPage()
+        if panel.isVisible { renderFallbackPage() }
     }
     @objc private func menuQuit() { NSApp.terminate(nil) }
 
-    // MARK: - Floating Panel & WebView
+    // MARK: - Floating Panel & Lazy WebView
 
     private func setupWebViewAndPopover() {
-        let contentController = WKUserContentController()
-        contentController.add(WeakScriptMessageHandler(delegate: self), name: "aistock")
-
-        let config = WKWebViewConfiguration()
-        config.userContentController = contentController
-        config.websiteDataStore = .default()
-        config.preferences.javaScriptCanOpenWindowsAutomatically = false
-
         let initRect = NSRect(origin: .zero, size: panelDefaultSize)
-        webView = WKWebView(frame: initRect, configuration: config)
-        webView.navigationDelegate = self
-        webView.autoresizingMask = [.width, .height]
-        webView.setValue(false, forKey: "drawsBackground")
-
         panelContainer = NSView(frame: initRect)
         panelContainer.wantsLayer = true
         panelContainer.layer?.cornerRadius = 12
         panelContainer.layer?.masksToBounds = true
         panelContainer.layer?.borderWidth = 1
-        panelContainer.addSubview(webView)
         applyPanelChrome()
 
         panel = FloatingPanel(
@@ -407,6 +405,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
         panel.contentView = panelContainer
+    }
+
+    @discardableResult
+    private func ensureWebView() -> WKWebView {
+        if let existing = webView { return existing }
+        let contentController = WKUserContentController()
+        contentController.add(WeakScriptMessageHandler(delegate: self), name: "aistock")
+
+        let config = WKWebViewConfiguration()
+        config.userContentController = contentController
+        config.websiteDataStore = .default()
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+
+        let wv = WKWebView(frame: panelContainer.bounds, configuration: config)
+        wv.navigationDelegate = self
+        wv.autoresizingMask = [.width, .height]
+        wv.setValue(false, forKey: "drawsBackground")
+        panelContainer.addSubview(wv)
+        webView = wv
+        return wv
+    }
+
+    private func scheduleIdleWebViewUnload() {
+        idleUnloadTimer?.invalidate()
+        let timer = Timer(timeInterval: webViewIdleUnloadDelay, repeats: false) { [weak self] _ in
+            guard let self = self, !self.panel.isVisible else { return }
+            self.teardownWebView()
+        }
+        timer.tolerance = 5.0
+        RunLoop.main.add(timer, forMode: .common)
+        idleUnloadTimer = timer
+    }
+
+    private func teardownWebView() {
+        idleUnloadTimer?.invalidate()
+        idleUnloadTimer = nil
+        guard let wv = webView else { return }
+        wv.stopLoading()
+        wv.navigationDelegate = nil
+        wv.configuration.userContentController.removeScriptMessageHandler(forName: "aistock")
+        wv.configuration.userContentController.removeAllUserScripts()
+        wv.removeFromSuperview()
+        webView = nil
+        webLoadedRemote = false
+        webReady = false
+        lastFallbackSignature = nil
     }
 
     private func applyPanelChrome() {
@@ -509,7 +553,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     private func showPopover(fromClick: Bool = false, clickPoint: NSPoint? = nil) {
+        idleUnloadTimer?.invalidate()
+        idleUnloadTimer = nil
         refreshNotificationAuth()
+        _ = ensureWebView()
         let frame = computePanelFrame(fromClick: fromClick, clickPoint: clickPoint)
         panel.setFrame(frame, display: true)
         panel.invalidateShadow()
@@ -533,6 +580,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             panel.alphaValue = 1
             panel.makeKey()
         }
+        server.setPopoverVisible(true)
 
         if showingServerConfig {
             renderFallbackPage()
@@ -553,13 +601,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     private func closePopover() {
+        if webReady {
+            evalJS("window.__onPopoverClose && window.__onPopoverClose();")
+        }
         if panel.isVisible {
             panel.orderOut(nil)
             panel.alphaValue = 1
         }
         statusItem?.button?.highlight(false)
         server.setViewingAlertsTab(false)
+        server.setPopoverVisible(false)
         stopEventMonitors()
+        if webView != nil {
+            scheduleIdleWebViewUnload()
+        }
     }
 
     private func startEventMonitors() {
@@ -604,7 +659,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     private func installAuthUserScript() {
-        let controller = webView.configuration.userContentController
+        guard let wv = webView else { return }
+        let controller = wv.configuration.userContentController
         controller.removeAllUserScripts()
         guard let jsonStr = server.authSession?.webStorageJSONString,
               let encoded = try? JSONSerialization.data(withJSONObject: [jsonStr]),
@@ -624,13 +680,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private func loadRemotePopover() {
         let token = Int(Date().timeIntervalSince1970)
         guard let url = URL(string: "\(server.endpoint.baseURLString)/static/popover.html?v=\(token)") else { return }
+        let wv = ensureWebView()
         installAuthUserScript()
         showingServerConfig = false
         webLoadedRemote = true
         webReady = false
         lastFallbackSignature = nil
         let req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 12)
-        webView.load(req)
+        wv.load(req)
     }
 
     private func renderFallbackPage() {
@@ -780,7 +837,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         \(extraJS)
         </script></body></html>
         """
-        webView.loadHTMLString(html, baseURL: nil)
+        let wv = ensureWebView()
+        wv.loadHTMLString(html, baseURL: nil)
     }
 
     private func escapeHTML(_ s: String) -> String {
@@ -794,7 +852,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if (error as NSError).code == NSURLErrorCancelled { return }
         webLoadedRemote = false
         webReady = false
-        renderFallbackPage()
+        if panel.isVisible {
+            renderFallbackPage()
+        }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
@@ -831,10 +891,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         switch action {
         case "ready":
             webReady = true
-            pushNativeState()
-            if let tab = pendingTab {
-                pendingTab = nil
-                switchWebTab(tab)
+            if panel.isVisible {
+                pushNativeState()
+                if let tab = pendingTab {
+                    pendingTab = nil
+                    switchWebTab(tab)
+                }
+            } else {
+                evalJS("window.__onPopoverClose && window.__onPopoverClose();")
             }
         case "openExternal":
             if let path = body["path"] as? String {
@@ -962,19 +1026,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     private func pushNativeState() {
-        guard webReady,
+        guard panel.isVisible, webReady, webView != nil,
               let data = try? JSONSerialization.data(withJSONObject: server.statePayload()),
               let json = String(data: data, encoding: .utf8) else { return }
         evalJS("window.__onNativeState && window.__onNativeState(\(json));")
     }
 
     private func switchWebTab(_ tab: String) {
-        guard ["market", "alerts", "portfolio", "news", "service"].contains(tab) else { return }
+        guard panel.isVisible, ["market", "alerts", "portfolio", "news", "service"].contains(tab) else { return }
         evalJS("window.__onSwitchTab && window.__onSwitchTab('\(tab)');")
     }
 
     private func evalJS(_ script: String) {
-        webView.evaluateJavaScript(script, completionHandler: nil)
+        webView?.evaluateJavaScript(script, completionHandler: nil)
     }
 
     // MARK: - Server Callbacks
@@ -983,6 +1047,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         server.onStateChange = { [weak self] in
             guard let self = self else { return }
             self.updateStatusBar()
+            guard self.panel.isVisible else { return }
             if self.showingServerConfig { return }
             if self.server.status == .authRequired {
                 self.webLoadedRemote = false
@@ -1001,7 +1066,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         server.onAuthChange = { [weak self] in
             guard let self = self else { return }
             self.installAuthUserScript()
-            guard self.webReady else { return }
+            guard self.panel.isVisible, self.webReady else { return }
             if let jsonStr = self.server.authSession?.webStorageJSONString,
                let encoded = try? JSONSerialization.data(withJSONObject: [jsonStr]),
                let lit = String(data: encoded, encoding: .utf8) {
@@ -1011,7 +1076,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             }
         }
         server.onServerReady = { [weak self] in
-            guard let self = self, !self.showingServerConfig else { return }
+            guard let self = self, self.panel.isVisible, !self.showingServerConfig else { return }
             if !self.webLoadedRemote {
                 self.loadRemotePopover()
             } else {

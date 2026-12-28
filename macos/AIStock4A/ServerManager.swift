@@ -69,6 +69,7 @@ final class ServerManager {
     private(set) var unreadCount = 0
     private(set) var isSyncRunning = false
     private(set) var isViewingAlertsTab = false
+    private(set) var isPopoverVisible = false
     private(set) var notificationAuth = "unknown"
 
     var onStateChange: (() -> Void)?
@@ -90,11 +91,16 @@ final class ServerManager {
     private var lastAlertPollAt: Date = .distantPast
     private var lastCalendarPollAt: Date = .distantPast
     private var isTradingDay: Bool?
+    private var isSystemAsleep = false
+    private var isDisplayAsleep = false
+    private var isScreenLocked = false
+    private var lastEmittedStateKey: String?
 
     private let session: URLSession = {
         let cfg = URLSessionConfiguration.ephemeral
         cfg.timeoutIntervalForRequest = 6.0
         cfg.timeoutIntervalForResource = 12.0
+        cfg.httpMaximumConnectionsPerHost = 2
         cfg.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         return URLSession(configuration: cfg)
     }()
@@ -131,7 +137,15 @@ final class ServerManager {
     func setNotificationAuth(_ auth: String) {
         guard notificationAuth != auth else { return }
         notificationAuth = auth
-        onStateChange?()
+        emitStateChange()
+    }
+
+    func setPopoverVisible(_ visible: Bool) {
+        guard isPopoverVisible != visible else { return }
+        isPopoverVisible = visible
+        if status == .running {
+            scheduleNextPoll()
+        }
     }
 
     func setViewingAlertsTab(_ viewing: Bool) {
@@ -142,6 +156,41 @@ final class ServerManager {
     func clearUnread() {
         guard unreadCount != 0 else { return }
         unreadCount = 0
+        emitStateChange()
+    }
+
+    private func computeStateKey() -> String {
+        let qStr: String
+        if let q = liveQuote {
+            qStr = String(format: "%@|%.2f|%.2f|%@|%d", q.code, q.price, q.chg, q.time, q.isLive ? 1 : 0)
+        } else {
+            qStr = ""
+        }
+        return [
+            status.rawValue,
+            endpoint.baseURLString,
+            isRemote ? "1" : "0",
+            attachedExternal ? "1" : "0",
+            serverAuthEnabled ? "1" : "0",
+            serverAuthRequired ? "1" : "0",
+            authSession?.username ?? "",
+            stale ? "1" : "0",
+            staleFile ?? "",
+            qStr,
+            String(unreadCount),
+            isSyncRunning ? "1" : "0",
+            notificationAuth,
+            lastError ?? "",
+            prefs.showIndexInMenuBar ? "1" : "0",
+            prefs.desktopNotifications ? "1" : "0",
+            prefs.preventIdleSleep ? "1" : "0",
+        ].joined(separator: "\u{1F}")
+    }
+
+    private func emitStateChange(force: Bool = false) {
+        let key = computeStateKey()
+        if !force && key == lastEmittedStateKey { return }
+        lastEmittedStateKey = key
         onStateChange?()
     }
 
@@ -175,7 +224,7 @@ final class ServerManager {
         prefs.remoteServerURL = trimmed
         status = .stopped
         onAuthChange?()
-        onStateChange?()
+        emitStateChange(force: true)
         start()
     }
 
@@ -231,7 +280,7 @@ final class ServerManager {
                 status = .error
                 lastError = "远程服务器地址格式无效：\(raw)"
                 updateSleepAssertion()
-                onStateChange?()
+                emitStateChange(force: true)
                 return
             }
             isRemote = true
@@ -247,7 +296,7 @@ final class ServerManager {
             let gen = generation
             updateSleepAssertion()
             onAuthChange?()
-            onStateChange?()
+            emitStateChange(force: true)
 
             checkHealthWithError(timeout: 5.0) { [weak self] ok, info, err in
                 DispatchQueue.main.async {
@@ -260,7 +309,7 @@ final class ServerManager {
                         self.status = .error
                         self.lastError = Self.formatNetworkError(err, baseURL: remote.baseURLString)
                         self.updateSleepAssertion()
-                        self.onStateChange?()
+                        self.emitStateChange(force: true)
                     }
                 }
             }
@@ -273,7 +322,7 @@ final class ServerManager {
             status = .error
             lastError = "未找到 AIStock4A 项目目录（缺少 backend/main.py）。"
             updateSleepAssertion()
-            onStateChange?()
+            emitStateChange(force: true)
             return
         }
 
@@ -288,7 +337,7 @@ final class ServerManager {
         let gen = generation
         updateSleepAssertion()
         onAuthChange?()
-        onStateChange?()
+        emitStateChange(force: true)
 
         // First probe whether the configured port already hosts a healthy AIStock4A backend.
         checkHealth(timeout: 1.2) { [weak self] ok, info in
@@ -364,7 +413,7 @@ final class ServerManager {
         lastError = nil
         updateSleepAssertion()
         onAuthChange?()
-        onStateChange?()
+        emitStateChange(force: true)
     }
 
     private func clearStoredSession() {
@@ -745,46 +794,125 @@ final class ServerManager {
         consecutiveHealthFailures = 0
         updateSleepAssertion()
         startPollingLoop()
-        onStateChange?()
+        emitStateChange(force: true)
         onServerReady?()
         pollNow(forceQuote: true)
     }
 
     // MARK: - Polling & System Observers
 
-    private func installSystemObservers() {
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self,
-            selector: #selector(handleWakeOrUnlock),
-            name: NSWorkspace.didWakeNotification,
-            object: nil
-        )
-        DistributedNotificationCenter.default().addObserver(
-            self,
-            selector: #selector(handleWakeOrUnlock),
-            name: Notification.Name("com.apple.screenIsUnlocked"),
-            object: nil
-        )
+    private func shouldPausePolling() -> Bool {
+        if isSystemAsleep { return true }
+        if isDisplayAsleep || isScreenLocked {
+            // 仅在本地模式显式开启锁屏保活且处于交易时段时保持锁屏巡检；
+            // 远程模式或休市时段一律停表，避免无谓耗电。
+            let keepLocalAlive = !isRemote && prefs.preventIdleSleep && isCurrentlyTradingHours()
+            return !keepLocalAlive
+        }
+        return false
     }
 
-    @objc private func handleWakeOrUnlock() {
+    private func installSystemObservers() {
+        let ws = NSWorkspace.shared.notificationCenter
+        ws.addObserver(self, selector: #selector(handleSystemSleep), name: NSWorkspace.willSleepNotification, object: nil)
+        ws.addObserver(self, selector: #selector(handleSystemWake), name: NSWorkspace.didWakeNotification, object: nil)
+        ws.addObserver(self, selector: #selector(handleDisplaySleep), name: NSWorkspace.screensDidSleepNotification, object: nil)
+        ws.addObserver(self, selector: #selector(handleDisplayWake), name: NSWorkspace.screensDidWakeNotification, object: nil)
+
+        let dc = DistributedNotificationCenter.default()
+        dc.addObserver(self, selector: #selector(handleScreenLocked), name: Notification.Name("com.apple.screenIsLocked"), object: nil)
+        dc.addObserver(self, selector: #selector(handleScreenUnlocked), name: Notification.Name("com.apple.screenIsUnlocked"), object: nil)
+    }
+
+    @objc private func handleSystemSleep() {
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
-            self.updateSleepAssertion()
-            if self.status == .running {
-                self.pollNow(forceQuote: true)
-            } else if self.status == .error && !self.startAttemptActive {
-                self.start()
+            self.isSystemAsleep = true
+            self.pollTimer?.invalidate()
+            self.pollTimer = nil
+        }
+    }
+
+    @objc private func handleDisplaySleep() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.isDisplayAsleep = true
+            if self.shouldPausePolling() {
+                self.pollTimer?.invalidate()
+                self.pollTimer = nil
             }
         }
     }
 
+    @objc private func handleScreenLocked() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.isScreenLocked = true
+            if self.shouldPausePolling() {
+                self.pollTimer?.invalidate()
+                self.pollTimer = nil
+            }
+        }
+    }
+
+    @objc private func handleSystemWake() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.isSystemAsleep = false
+            self.resumePollingIfReady()
+        }
+    }
+
+    @objc private func handleDisplayWake() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.isDisplayAsleep = false
+            self.resumePollingIfReady()
+        }
+    }
+
+    @objc private func handleScreenUnlocked() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.isScreenLocked = false
+            self.isDisplayAsleep = false
+            self.isSystemAsleep = false
+            self.resumePollingIfReady()
+        }
+    }
+
+    private func resumePollingIfReady() {
+        updateSleepAssertion()
+        guard !shouldPausePolling() else { return }
+        if status == .running {
+            pollNow(forceQuote: true)
+        } else if status == .error && !startAttemptActive {
+            start()
+        }
+    }
+
     private func startPollingLoop() {
+        scheduleNextPoll()
+    }
+
+    private func currentPollInterval() -> (interval: TimeInterval, tolerance: TimeInterval) {
+        if isSyncRunning { return (12.0, 2.0) }
+        if isPopoverVisible { return (20.0, 5.0) }
+        if isCurrentlyTradingHours() { return (25.0, 5.0) }
+        // 休市 / 夜间 / 周末且面板关闭：拉长至 3 分钟并允许 30 秒系统合并唤醒（App Nap 友好）
+        return (180.0, 30.0)
+    }
+
+    private func scheduleNextPoll() {
         pollTimer?.invalidate()
-        let timer = Timer(timeInterval: 15.0, repeats: true) { [weak self] _ in
+        pollTimer = nil
+        guard status == .running || status == .error else { return }
+        if shouldPausePolling() { return }
+        let (interval, tol) = currentPollInterval()
+        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
             self?.pollTick()
         }
-        timer.tolerance = 3.0
+        timer.tolerance = tol
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
     }
@@ -798,7 +926,11 @@ final class ServerManager {
     }
 
     private func pollTick() {
-        if status == .authRequired { return }
+        if status == .authRequired || shouldPausePolling() {
+            pollTimer?.invalidate()
+            pollTimer = nil
+            return
+        }
         let gen = generation
         checkHealth(timeout: isRemote ? 4.0 : 2.5) { [weak self] ok, info in
             DispatchQueue.main.async {
@@ -817,7 +949,7 @@ final class ServerManager {
                         self.updateSleepAssertion()
                         self.onServerReady?()
                     }
-                    self.onStateChange?()
+                    self.emitStateChange()
                     self.pollSecondaryData()
                 } else {
                     self.consecutiveHealthFailures += 1
@@ -830,9 +962,10 @@ final class ServerManager {
                                 ? "外部服务已断开连接（:\(self.endpoint.port)）。"
                                 : "无法连接本地后端（:\(self.endpoint.port)）。"
                         }
-                        self.onStateChange?()
+                        self.emitStateChange()
                     }
                 }
+                self.scheduleNextPoll()
             }
         }
     }
@@ -844,12 +977,13 @@ final class ServerManager {
             fetchTradingCalendar()
         }
         let trading = isCurrentlyTradingHours()
-        let quoteInterval: TimeInterval = trading ? 20 : 60
-        if prefs.showIndexInMenuBar && now.timeIntervalSince(lastQuotePollAt) >= quoteInterval {
+        let active = trading || isPopoverVisible
+        let quoteInterval: TimeInterval = active ? 20 : (liveQuote == nil ? 60 : 1800)
+        if (prefs.showIndexInMenuBar || isPopoverVisible) && now.timeIntervalSince(lastQuotePollAt) >= quoteInterval {
             lastQuotePollAt = now
             fetchIndexQuote(tryLive: trading)
         }
-        let alertInterval: TimeInterval = trading ? 20 : 45
+        let alertInterval: TimeInterval = isSyncRunning ? 12 : (active ? 25 : 180)
         if now.timeIntervalSince(lastAlertPollAt) >= alertInterval {
             lastAlertPollAt = now
             fetchIntradayAlerts()
@@ -985,8 +1119,11 @@ final class ServerManager {
                         isLive: (data["is_today"] as? Bool) ?? true
                     )
                     DispatchQueue.main.async {
-                        self?.liveQuote = quote
-                        self?.onStateChange?()
+                        guard let self = self else { return }
+                        if self.liveQuote != quote {
+                            self.liveQuote = quote
+                            self.emitStateChange()
+                        }
                     }
                 } else {
                     self?.fetchSnapshotIndexQuote()
@@ -1015,8 +1152,11 @@ final class ServerManager {
                 isLive: false
             )
             DispatchQueue.main.async {
-                self?.liveQuote = quote
-                self?.onStateChange?()
+                guard let self = self else { return }
+                if self.liveQuote != quote {
+                    self.liveQuote = quote
+                    self.emitStateChange()
+                }
             }
         }
     }
@@ -1026,9 +1166,11 @@ final class ServerManager {
             guard let data = obj?["data"] as? [String: Any],
                   let running = data["running"] as? Bool else { return }
             DispatchQueue.main.async {
-                if self?.isSyncRunning != running {
-                    self?.isSyncRunning = running
-                    self?.onStateChange?()
+                guard let self = self else { return }
+                if self.isSyncRunning != running {
+                    self.isSyncRunning = running
+                    self.emitStateChange()
+                    self.scheduleNextPoll()
                 }
             }
         }
@@ -1094,7 +1236,7 @@ final class ServerManager {
         if !isViewingAlertsTab {
             unreadCount += fresh.count
         }
-        onStateChange?()
+        emitStateChange(force: true)
         onNewAlerts?(fresh)
     }
 
@@ -1143,8 +1285,11 @@ final class ServerManager {
                 }
                 let started = (inner["started"] as? Bool) ?? false
                 let reason = (inner["reason"] as? String) ?? ""
-                self?.isSyncRunning = true
-                self?.onStateChange?()
+                if started {
+                    self?.isSyncRunning = true
+                    self?.emitStateChange(force: true)
+                    self?.scheduleNextPoll()
+                }
                 completion?(started, reason)
             }
         }.resume()
