@@ -5,14 +5,17 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './components/ui';
 import { AppShell, NAV_ITEMS } from './components/AppShell';
 import { AuthModal } from './components/AuthModal';
+import { AiDrawer } from './components/AiDrawer';
 import { LegacyTabFrame, type LegacyDeepLink } from './components/LegacyTabFrame';
 import { NATIVE_TABS, type NavTabId } from './types/api';
 
 const MarketPage = lazy(() => import('./pages/MarketPage').then((m) => ({ default: m.MarketPage })));
 const RadarPage = lazy(() => import('./pages/RadarPage').then((m) => ({ default: m.RadarPage })));
+const SectorPage = lazy(() => import('./pages/SectorPage').then((m) => ({ default: m.SectorPage })));
 const IndustryWatchPage = lazy(() =>
   import('./pages/IndustryWatchPage').then((m) => ({ default: m.IndustryWatchPage })),
 );
+const MovesPage = lazy(() => import('./pages/MovesPage').then((m) => ({ default: m.MovesPage })));
 const RiskReviewPage = lazy(() =>
   import('./pages/RiskReviewPage').then((m) => ({ default: m.RiskReviewPage })),
 );
@@ -74,7 +77,10 @@ function WorkspaceApp() {
 
   const [activeTab, setActiveTab] = useState<NavTabId>(initial.tab);
   const [riskCode, setRiskCode] = useState<string | undefined>(initial.riskCode);
+  const [sectorCode, setSectorCode] = useState<string | undefined>(initial.focusSector);
   const [aiNonce, setAiNonce] = useState(0);
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [aiTarget, setAiTarget] = useState<{ code: string; name?: string } | null>(null);
   const [legacyLink, setLegacyLink] = useState<LegacyDeepLink | null>(() =>
     !NATIVE_TABS.has(initial.tab)
       ? {
@@ -105,6 +111,7 @@ function WorkspaceApp() {
       const next = parseUrlState();
       setActiveTab(next.tab);
       setRiskCode(next.riskCode);
+      setSectorCode(next.focusSector);
       if (!NATIVE_TABS.has(next.tab)) {
         setLegacyLink({
           tab: next.tab,
@@ -147,9 +154,10 @@ function WorkspaceApp() {
 
   const openSector = useCallback(
     (code: string) => {
+      setSectorCode(code);
       setActiveTab('sector');
       pushUrl('sector', { focusSector: code });
-      setLegacyLink({ tab: 'sector', focusSector: code, nonce: Date.now() });
+      window.scrollTo({ top: 0 });
     },
     [pushUrl],
   );
@@ -174,16 +182,18 @@ function WorkspaceApp() {
     [pushUrl],
   );
 
+  const openAiForStock = useCallback((target: { code: string; name?: string }) => {
+    setAiTarget(target);
+    setAiDrawerOpen(true);
+  }, []);
+
   const openAI = useCallback(() => {
     if (NATIVE_TABS.has(activeTab)) {
-      setActiveTab('focus');
-      pushUrl('focus');
-      setLegacyLink({ tab: 'focus', nonce: Date.now() });
-      window.setTimeout(() => setAiNonce((n) => n + 1), 250);
+      setAiDrawerOpen(true);
     } else {
       setAiNonce((n) => n + 1);
     }
-  }, [activeTab, pushUrl]);
+  }, [activeTab]);
 
   // Handle reverse navigation requests from embedded legacy modules (e.g. clicking 风险评测 ↗)
   useEffect(() => {
@@ -244,8 +254,23 @@ function WorkspaceApp() {
             {activeTab === 'radar' && (
               <RadarPage onOpenStock={openStock} onOpenSector={openSector} />
             )}
+            {activeTab === 'sector' && (
+              <SectorPage
+                initialSectorCode={sectorCode}
+                onOpenStock={openStock}
+                onOpenAI={openAiForStock}
+              />
+            )}
             {activeTab === 'industry' && (
               <IndustryWatchPage onOpenRisk={openRisk} onCompareStocks={openCompareStocks} />
+            )}
+            {activeTab === 'moves' && (
+              <MovesPage
+                onOpenStock={openStock}
+                onOpenSector={openSector}
+                onOpenRisk={openRisk}
+                onOpenAI={openAiForStock}
+              />
             )}
             {activeTab === 'risk' && (
               <RiskReviewPage initialCode={riskCode} onOpenStock={openStock} />
@@ -259,6 +284,12 @@ function WorkspaceApp() {
           </Suspense>
 
           <LegacyTabFrame visible={isLegacy} deepLink={legacyLink} aiNonce={aiNonce} />
+          <AiDrawer
+            open={aiDrawerOpen}
+            target={aiTarget}
+            onClose={() => setAiDrawerOpen(false)}
+            onChangeTarget={setAiTarget}
+          />
         </>
       )}
       <AuthModal />

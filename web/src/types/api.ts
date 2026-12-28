@@ -18,7 +18,9 @@ export type NavTabId =
 export const NATIVE_TABS: ReadonlySet<NavTabId> = new Set([
   'market',
   'radar',
+  'sector',
   'industry',
+  'moves',
   'lab',
   'risk',
   'news',
@@ -807,4 +809,170 @@ export interface HithinkStatusResponse {
   base_url?: string;
   market_dump?: { engine?: string; has_data?: boolean };
   calendar?: { date?: string; is_trading_day?: boolean; holidays_count?: number };
+}
+
+/* ---------- K-Line & Intraday ---------- */
+export interface KlineData {
+  code: string;
+  name?: string;
+  chart_type?: 'kline' | 'close' | string;
+  dates: string[];
+  bars?: [number, number, number, number, number?][];
+  close?: number[];
+  volumes?: number[];
+  turnover?: (number | null)[];
+  ma30?: (number | null)[];
+  ma60?: (number | null)[];
+  ma120?: (number | null)[];
+  ma250?: (number | null)[];
+  pivot_line?: (number | null)[];
+  pivots?: { date: string; price: number; kind?: string }[];
+  signals?: { date: string; type: string; price?: number; grade?: string }[];
+  bands?: { from: string; to: string; stage: number; sub?: string }[];
+  last?: {
+    date?: string;
+    price?: number;
+    chg?: number;
+    stage?: number;
+    sub?: string;
+    rs60?: number;
+    dist52?: number;
+    pivot?: number;
+    stop?: number;
+  } | null;
+}
+
+export interface IntradayPoint {
+  time: string;
+  price: number;
+  avg?: number;
+  vol?: number;
+}
+
+export interface IntradayResponse {
+  code: string;
+  name?: string;
+  date?: string;
+  prev_close?: number;
+  points: IntradayPoint[];
+}
+
+/* ---------- Industry Sectors (行业板块) ---------- */
+export interface SectorRow {
+  code: string;
+  name: string;
+  stage?: number;
+  sub?: string;
+  sub_confirmed?: string;
+  changed?: string;
+  changed_from?: string;
+  chg?: number | null;
+  rs60?: number | null;
+  dev250?: number | null;
+  slope_5w?: number | null;
+  price?: number | null;
+  data_status?: string;
+  as_of?: string;
+  chart_type?: string;
+}
+
+export interface StageTransition {
+  code: string;
+  name: string;
+  date: string;
+  close?: number | null;
+  frm?: string;
+  frm_stage?: number;
+  to?: string;
+  to_stage?: number;
+}
+
+export interface MemberIndexEntry {
+  total?: number;
+  sector_stage?: number;
+  sector_sub?: string;
+  dist?: Record<string, number>;
+}
+
+export interface SectorMemberRow {
+  code: string;
+  name: string;
+  price?: number | null;
+  chg?: number | null;
+  stage?: number;
+  sub?: string;
+  sub_confirmed?: string;
+  rs60?: number | null;
+  dist52?: number | null;
+  pivot?: number | null;
+  stop?: number | null;
+  last_date?: string;
+}
+
+export interface SectorMembersResponse {
+  code: string;
+  name: string;
+  analyzed?: number;
+  excluded?: number;
+  sector_stage?: number;
+  sector_sub?: string;
+  sector_as_of?: string;
+  dist?: Record<string, number>;
+  members: SectorMemberRow[];
+}
+
+/* ---------- Market Moves (市场异动 / Screener) ---------- */
+export interface ScreenerItem {
+  code: string;
+  name: string;
+  price?: number | null;
+  chg?: number | null;
+  vol_ratio?: number | null;
+  turnover?: number | null;
+  amount?: number | null;
+  tag: string;
+  extra?: string[];
+  ind_pt?: string | null;
+  industry?: string;
+  stage?: number;
+  sub?: string;
+  rs60?: number | null;
+}
+
+export interface ScreenerSnapshot {
+  date: string;
+  scanned_at?: string;
+  universe?: number;
+  stats: { total: number; up?: number; down?: number; stall?: number };
+  items: ScreenerItem[];
+}
+
+export interface ScreenerResponse {
+  dates: string[];
+  current: ScreenerSnapshot | null;
+}
+
+/* ---------- AI Brief & Chat ---------- */
+export interface AiCause {
+  type: string;
+  text: string;
+  weight?: number;
+  evidence?: string[];
+}
+
+export interface AiBriefResponse {
+  code?: string;
+  date?: string;
+  mode?: 'rule' | 'pregen' | 'llm' | string;
+  model?: string;
+  confidence?: 'high' | 'medium' | 'low' | string;
+  headline?: string;
+  summary?: string;
+  causes?: AiCause[];
+  counters?: { text: string }[];
+  risks?: string[];
+  watch?: string[];
+  source_status?: Record<string, boolean>;
+  quote?: { price?: number; chg?: number; name?: string };
+  industry?: { name?: string; stage?: number; sub?: string };
 }
