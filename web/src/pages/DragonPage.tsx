@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw, RotateCcw, ShieldAlert, Sparkles, Trash2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
@@ -7,6 +7,7 @@ import { EmptyState, Panel, PanelHeader, SegmentedControl, StageBadge, useToast 
 import { KlineChart } from '../components/KlineChart';
 import { M5Chart } from '../components/M5Chart';
 import type {
+  DragonDateEntry,
   DragonItem,
   DragonResponse,
   DragonTomorrowResponse,
@@ -15,7 +16,7 @@ import type {
 } from '../types/api';
 
 type ViewMode = 'pool' | 'tomorrow' | 'ladder';
-type LaneKey = 'confirm' | 'retreat' | 'observe';
+type LaneKey = 'confirmed' | 'pending' | 'retired' | 'observing';
 
 const VERDICT_FILTERS = [
   ['all', '全部'],
@@ -31,7 +32,22 @@ const STATE_LABELS: Record<string, { label: string; color: string; bg: string }>
   broken: { label: '炸板', color: 'var(--warn)', bg: 'var(--warn-bg)' },
   weak: { label: '走弱', color: 'var(--down)', bg: 'var(--down-bg)' },
   pending: { label: '未表态', color: 'var(--muted)', bg: 'var(--panel2)' },
+  unknown: { label: '未知', color: 'var(--muted)', bg: 'var(--panel2)' },
 };
+
+function getPoolLane(pool: DragonResponse | undefined, key: LaneKey): DragonItem[] {
+  if (!pool) return [];
+  if (key === 'confirmed') return pool.confirmed ?? pool.confirm ?? [];
+  if (key === 'pending') return pool.pending ?? [];
+  if (key === 'retired') return pool.retired ?? pool.retreat ?? [];
+  return pool.observing ?? pool.observe ?? [];
+}
+
+function normalizeDateOption(entry: DragonDateEntry): { value: string; label: string } {
+  if (typeof entry === 'string') return { value: entry, label: entry };
+  const suffix = entry.regime ? ` · ${entry.regime}` : entry.awaiting_verification ? ' · 待验证' : '';
+  return { value: entry.date, label: `${entry.date}${suffix}` };
+}
 
 function thsToCode(ths?: string): string {
   const s = String(ths || '').trim().toUpperCase();
@@ -55,7 +71,7 @@ export function DragonPage({
   const { toast } = useToast();
 
   const [view, setView] = useState<ViewMode>('pool');
-  const [lane, setLane] = useState<LaneKey>('confirm');
+  const [lane, setLane] = useState<LaneKey>('confirmed');
   const [selectedDate, setSelectedDate] = useState('');
   const [selectedCode, setSelectedCode] = useState('');
 
@@ -63,11 +79,12 @@ export function DragonPage({
   const [twDate, setTwDate] = useState('');
   const [twFilter, setTwFilter] = useState<string>('all');
   const [twSelectedCode, setTwSelectedCode] = useState('');
+  const [m5AsOf, setM5AsOf] = useState<'09:35' | '10:00' | '10:30' | '15:00'>('10:00');
 
   // Pool Queries
   const datesQ = useQuery({
     queryKey: ['dragon-dates'],
-    queryFn: () => apiFetch<string[]>('/api/dragon/dates').catch(() => [] as string[]),
+    queryFn: () => apiFetch<DragonDateEntry[]>('/api/dragon/dates').catch(() => [] as DragonDateEntry[]),
     staleTime: 120_000,
   });
 
@@ -125,12 +142,21 @@ export function DragonPage({
 
   const twVerdictMut = useMutation({
     mutationFn: () =>
-      apiFetch<DragonTomorrowResponse>(
+      apiFetch<Partial<DragonTomorrowResponse>>(
         `/api/dragon/tomorrow/verdict${twQ.data?.date ? `?date=${encodeURIComponent(twQ.data.date)}` : ''}`,
         { method: 'POST' },
       ),
     onSuccess: (res) => {
-      qc.setQueryData(['dragon-tomorrow', twDate], res);
+      qc.setQueryData<DragonTomorrowResponse | undefined>(['dragon-tomorrow', twDate], (old) =>
+        old
+          ? {
+              ...old,
+              t1: res.t1 ?? old.t1,
+              verdicts: { ...(old.verdicts || {}), ...(res.verdicts || {}) },
+              verdict_meta: res.verdict_meta ?? old.verdict_meta,
+            }
+          : (res as DragonTomorrowResponse),
+      );
       toast('T+1 10:00 批量判定已更新');
     },
     onError: (e) => toast(e instanceof Error ? e.message : '判定失败', true),
@@ -173,10 +199,36 @@ export function DragonPage({
   });
 
   const poolData = dragonQ.data;
-  const laneRows: DragonItem[] = useMemo(() => {
-    if (!poolData) return [];
-    return poolData[lane] || [];
-  }, [poolData, lane]);
+  useEffect(() => {
+    if (!poolData) return;
+    if (getPoolLane(poolData, lane).length > 0) return;
+    const firstNonEmpty = (['confirmed', 'pending', 'retired', 'observing'] as LaneKey[]).find(
+      (k) => getPoolLane(poolData, k).length > 0,
+    );
+    if (firstNonEmpty) setLane(firstNonEmpty);
+  }, [poolData]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const laneRows: DragonItem[] = useMemo(() => getPoolLane(poolData, lane), [poolData, lane]);
+
+  const intradayByCode = useMemo(() => {
+    const map = new Map<string, { state?: string; chg?: number }>();
+    const intra = poolData?.intraday;
+    if (!intra || typeof intra !== 'object') return map;
+    for (const slot of ['open', 'mid', 'close'] as const) {
+      const box = intra[slot];
+      if (box && Array.isArray(box.items)) {
+        for (const it of box.items) {
+          if (it?.code) map.set(it.code, { state: it.state, chg: it.chg });
+        }
+      }
+    }
+    for (const [k, v] of Object.entries(intra)) {
+      if (v && !Array.isArray(v.items) && typeof v.state === 'string') {
+        map.set(k, { state: v.state, chg: v.chg });
+      }
+    }
+    return map;
+  }, [poolData?.intraday]);
 
   const activeDragon = useMemo(
     () => laneRows.find((r) => r.code === selectedCode) || laneRows[0] || null,
@@ -200,17 +252,18 @@ export function DragonPage({
     [twFiltered, twSelectedCode],
   );
 
+  const m5Date = twData?.t1 || twData?.date || '';
   const m5Q = useQuery({
-    queryKey: ['dragon-m5', activeTw?.code, twData?.date],
+    queryKey: ['dragon-m5', activeTw?.code, m5Date, m5AsOf],
     queryFn: () =>
       apiFetch<M5Response>(
-        `/api/m5/${encodeURIComponent(activeTw!.code)}?date=${encodeURIComponent(twData!.date || '')}&as_of=10:00`,
+        `/api/m5/${encodeURIComponent(activeTw!.code)}?date=${encodeURIComponent(m5Date)}&as_of=${encodeURIComponent(m5AsOf)}`,
       ),
-    enabled: view === 'tomorrow' && Boolean(activeTw?.code && twData?.date),
+    enabled: view === 'tomorrow' && Boolean(activeTw?.code && m5Date),
     staleTime: 120_000,
   });
 
-  const dates = Array.isArray(datesQ.data) ? datesQ.data : [];
+  const dateOptions = (Array.isArray(datesQ.data) ? datesQ.data : []).map(normalizeDateOption);
   const twDates = Array.isArray(twDatesQ.data) ? twDatesQ.data : [];
 
   return (
@@ -221,7 +274,7 @@ export function DragonPage({
           value={view}
           onChange={setView}
           options={[
-            { value: 'pool', label: '潜龙池（三档）' },
+            { value: 'pool', label: '潜龙池' },
             { value: 'tomorrow', label: '明日关注（首板低吸）' },
             { value: 'ladder', label: '连板天梯与监控' },
           ]}
@@ -229,16 +282,16 @@ export function DragonPage({
 
         {view === 'pool' && (
           <div className="flex flex-wrap items-center gap-2">
-            {dates.length > 0 && (
+            {dateOptions.length > 0 && (
               <select
                 aria-label="潜龙池日期"
                 value={selectedDate || poolData?.date || ''}
                 onChange={(e) => setSelectedDate(e.target.value)}
                 className="h-9 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] text-ink"
               >
-                {dates.slice(0, 20).map((d) => (
-                  <option key={d} value={d}>
-                    {d}
+                {dateOptions.slice(0, 20).map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
                   </option>
                 ))}
               </select>
@@ -309,9 +362,10 @@ export function DragonPage({
                 value={lane}
                 onChange={setLane}
                 options={[
-                  { value: 'confirm', label: `确认龙 (${poolData?.confirm?.length || 0})` },
-                  { value: 'retreat', label: `退位龙 (${poolData?.retreat?.length || 0})` },
-                  { value: 'observe', label: `只观察 (${poolData?.observe?.length || 0})` },
+                  { value: 'confirmed', label: `确认龙 (${getPoolLane(poolData, 'confirmed').length})` },
+                  { value: 'pending', label: `待确认 (${getPoolLane(poolData, 'pending').length})` },
+                  { value: 'retired', label: `退位龙 (${getPoolLane(poolData, 'retired').length})` },
+                  { value: 'observing', label: `只观察 (${getPoolLane(poolData, 'observing').length})` },
                 ]}
               />
               {poolData?.date && (
@@ -351,11 +405,17 @@ export function DragonPage({
                     ) : (
                       laneRows.map((r) => {
                         const active = activeDragon?.code === r.code;
-                        const intra = poolData?.intraday?.[r.code]?.state || r.intraday_state || r.state;
+                        const intraInfo = intradayByCode.get(r.code);
+                        const intra = intraInfo?.state || r.intraday_state || r.state;
                         const st = intra ? STATE_LABELS[intra] : null;
-                        const chg = r.quote?.chg;
+                        const chg = intraInfo?.chg ?? r.quote?.chg;
                         const lbc = r.now_lbc ?? r.prev_lbc ?? r.lbc;
                         const zbc = r.metrics?.zbc ?? r.zbc;
+                        const regLabel =
+                          r.reg?.short ||
+                          (r.reg?.level && r.reg.level !== 'normal' && r.reg.level !== 'none' && r.reg.label !== '正常'
+                            ? r.reg.label || r.reg.text
+                            : '');
                         return (
                           <tr
                             key={r.code}
@@ -367,12 +427,13 @@ export function DragonPage({
                             <td className="px-2 py-2 whitespace-nowrap">
                               <div className="flex items-center gap-1.5 font-semibold text-ink">
                                 <span>{r.name}</span>
-                                {r.reg?.text && (
+                                {regLabel && (
                                   <span
                                     className="rounded px-1 py-0.5 text-[10px] font-semibold"
                                     style={{ color: 'var(--up)', background: 'var(--up-bg)' }}
+                                    title={r.reg?.detail || ''}
                                   >
-                                    {r.reg.text}
+                                    {regLabel}
                                   </span>
                                 )}
                               </div>
@@ -473,7 +534,7 @@ export function DragonPage({
           <Panel>
             <PanelHeader
               title="首板低吸 · 明日关注池"
-              hint={`池子日 ${twData?.date || '—'} · 当前 ${twItems.length} 只${twData?.removed?.length ? ` · 已剔除 ${twData.removed.length} 只` : ''}`}
+              hint={`首板日 ${twData?.date || '—'}${twData?.t1 ? ` → T+1 ${twData.t1}` : ''} · 当前 ${twItems.length} 只${twData?.removed?.length ? ` · 已剔除 ${twData.removed.length} 只` : ''}`}
               actions={
                 twData?.removed && twData.removed.length > 0 && (
                   <button
@@ -515,8 +576,8 @@ export function DragonPage({
                       <th className="rounded-l-lg px-2.5 py-2 text-left">股票 / T+1 判定</th>
                       <th className="px-2 py-2 text-left">阶段</th>
                       <th className="px-2 py-2 text-left">行业</th>
-                      <th className="px-2 py-2 text-right">收盘</th>
-                      <th className="px-2 py-2 text-right">换手</th>
+                      <th className="px-2 py-2 text-right">首封 / 收盘</th>
+                      <th className="px-2 py-2 text-right">炸板 / 换手</th>
                       <th className="rounded-r-lg px-2 py-2 text-center">剔除</th>
                     </tr>
                   </thead>
@@ -568,11 +629,15 @@ export function DragonPage({
                               )}
                             </td>
                             <td className="px-2 py-2 text-metric whitespace-nowrap">{x.industry || '—'}</td>
-                            <td className="px-2 py-2 text-right font-medium text-ink">
-                              {fmtNum(x.close, 2)}
+                            <td className="px-2 py-2 text-right font-medium text-ink whitespace-nowrap">
+                              {x.first_seal || (x.close != null ? fmtNum(x.close, 2) : '—')}
                             </td>
-                            <td className="px-2 py-2 text-right text-muted">
-                              {x.turnover != null ? `${x.turnover.toFixed(1)}%` : '—'}
+                            <td className="px-2 py-2 text-right text-muted whitespace-nowrap">
+                              {x.zbc != null
+                                ? `${x.zbc}炸`
+                                : x.turnover != null
+                                  ? `${x.turnover.toFixed(1)}%`
+                                  : '—'}
                             </td>
                             <td className="px-2 py-2 text-center">
                               <button
@@ -622,11 +687,29 @@ export function DragonPage({
                   </button>
                 </div>
 
-                {m5Q.data?.bars && m5Q.data.bars.length > 0 && (
-                  <div className="rounded-xl border border-tdline bg-panel2/60 p-3">
-                    <div className="mb-1.5 text-[12px] font-semibold text-ink">
-                      5min 承接判定 · {m5Q.data.label || '10:00 决策时点'}
+                <div className="rounded-xl border border-tdline bg-panel2/60 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[12px] font-semibold text-ink">
+                      T+1（{m5Date || '—'}）5min 承接判定 · {m5Q.data?.label || `${m5AsOf} 时点`}
                     </div>
+                    <div className="inline-flex rounded-md border border-line bg-panel p-0.5 text-[11px]">
+                      {(['09:35', '10:00', '10:30', '15:00'] as const).map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setM5AsOf(t)}
+                          className={`rounded px-1.5 py-0.5 ${
+                            m5AsOf === t ? 'bg-action text-action-ink font-semibold' : 'text-muted hover:text-ink'
+                          }`}
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {m5Q.isLoading ? (
+                    <div className="py-5 text-center text-[12px] text-muted">加载 5min 分时数据…</div>
+                  ) : m5Q.data?.bars && m5Q.data.bars.length > 0 ? (
                     <div className="overflow-x-auto">
                       <M5Chart
                         bars={m5Q.data.bars}
@@ -634,8 +717,13 @@ export function DragonPage({
                         hangPrice={m5Q.data.metrics?.hang_price}
                       />
                     </div>
-                  </div>
-                )}
+                  ) : (
+                    <div className="py-3 text-[12px] text-muted">
+                      {m5Q.data?.error ||
+                        (m5Q.data?.reasons?.length ? m5Q.data.reasons.join('；') : 'T+1 5min 走势尚未生成')}
+                    </div>
+                  )}
+                </div>
 
                 <KlineChart code={activeTw.code} name={activeTw.name} height={320} />
               </>
@@ -664,6 +752,11 @@ export function DragonPage({
 
           {ladderQ.isLoading ? (
             <div className="py-12 text-center text-[12.5px] text-muted">加载连板天梯…</div>
+          ) : ladderQ.isError ? (
+            <EmptyState
+              title="连板天梯加载失败"
+              description={ladderQ.error instanceof Error ? ladderQ.error.message : '请稍后重试'}
+            />
           ) : ladderQ.data?.available === false ? (
             <EmptyState
               title="同花顺连板接口未配置"
@@ -753,17 +846,21 @@ export function DragonPage({
                                 <span className="text-muted">—</span>
                               ) : (
                                 <div className="flex flex-wrap gap-1.5">
-                                  {arr.map((s, si) => (
-                                    <button
-                                      key={si}
-                                      type="button"
-                                      onClick={() => onOpenStock(thsToCode(s.thscode))}
-                                      className="rounded bg-panel2 px-1.5 py-0.5 text-[11.5px] font-medium text-ink hover:text-accent"
-                                    >
-                                      {s.name}
-                                      {s.board_num && s.board_num > 6 ? `(${s.board_num})` : ''}
-                                    </button>
-                                  ))}
+                                  {arr.map((s, si) => {
+                                    const code = thsToCode(s.thscode);
+                                    return (
+                                      <button
+                                        key={si}
+                                        type="button"
+                                        disabled={!code}
+                                        onClick={() => code && onOpenStock(code)}
+                                        className="rounded bg-panel2 px-1.5 py-0.5 text-[11.5px] font-medium text-ink hover:text-accent disabled:opacity-60"
+                                      >
+                                        {s.name}
+                                        {s.board_num && s.board_num > 6 ? `(${s.board_num})` : ''}
+                                      </button>
+                                    );
+                                  })}
                                 </div>
                               )}
                             </td>

@@ -36,15 +36,16 @@ const STOP_RULE_COLOR: Record<string, string> = {
 
 function readPrivacy(): boolean {
   try {
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.get('privacy') === '1' || window.location.hash.includes('privacy=1')) return true;
     return localStorage.getItem('astock_holdings_privacy_v1') === '1';
   } catch {
     return false;
   }
 }
 
-function maskCode(code: string): string {
-  if (code.length < 4) return '******';
-  return `${code.slice(0, 2)}****${code.slice(-2)}`;
+function maskCode(): string {
+  return '••••••';
 }
 
 export function HoldingsPage({
@@ -66,6 +67,10 @@ export function HoldingsPage({
   const [calMonth, setCalMonth] = useState<string>('');
   const [selectedCalDay, setSelectedCalDay] = useState<string>('');
   const [noteInput, setNoteInput] = useState('');
+  const [editNoteId, setEditNoteId] = useState<string | null>(null);
+  const [editNoteText, setEditNoteText] = useState('');
+  const [editRealizedKey, setEditRealizedKey] = useState<string | null>(null);
+  const [editRealizedNote, setEditRealizedNote] = useState('');
 
   // Add / Edit Holding Modal
   const [modalMode, setModalMode] = useState<'none' | 'add' | 'edit'>('none');
@@ -128,8 +133,32 @@ export function HoldingsPage({
     return map;
   }, [holdings]);
 
+  const groupAliasMap = useMemo(() => {
+    const map = new Map<string, string>();
+    let idx = 0;
+    holdings.forEach((h) => {
+      const g = h.group || '未分组';
+      if (!map.has(g)) {
+        const letter = String.fromCharCode(65 + (idx % 26)) + (idx >= 26 ? Math.floor(idx / 26) : '');
+        map.set(g, g === '未分组' ? '未分组' : `分组${letter}`);
+        idx += 1;
+      }
+    });
+    return map;
+  }, [holdings]);
+
   const displayName = (h: HoldingRow) => (privacy ? aliasMap.get(h.code) || '持仓' : h.name);
-  const displayCode = (code: string) => (privacy ? maskCode(code) : code);
+  const displayCode = (code: string) => (privacy ? maskCode() : code);
+  const displayGroup = (g: string) => (privacy ? groupAliasMap.get(g) || '分组' : g);
+  const scrubText = (text?: string) => {
+    if (!text) return '';
+    if (!privacy) return text;
+    let out = text.replace(/\b(?:sh|sz|bj)?\d{6}\b/gi, '••••••');
+    for (const h of holdings) {
+      if (h.name) out = out.split(h.name).join(aliasMap.get(h.code) || '持仓');
+    }
+    return out;
+  };
 
   const groupNames = useMemo(() => {
     const set = new Set<string>();
@@ -192,6 +221,8 @@ export function HoldingsPage({
       setEditingRow(null);
       void qc.invalidateQueries({ queryKey: ['holdings'] });
       void qc.invalidateQueries({ queryKey: ['holdings-pnl'] });
+      void qc.invalidateQueries({ queryKey: ['holdings-calendar'] });
+      void qc.invalidateQueries({ queryKey: ['holding-notes'] });
       toast('持仓已保存');
     },
     onError: (e) => toast(e instanceof Error ? `保存失败：${e.message}` : '保存失败', true),
@@ -203,6 +234,7 @@ export function HoldingsPage({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['holdings'] });
       void qc.invalidateQueries({ queryKey: ['holdings-pnl'] });
+      void qc.invalidateQueries({ queryKey: ['holdings-calendar'] });
       void qc.invalidateQueries({ queryKey: ['holdings-realized'] });
       toast('已清仓并结转至已实现台账');
     },
@@ -223,6 +255,21 @@ export function HoldingsPage({
     onError: (e) => toast(e instanceof Error ? e.message : '保存失败', true),
   });
 
+  const editNoteMut = useMutation({
+    mutationFn: ({ code, id, text }: { code: string; id: string; text: string }) =>
+      apiFetch<HoldingNote[]>(`/api/holdings/${encodeURIComponent(code)}/notes/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        body: { text },
+      }),
+    onSuccess: (items, vars) => {
+      setEditNoteId(null);
+      setEditNoteText('');
+      qc.setQueryData(['holding-notes', vars.code], items);
+      toast('持仓理由已更新');
+    },
+    onError: (e) => toast(e instanceof Error ? e.message : '更新失败', true),
+  });
+
   const delNoteMut = useMutation({
     mutationFn: ({ code, id }: { code: string; id: string }) =>
       apiFetch<HoldingNote[]>(`/api/holdings/${encodeURIComponent(code)}/notes/${encodeURIComponent(id)}`, {
@@ -232,6 +279,19 @@ export function HoldingsPage({
       qc.setQueryData(['holding-notes', vars.code], items);
       toast('已删除该条记录');
     },
+    onError: (e) => toast(e instanceof Error ? `删除失败：${e.message}` : '删除失败', true),
+  });
+
+  const saveRealizedNoteMut = useMutation({
+    mutationFn: ({ key, note }: { key: string; note: string }) =>
+      apiFetch('/api/holdings/realized/note', { method: 'PUT', body: { key, note } }),
+    onSuccess: () => {
+      setEditRealizedKey(null);
+      setEditRealizedNote('');
+      void qc.invalidateQueries({ queryKey: ['holdings-realized'] });
+      toast('清仓笔记已保存');
+    },
+    onError: (e) => toast(e instanceof Error ? `保存失败：${e.message}` : '保存失败', true),
   });
 
   const stopPriceLines = useMemo<PriceLine[]>(() => {
@@ -273,7 +333,7 @@ export function HoldingsPage({
     const code = String(fd.get('code') || editingRow?.code || '').trim();
     const costRaw = String(fd.get('cost') || '').trim();
     const qtyRaw = String(fd.get('quantity') || '').trim();
-    const group = String(fd.get('group') || '').trim();
+    const group = privacy && modalMode === 'edit' ? editingRow?.group || '' : String(fd.get('group') || '').trim();
     const note = String(fd.get('note') || '').trim();
     if (!code) return;
     saveHoldingMut.mutate({
@@ -287,7 +347,9 @@ export function HoldingsPage({
   };
 
   const sum = pnlQ.data?.summary;
-  const realizedList = realizedQ.data?.records || realizedQ.data?.items || [];
+  const allTotalPnl = sum?.all_total ?? sum?.total_pnl;
+  const realizedList = realizedQ.data?.entries || realizedQ.data?.records || realizedQ.data?.items || [];
+  const realizedTotal = realizedQ.data?.total ?? realizedQ.data?.total_pnl;
   const calDays = calQ.data?.days || [];
   const activeCalDayObj =
     calDays.find((d) => d.date === selectedCalDay) || calDays[calDays.length - 1] || null;
@@ -305,9 +367,15 @@ export function HoldingsPage({
           },
           {
             label: '累计盈亏（含已清仓）',
-            val: privacy ? '****' : sum?.total_pnl != null ? `${fmtSigned(sum.total_pnl)} 元` : '—',
-            sub: sum?.total_pct != null ? fmtPct(sum.total_pct) : '—',
-            cls: dirClass(sum?.total_pnl),
+            val: privacy ? '****' : allTotalPnl != null ? `${fmtSigned(allTotalPnl)} 元` : '—',
+            sub: privacy
+              ? sum?.total_pct != null
+                ? `持仓收益率 ${fmtPct(sum.total_pct)}`
+                : '—'
+              : `持仓 ${sum?.total_pnl != null ? fmtSigned(sum.total_pnl, 0) : '—'} · 已清仓 ${
+                  sum?.realized_pnl != null ? fmtSigned(sum.realized_pnl, 0) : '0'
+                }`,
+            cls: dirClass(allTotalPnl),
           },
           {
             label: '当前持仓市值',
@@ -382,7 +450,7 @@ export function HoldingsPage({
                       : 'border-line bg-panel2 text-metric hover:text-ink'
                   }`}
                 >
-                  {g === 'all' ? '全部' : g}
+                  {g === 'all' ? '全部' : displayGroup(g)}
                 </button>
               ))}
             </div>
@@ -424,7 +492,7 @@ export function HoldingsPage({
                               <span>{displayName(h)}</span>
                               {h.group && (
                                 <span className="rounded bg-panel2 px-1 py-0.5 text-[10px] font-normal text-muted">
-                                  {h.group}
+                                  {displayGroup(h.group)}
                                 </span>
                               )}
                             </div>
@@ -608,18 +676,68 @@ export function HoldingsPage({
                         key={n.id}
                         className="flex items-start justify-between gap-2 rounded-xl border border-tdline bg-panel2/60 p-3 text-[12.5px]"
                       >
-                        <div>
-                          <div className="text-ink whitespace-pre-wrap">{n.text}</div>
-                          <div className="mt-1 text-[11px] text-muted">{n.updated_at || n.created_at}</div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => delNoteMut.mutate({ code: activeHolding.code, id: n.id })}
-                          className="text-muted hover:text-up"
-                          title="删除"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {editNoteId === n.id ? (
+                          <form
+                            className="flex flex-1 gap-2"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              if (!editNoteText.trim()) return;
+                              editNoteMut.mutate({ code: activeHolding.code, id: n.id, text: editNoteText.trim() });
+                            }}
+                          >
+                            <input
+                              value={editNoteText}
+                              onChange={(e) => setEditNoteText(e.target.value)}
+                              className="h-8 flex-1 rounded-lg border border-line bg-panel px-2.5 text-[12px] text-ink"
+                            />
+                            <button
+                              type="submit"
+                              disabled={editNoteMut.isPending}
+                              className="h-8 rounded-lg bg-action px-2.5 text-[11.5px] font-semibold text-action-ink"
+                            >
+                              保存
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditNoteId(null)}
+                              className="h-8 rounded-lg border border-line px-2 text-[11.5px] text-muted"
+                            >
+                              取消
+                            </button>
+                          </form>
+                        ) : (
+                          <>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-ink whitespace-pre-wrap">{scrubText(n.text)}</div>
+                              <div className="mt-1 text-[11px] text-muted">{n.updated_at || n.created_at}</div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditNoteId(n.id);
+                                  setEditNoteText(n.text);
+                                }}
+                                className="text-muted hover:text-ink"
+                                title="编辑"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (window.confirm('确认删除这条持仓理由记录？')) {
+                                    delNoteMut.mutate({ code: activeHolding.code, id: n.id });
+                                  }
+                                }}
+                                className="text-muted hover:text-up"
+                                title="删除"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -691,10 +809,10 @@ export function HoldingsPage({
                     {activeCalDayObj.date} 个股盈亏明细
                   </div>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {activeCalDayObj.items.map((it) => (
-                      <div key={it.code} className="rounded-lg bg-panel px-3 py-2 text-[12px]">
+                    {activeCalDayObj.items.map((it, idx) => (
+                      <div key={`${it.code}-${idx}`} className="rounded-lg bg-panel px-3 py-2 text-[12px]">
                         <div className="font-semibold text-ink">
-                          {privacy ? maskCode(it.code) : it.name || it.code}
+                          {privacy ? aliasMap.get(it.code) || maskCode() : it.name || it.code}
                         </div>
                         <div className={`mt-0.5 font-semibold ${dirClass(it.day_pnl)}`}>
                           {privacy ? '****' : fmtSigned(it.day_pnl)} 元
@@ -714,7 +832,7 @@ export function HoldingsPage({
         <Panel>
           <PanelHeader
             title="已清仓台账"
-            hint={`共 ${realizedList.length} 笔 · 累计已实现 ${privacy ? '****' : fmtSigned(realizedQ.data?.total_pnl)} 元`}
+            hint={`共 ${realizedList.length} 笔 · 累计已实现 ${privacy ? '****' : fmtSigned(realizedTotal)} 元`}
           />
           {realizedQ.isLoading ? (
             <div className="py-12 text-center text-[12.5px] text-muted">加载清仓记录…</div>
@@ -734,27 +852,79 @@ export function HoldingsPage({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-tdline">
-                  {realizedList.map((r, i) => (
-                    <tr key={r.key || `${r.code}-${i}`} className="hover:bg-panel2/60">
-                      <td className="px-3 py-2.5 font-semibold text-ink">
-                        {privacy ? maskCode(r.code) : r.name || r.code}
-                        <span className="ml-1.5 text-[11px] font-normal text-muted">
-                          {displayCode(r.code)}
-                        </span>
-                      </td>
-                      <td className="px-2 py-2.5 text-right text-muted">{r.date || '—'}</td>
-                      <td className="px-2 py-2.5 text-right text-metric">
-                        {fmtNum(r.cost, 2)} → {fmtNum(r.sell_price, 2)}
-                      </td>
-                      <td className="px-2 py-2.5 text-right text-muted">
-                        {privacy ? '***' : fmtLocale(r.quantity, 0)}
-                      </td>
-                      <td className={`px-2 py-2.5 text-right font-semibold ${dirClass(r.pnl)}`}>
-                        {privacy ? '****' : fmtSigned(r.pnl)} 元 ({fmtPct(r.pnl_pct)})
-                      </td>
-                      <td className="px-3 py-2.5 text-metric">{r.note || '—'}</td>
-                    </tr>
-                  ))}
+                  {realizedList.map((r, i) => {
+                    const sellPx = r.price ?? r.sell_price;
+                    const rPnl = r.realized_pnl ?? r.pnl;
+                    const rPct = r.ret_pct ?? r.pnl_pct;
+                    const rowKey = r.key || `${r.code}-${i}`;
+                    return (
+                      <tr key={rowKey} className="hover:bg-panel2/60">
+                        <td className="px-3 py-2.5 font-semibold text-ink whitespace-nowrap">
+                          {privacy ? `清仓${i + 1}` : r.name || r.code}
+                          <span className="ml-1.5 text-[11px] font-normal text-muted">
+                            {displayCode(r.code)}
+                          </span>
+                        </td>
+                        <td className="px-2 py-2.5 text-right text-muted whitespace-nowrap">{r.date || '—'}</td>
+                        <td className="px-2 py-2.5 text-right text-metric whitespace-nowrap">
+                          {fmtNum(r.cost, 2)} → {fmtNum(sellPx, 2)}
+                        </td>
+                        <td className="px-2 py-2.5 text-right text-muted whitespace-nowrap">
+                          {privacy ? '***' : fmtLocale(r.quantity, 0)}
+                        </td>
+                        <td className={`px-2 py-2.5 text-right font-semibold whitespace-nowrap ${dirClass(rPnl)}`}>
+                          {privacy ? '****' : fmtSigned(rPnl)} 元 ({fmtPct(rPct)})
+                        </td>
+                        <td className="px-3 py-2.5 text-metric">
+                          {editRealizedKey === r.key && r.key ? (
+                            <form
+                              className="flex items-center gap-1.5"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                saveRealizedNoteMut.mutate({ key: r.key!, note: editRealizedNote });
+                              }}
+                            >
+                              <input
+                                value={editRealizedNote}
+                                onChange={(e) => setEditRealizedNote(e.target.value)}
+                                className="h-7 flex-1 rounded border border-line bg-panel px-2 text-[12px] text-ink"
+                              />
+                              <button
+                                type="submit"
+                                className="h-7 rounded bg-action px-2 text-[11px] font-semibold text-action-ink"
+                              >
+                                保存
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditRealizedKey(null)}
+                                className="h-7 rounded border border-line px-1.5 text-[11px] text-muted"
+                              >
+                                取消
+                              </button>
+                            </form>
+                          ) : (
+                            <div className="flex items-center justify-between gap-2">
+                              <span>{scrubText(r.note) || '—'}</span>
+                              {r.key && !privacy && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditRealizedKey(r.key!);
+                                    setEditRealizedNote(r.note || '');
+                                  }}
+                                  className="shrink-0 text-muted hover:text-ink"
+                                  title="编辑笔记"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -773,7 +943,7 @@ export function HoldingsPage({
           <div className="desk-float w-full max-w-[420px] p-6">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="font-display text-[17px] font-bold text-ink">
-                {modalMode === 'edit' ? `编辑持仓 · ${editingRow?.name}` : '加入持仓'}
+                {modalMode === 'edit' && editingRow ? `编辑持仓 · ${displayName(editingRow)}` : '加入持仓'}
               </h3>
               <button
                 type="button"
@@ -801,6 +971,7 @@ export function HoldingsPage({
                   <input
                     name="cost"
                     type="number"
+                    min="0"
                     step="0.001"
                     defaultValue={editingRow?.cost ?? ''}
                     className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
@@ -811,6 +982,7 @@ export function HoldingsPage({
                   <input
                     name="quantity"
                     type="number"
+                    min="0"
                     step="100"
                     defaultValue={editingRow?.quantity ?? ''}
                     className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
@@ -821,9 +993,10 @@ export function HoldingsPage({
                 分组（可选）
                 <input
                   name="group"
-                  defaultValue={editingRow?.group ?? ''}
+                  defaultValue={editingRow?.group ? displayGroup(editingRow.group) : ''}
+                  disabled={privacy}
                   placeholder="如 主线龙头 / 埋伏"
-                  className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
+                  className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink disabled:opacity-60"
                 />
               </label>
               <label className="block text-[12.5px] text-metric">

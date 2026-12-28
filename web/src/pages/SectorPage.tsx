@@ -509,7 +509,7 @@ export function SectorPage({
                                 )}
                               </td>
                               <td className={`px-2 py-2 text-right font-semibold ${dirClass(m.chg)}`}>
-                                {fmtNum(m.price, 2)}
+                                {fmtNum(m.price ?? m.close, 2)}
                               </td>
                               <td className={`px-2 py-2 text-right font-semibold ${dirClass(m.chg)}`}>
                                 {fmtPct(m.chg)}

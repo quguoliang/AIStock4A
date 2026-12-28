@@ -31,7 +31,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-7 left-1/2 z-[120] -translate-x-1/2 rounded-xl border px-4 py-2 text-[13px] font-medium shadow-lg transition-all ${
+          className={`fixed bottom-7 left-1/2 z-[200] -translate-x-1/2 rounded-xl border px-4 py-2 text-[13px] font-medium shadow-lg transition-all ${
             item.tone === 'error'
               ? 'border-up/40 bg-panel text-up'
               : 'border-line bg-panel text-ink'

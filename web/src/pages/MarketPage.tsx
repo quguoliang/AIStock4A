@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Plus, Search, X } from 'lucide-react';
 import { apiFetch } from '../lib/api';
@@ -40,7 +40,7 @@ export function MarketPage({
   onOpenSector: (code: string) => void;
 }) {
   const { theme } = useTheme();
-  const { isLoggedIn, openLoginModal } = useAuth();
+  const { isLoggedIn, authRequired, openLoginModal } = useAuth();
   const { toast } = useToast();
   const qc = useQueryClient();
 
@@ -57,6 +57,7 @@ export function MarketPage({
   const [addSuggestions, setAddSuggestions] = useState<SearchItem[]>([]);
   const [sugOpen, setSugOpen] = useState(false);
   const [selectedFlowBk, setSelectedFlowBk] = useState<string>('');
+  const addSeqRef = useRef(0);
 
   const marketQ = useQuery({
     queryKey: ['market'],
@@ -72,7 +73,8 @@ export function MarketPage({
 
   const holdingsQ = useQuery({
     queryKey: ['holdings'],
-    queryFn: () => apiFetch<WatchItem[]>('/api/holdings', { skipAuthIntercept: true }).catch(() => []),
+    queryFn: () =>
+      apiFetch<WatchItem[]>('/api/holdings', { skipAuthIntercept: !isLoggedIn }).catch(() => []),
     staleTime: 30_000,
   });
 
@@ -117,14 +119,15 @@ export function MarketPage({
   );
 
   useEffect(() => {
-    if (!selectedFlowBk && topInflow[0]?.bk) {
-      setSelectedFlowBk(topInflow[0].bk);
+    const firstBk = topInflow[0]?.bk || topOutflow[0]?.bk;
+    if (!selectedFlowBk && firstBk) {
+      setSelectedFlowBk(firstBk);
     }
-  }, [selectedFlowBk, topInflow]);
+  }, [selectedFlowBk, topInflow, topOutflow]);
 
   const activeFlowRow: FlowRow | undefined = useMemo(
-    () => validFlowRows.find((r) => r.bk === selectedFlowBk) || topInflow[0],
-    [validFlowRows, selectedFlowBk, topInflow],
+    () => validFlowRows.find((r) => r.bk === selectedFlowBk) || topInflow[0] || topOutflow[0],
+    [validFlowRows, selectedFlowBk, topInflow, topOutflow],
   );
 
   const flowHistQ = useQuery({
@@ -145,18 +148,20 @@ export function MarketPage({
       setSugOpen(false);
       return;
     }
+    const seq = ++addSeqRef.current;
     const timer = window.setTimeout(async () => {
       try {
         const res = await apiFetch<{ items?: SearchItem[] }>(
           `/api/search?q=${encodeURIComponent(q)}&limit=14`,
         );
+        if (seq !== addSeqRef.current) return;
         const stocks = (res?.items || []).filter(
           (it) => it.kind === 'stock' && it.code && !/^pt/i.test(it.code),
         );
         setAddSuggestions(stocks.slice(0, 10));
         setSugOpen(true);
       } catch {
-        setAddSuggestions([]);
+        if (seq === addSeqRef.current) setAddSuggestions([]);
       }
     }, 150);
     return () => window.clearTimeout(timer);
@@ -195,7 +200,7 @@ export function MarketPage({
   const handleAddWatch = (code: string, name = '') => {
     const clean = code.trim().toLowerCase();
     if (!clean) return;
-    if (!isLoggedIn) {
+    if (authRequired && !isLoggedIn) {
       openLoginModal();
       return;
     }
@@ -239,21 +244,44 @@ export function MarketPage({
     );
   }, [watchQ.data, holdingsQ.data, watchFilter]);
 
-  // Index aggregate position summary
+  // Index aggregate position summary (interval-intersection matching Weinstein stage guidance)
   const posSummary = useMemo(() => {
     const m = marketQ.data;
     if (!m || !indices.length) return null;
     if (m.health?.expected && m.date !== m.health.expected) {
       return { degraded: true as const, text: '指数数据待核验，暂停综合仓位提示' };
     }
-    const stages = indices.filter((i) => !i.no_data && i.stage).map((i) => i.stage!);
-    if (!stages.length) return null;
-    const avg = Math.round(stages.reduce((a, b) => a + b, 0) / stages.length) as 1 | 2 | 3 | 4;
-    const s2Count = stages.filter((s) => s === 2).length;
+    const valid = indices.filter((i) => !i.no_data && i.stage);
+    if (valid.length < 4) return null;
+    const ranges: Record<number, [number, number]> = {
+      1: [20, 40],
+      2: [60, 80],
+      3: [30, 50],
+      4: [0, 20],
+    };
+    let loSum = 0;
+    let hiSum = 0;
+    let s2Count = 0;
+    for (const idx of valid) {
+      const [lo, hi] = ranges[idx.stage!] || [0, 20];
+      loSum += lo;
+      hiSum += hi;
+      if (idx.stage === 2) s2Count += 1;
+    }
+    const lo = Math.round(loSum / valid.length / 5) * 5;
+    const hi = Math.round(hiSum / valid.length / 5) * 5;
+    const advice =
+      s2Count >= 3
+        ? STAGE_POSITIONS[2]
+        : s2Count >= 2
+          ? { ...STAGE_POSITIONS[3], pct: `${lo}–${hi}%`, act: '结构分化 / 择强控仓' }
+          : lo >= 20
+            ? { ...STAGE_POSITIONS[1], pct: `${lo}–${hi}%`, act: '轻仓试探 / 严控回撤' }
+            : { ...STAGE_POSITIONS[4], pct: `${lo}–${hi}%`, act: '防守为主 / 等待右侧信号' };
     return {
       degraded: false as const,
-      advice: STAGE_POSITIONS[avg] || STAGE_POSITIONS[4],
-      detail: `${s2Count}/${stages.length} 只核心指数处于 S2 上升阶段`,
+      advice: { ...advice, pct: `${lo}–${hi}%` },
+      detail: `${s2Count}/${valid.length} 只核心指数处于 S2 上升阶段`,
     };
   }, [marketQ.data, indices]);
 
@@ -327,9 +355,13 @@ export function MarketPage({
   const flowSummary = useMemo(() => {
     const vals = (flowHistQ.data?.days || []).filter((d) => d.main != null);
     if (!vals.length) return null;
+    const isBucket = vals.some((d) => !/^\d{4}-\d{2}-\d{2}$/.test(d.date));
+    if (isBucket) {
+      return { isBucket: true as const, count: vals.length, sum: 0, pos: 0, note: flowHistQ.data?.note };
+    }
     const sum = vals.reduce((a, d) => a + (d.main || 0), 0) / 1e8;
     const pos = vals.filter((d) => (d.main || 0) >= 0).length;
-    return { count: vals.length, sum, pos };
+    return { isBucket: false as const, count: vals.length, sum, pos, note: flowHistQ.data?.note };
   }, [flowHistQ.data]);
 
   const m = marketQ.data;
@@ -349,24 +381,33 @@ export function MarketPage({
             <span className="border-l border-line pl-3">快照生成 {m.generated_at}</span>
           )}
         </div>
-        {m?.health && (
-          <details className="rounded-full border border-line bg-panel px-3 py-1 text-[11.5px] text-metric">
-            <summary className="flex cursor-pointer list-none items-center gap-2 font-medium">
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{ background: m.health.ok === false ? 'var(--warn)' : 'var(--down)' }}
-              />
-              {m.health.summary || (m.health.ok === false ? '数据受限，仅供回看' : '快照完整')}
-            </summary>
-            {m.health.issues?.length ? (
-              <div className="mt-2 space-y-1 border-t border-line pt-2 text-[11.5px] text-muted">
-                {m.health.issues.map((line, i) => (
-                  <div key={i}>{line}</div>
-                ))}
-              </div>
-            ) : null}
-          </details>
-        )}
+        {m?.health && (() => {
+          const isDegraded =
+            m.health.ok === false ||
+            (m.health.status != null && m.health.status !== 'ok') ||
+            Boolean(m.health.issues && m.health.issues.length > 0);
+          const healthText =
+            m.health.summary ||
+            (isDegraded ? m.health.issues?.[0] || '数据受限，仅供回看' : '快照完整');
+          return (
+            <details className="rounded-full border border-line bg-panel px-3 py-1 text-[11.5px] text-metric">
+              <summary className="flex cursor-pointer list-none items-center gap-2 font-medium">
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ background: isDegraded ? 'var(--warn)' : 'var(--down)' }}
+                />
+                {healthText}
+              </summary>
+              {m.health.issues?.length ? (
+                <div className="mt-2 space-y-1 border-t border-line pt-2 text-[11.5px] text-muted">
+                  {m.health.issues.map((line, i) => (
+                    <div key={i}>{line}</div>
+                  ))}
+                </div>
+              ) : null}
+            </details>
+          );
+        })()}
       </div>
 
       {/* Major Indices Section */}
@@ -893,7 +934,9 @@ export function MarketPage({
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-display text-[13.5px] font-bold text-ink">
-                    {activeFlowRow ? `${activeFlowRow.name} · 近 30 日主力资金` : '选择行业查看趋势'}
+                    {activeFlowRow
+                      ? `${activeFlowRow.name} · ${flowSummary?.isBucket ? '阶段累计主力资金' : '近 30 日主力资金'}`
+                      : '选择行业查看趋势'}
                   </div>
                   {activeFlowRow?.code && (
                     <button
@@ -908,12 +951,18 @@ export function MarketPage({
                 </div>
                 {flowSummary && (
                   <div className="mt-1 text-[11.5px] text-muted">
-                    近 {flowSummary.count} 日累计{' '}
-                    <b className={flowSummary.sum >= 0 ? 'text-up' : 'text-down'}>
-                      {flowSummary.sum >= 0 ? '+' : ''}
-                      {flowSummary.sum.toFixed(2)}亿
-                    </b>{' '}
-                    · 净流入 {flowSummary.pos}/{flowSummary.count} 天
+                    {flowSummary.isBucket ? (
+                      <span>{flowSummary.note || '腾讯源区间累计口径（今日 / 近5日 / 近20日）'}</span>
+                    ) : (
+                      <>
+                        近 {flowSummary.count} 日累计{' '}
+                        <b className={flowSummary.sum >= 0 ? 'text-up' : 'text-down'}>
+                          {flowSummary.sum >= 0 ? '+' : ''}
+                          {flowSummary.sum.toFixed(2)}亿
+                        </b>{' '}
+                        · 净流入 {flowSummary.pos}/{flowSummary.count} 天
+                      </>
+                    )}
                   </div>
                 )}
               </div>

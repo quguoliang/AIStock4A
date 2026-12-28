@@ -95,19 +95,21 @@ export function NewsPage({
     staleTime: 60_000,
   });
 
+  const { refetch: refetchDaily } = dailyQ;
+
   // Notify cleanly when background 30-min news index updates
   useEffect(() => {
     const sig = newsSig(idxQ.data);
     if (!sig) return;
     if (lastSigRef.current && sig !== lastSigRef.current) {
       const latestRow = (idxQ.data?.rows || []).find((r) => r.date === idxQ.data?.latest);
-      if (activeDay === idxQ.data?.latest) {
-        void dailyQ.refetch();
+      if (activeDay && activeDay === idxQ.data?.latest) {
+        void refetchDaily();
       }
       toast(`消息已更新，当前 ${latestRow?.items ?? 0} 条`);
     }
     lastSigRef.current = sig;
-  }, [idxQ.data, activeDay, dailyQ, toast]);
+  }, [idxQ.data, activeDay, refetchDaily, toast]);
 
   const d = dailyQ.data;
   const items = d?.items || [];
@@ -116,6 +118,12 @@ export function NewsPage({
     () => NEWS_CATS.filter(([k]) => k === 'all' || items.some((x) => x.category === k)),
     [items],
   );
+
+  useEffect(() => {
+    if (cat !== 'all' && !availableCats.some(([k]) => k === cat)) {
+      setCat('all');
+    }
+  }, [availableCats, cat]);
   const enCount = useMemo(() => items.filter(itemHasEnglish).length, [items]);
 
   const shown = useMemo(
@@ -174,7 +182,7 @@ export function NewsPage({
             type="button"
             onClick={() => {
               void idxQ.refetch();
-              void dailyQ.refetch();
+              if (activeDay) void dailyQ.refetch();
               toast('正在重新读取消息文件…');
             }}
             className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-metric hover:bg-panel2 hover:text-ink"
@@ -469,7 +477,7 @@ export function NewsPage({
                           key={`${x.code || x.name}`}
                           type="button"
                           onClick={() => {
-                            if (x.code) onOpenSector(x.code);
+                            if (x.code && (x as { linked?: boolean }).linked !== false) onOpenSector(x.code);
                             else toast('该板块没有本地代码，暂不能定位', true);
                           }}
                           className="grid w-full grid-cols-[minmax(76px,104px)_1fr_40px_34px] items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] transition-colors hover:bg-panel2"
@@ -543,6 +551,7 @@ export function NewsPage({
                 <div>
                   <b className="text-ink">颜色</b>：A 股口径红=利多 / 绿=利空；「净影响」仅为条数差，不构成买卖建议。
                 </div>
+                {d?.disclaimer && <div className="pt-1 text-[11.5px] opacity-85">{d.disclaimer}</div>}
               </Panel>
             </div>
           </div>

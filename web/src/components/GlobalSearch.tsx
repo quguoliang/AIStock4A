@@ -53,6 +53,7 @@ export function GlobalSearch({
     if (!q) {
       setItems([]);
       setOpen(false);
+      setLoading(false);
       setActiveIdx(-1);
       return;
     }
@@ -149,7 +150,7 @@ export function GlobalSearch({
                 </span>
                 <span className="truncate font-semibold text-ink">{it.name || it.code}</span>
                 <span className="shrink-0 text-[11.5px] text-muted">{it.code}</span>
-                {it.sector_name && (
+                {it.kind !== 'sector' && it.sector_name && it.sector_name !== it.name && (
                   <span className="ml-auto truncate text-[11px] text-muted">{it.sector_name}</span>
                 )}
                 {it.price != null && (

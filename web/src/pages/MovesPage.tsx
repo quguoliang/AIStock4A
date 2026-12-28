@@ -66,6 +66,7 @@ export function MovesPage({
   const [stage, setStage] = useState<string>('all');
   const [board, setBoard] = useState<string>('all');
   const [indDir, setIndDir] = useState<'all' | 'up' | 'down' | 'mix'>('all');
+  const [indStage, setIndStage] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [sorts, setSorts] = useState<SortRule[]>(DEFAULT_SORTS);
   const [selectedCode, setSelectedCode] = useState('');
@@ -145,7 +146,13 @@ export function MovesPage({
   const filteredStocks = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = items.filter((r) => {
-      if (drillInd && r.ind_pt !== drillInd.pt) return false;
+      if (drillInd) {
+        if (drillInd.pt === '__unclassified__') {
+          if (r.ind_pt) return false;
+        } else if (r.ind_pt !== drillInd.pt) {
+          return false;
+        }
+      }
       if (stage !== 'all' && String(r.stage) !== stage) return false;
       if (board !== 'all' && boardOf(r.code) !== board) return false;
       if (tag === '涨停' && !(r.extra || []).includes('涨停')) return false;
@@ -213,9 +220,9 @@ export function MovesPage({
           leader,
         };
       })
-      .filter((r) => (indDir === 'all' || r.dir === indDir) && (stage === 'all' || String(r.stage) === stage))
+      .filter((r) => (indDir === 'all' || r.dir === indDir) && (indStage === 'all' || String(r.stage) === indStage))
       .sort((a, b) => b.n - a.n || b.avgVol - a.avgVol);
-  }, [items, sectorsQ.data, memberIdxQ.data, indDir, stage]);
+  }, [items, sectorsQ.data, memberIdxQ.data, indDir, indStage]);
 
   const activeStock = useMemo(
     () => filteredStocks.find((r) => r.code === selectedCode) || filteredStocks[0] || null,
@@ -344,9 +351,9 @@ export function MovesPage({
                 <button
                   key={k}
                   type="button"
-                  onClick={() => setStage(k)}
+                  onClick={() => setIndStage(k)}
                   className={`rounded-lg border px-2 py-1 text-[12px] font-medium ${
-                    stage === k
+                    indStage === k
                       ? 'border-action bg-action text-action-ink'
                       : 'border-line bg-panel2 text-metric hover:text-ink'
                   }`}
@@ -385,10 +392,13 @@ export function MovesPage({
                     <tr
                       key={r.key}
                       onClick={() => {
-                        if (r.indPt) {
-                          setDrillInd({ pt: r.indPt, name: r.name });
-                          setViewMode('stock');
-                        }
+                        setDrillInd({ pt: r.indPt || '__unclassified__', name: r.name });
+                        setTag('全部');
+                        setStage('all');
+                        setBoard('all');
+                        setSearch('');
+                        setSorts(DEFAULT_SORTS);
+                        setViewMode('stock');
                       }}
                       className="cursor-pointer hover:bg-panel2/70"
                     >
@@ -770,7 +780,19 @@ export function MovesPage({
                       </div>
                     </div>
 
-                    <KlineChart code={activeStock.code} name={activeStock.name} height={420} />
+                    <KlineChart
+                      code={activeStock.code}
+                      name={activeStock.name}
+                      height={420}
+                      priceLines={[
+                        ...(activeStock.pivot
+                          ? [{ price: activeStock.pivot, label: `关键点 ${activeStock.pivot.toFixed(2)}`, color: '#f59e0b', dashed: true }]
+                          : []),
+                        ...(activeStock.stop
+                          ? [{ price: activeStock.stop, label: `止损 ${activeStock.stop.toFixed(2)}`, color: '#dc2626', dashed: true }]
+                          : []),
+                      ]}
+                    />
                   </>
                 );
               })()

@@ -25,7 +25,7 @@ function thsToCode(ths?: string): string {
   if (p.length === 2 && (p[1] === 'SH' || p[1] === 'SZ' || p[1] === 'BJ')) {
     return `${p[1].toLowerCase()}${p[0]}`;
   }
-  return up.toLowerCase();
+  return up.endsWith('.TI') ? up : up.toLowerCase();
 }
 
 function wanToYi(v?: number | null): string {
@@ -357,6 +357,26 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
             {deptId ? (
               deptQuery.isLoading ? (
                 <div className="py-10 text-center text-[12.5px] text-muted">加载营业部战绩…</div>
+              ) : deptQuery.isError ? (
+                <EmptyState
+                  title="营业部战绩加载失败"
+                  description={deptQuery.error instanceof Error ? deptQuery.error.message : '请求异常'}
+                />
+              ) : (deptQuery.data as { available?: boolean; reason?: string; error?: string } | undefined)?.available === false ? (
+                <EmptyState
+                  title="同花顺接口未配置"
+                  description={(deptQuery.data as { reason?: string }).reason || '未配置 API Key'}
+                />
+              ) : (deptQuery.data?.classic as { error?: string } | undefined)?.error ||
+                (deptQuery.data?.history as { error?: string } | undefined)?.error ? (
+                <EmptyState
+                  title="营业部查询返回异常"
+                  description={
+                    (deptQuery.data?.classic as { error?: string } | undefined)?.error ||
+                    (deptQuery.data?.history as { error?: string } | undefined)?.error ||
+                    ''
+                  }
+                />
               ) : (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
@@ -427,6 +447,18 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
                 <div className="py-10 text-center text-[12.5px] text-muted">
                   加载 {dtSelection.name} 机构与营业部明细…
                 </div>
+              ) : dtInstQuery.isError ? (
+                <EmptyState
+                  title="席位明细加载失败"
+                  description={dtInstQuery.error instanceof Error ? dtInstQuery.error.message : '请求异常'}
+                />
+              ) : (dtInstQuery.data as { available?: boolean; reason?: string } | undefined)?.available === false ? (
+                <EmptyState
+                  title="同花顺接口未配置"
+                  description={(dtInstQuery.data as { reason?: string }).reason || '未配置 API Key'}
+                />
+              ) : dtInstQuery.data?.error ? (
+                <EmptyState title="席位明细异常" description={dtInstQuery.data.error} />
               ) : (
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
@@ -463,16 +495,22 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
                               {((deps as { department_id: string; name?: string }[]) || []).length === 0 ? (
                                 <span className="text-muted">—</span>
                               ) : (
-                                ((deps as { department_id: string; name?: string }[]) || []).map((dp) => (
-                                  <button
-                                    key={dp.department_id}
-                                    type="button"
-                                    onClick={() => setDeptId(dp.department_id)}
-                                    className="block text-left text-[12px] text-ink hover:text-accent hover:underline"
-                                  >
-                                    {dp.name || dp.department_id}
-                                  </button>
-                                ))
+                                ((deps as { department_id?: string; name?: string }[]) || []).map((dp, di) =>
+                                  dp.department_id ? (
+                                    <button
+                                      key={`${dp.department_id}-${di}`}
+                                      type="button"
+                                      onClick={() => setDeptId(dp.department_id!)}
+                                      className="block text-left text-[12px] text-ink hover:text-accent hover:underline"
+                                    >
+                                      {dp.name || dp.department_id}
+                                    </button>
+                                  ) : (
+                                    <div key={`anon-${di}`} className="text-[12px] text-muted">
+                                      {dp.name || '机构专用'}
+                                    </div>
+                                  ),
+                                )
                               )}
                             </div>
                           </div>
@@ -538,6 +576,8 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
               <EmptyState title="板块加载失败" description={conceptsQuery.error instanceof Error ? conceptsQuery.error.message : ''} />
             ) : conceptsQuery.data?.available === false ? (
               <EmptyState title="同花顺接口未配置" description={conceptsQuery.data.reason || '未配置 API Key'} />
+            ) : conceptsQuery.data?.error ? (
+              <EmptyState title="板块接口返回异常" description={conceptsQuery.data.error} />
             ) : (
               <>
                 <div className="mb-2 text-[11.5px] text-muted">
@@ -586,6 +626,18 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
               <div className="py-10 text-center text-[12.5px] text-muted">
                 加载「{selectedConcept.name}」成分股…
               </div>
+            ) : conceptStocksQuery.isError ? (
+              <EmptyState
+                title="成分股加载失败"
+                description={conceptStocksQuery.error instanceof Error ? conceptStocksQuery.error.message : ''}
+              />
+            ) : (conceptStocksQuery.data as { available?: boolean; reason?: string } | undefined)?.available === false ? (
+              <EmptyState
+                title="同花顺接口未配置"
+                description={(conceptStocksQuery.data as { reason?: string }).reason || '未配置 API Key'}
+              />
+            ) : conceptStocksQuery.data?.error ? (
+              <EmptyState title="成分股返回异常" description={conceptStocksQuery.data.error} />
             ) : (
               <div>
                 <PanelHeader
@@ -635,6 +687,18 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
             <PanelHeader title="同花顺热门深度专题" hint="含产业链传导梳理" />
             {topicsQuery.isLoading ? (
               <div className="py-8 text-center text-[12.5px] text-muted">加载热门深度专题…</div>
+            ) : topicsQuery.isError ? (
+              <EmptyState
+                title="深度专题加载失败"
+                description={topicsQuery.error instanceof Error ? topicsQuery.error.message : ''}
+              />
+            ) : (topicsQuery.data as { available?: boolean; reason?: string; error?: string } | undefined)?.available === false ? (
+              <EmptyState
+                title="同花顺接口未配置"
+                description={(topicsQuery.data as { reason?: string }).reason || '未配置 API Key'}
+              />
+            ) : (topicsQuery.data as { error?: string } | undefined)?.error ? (
+              <EmptyState title="深度专题返回异常" description={(topicsQuery.data as { error?: string }).error} />
             ) : !(topicsQuery.data?.items || []).length ? (
               <EmptyState title="暂无专题" />
             ) : (

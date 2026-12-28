@@ -86,5 +86,6 @@ export function parseStockCode(raw: string): string {
 
 export function safeExternalUrl(url?: string | null): string | null {
   if (!url) return null;
-  return /^https?:\/\//i.test(url) ? url : null;
+  const s = url.trim();
+  return /^https?:\/\//i.test(s) ? s : null;
 }

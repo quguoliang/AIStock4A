@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { dirClass, fmtNum, fmtPct } from '../lib/format';
+import { dirClass, fmtNum, fmtPct, safeExternalUrl } from '../lib/format';
 import { applySortClick, boardOf, multiSort, type SortRule } from '../lib/indicators';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -28,6 +28,28 @@ import type {
 } from '../types/api';
 
 const DEFAULT_SORTS: SortRule[] = [{ key: 'rs60', order: 'desc' }];
+
+const BASIC_LABEL_MAP: [string, string, (v: unknown) => string][] = [
+  ['pe_ttm', '市盈率 (TTM)', (v) => fmtNum(Number(v), 2)],
+  ['pb', '市净率 (PB)', (v) => fmtNum(Number(v), 2)],
+  ['total_mktcap', '总市值', (v) => (Number(v) >= 1e8 ? `${(Number(v) / 1e8).toFixed(1)}亿` : `${fmtNum(Number(v), 1)}亿`)],
+  ['float_mktcap', '流通市值', (v) => (Number(v) >= 1e8 ? `${(Number(v) / 1e8).toFixed(1)}亿` : `${fmtNum(Number(v), 1)}亿`)],
+  ['turnover', '换手率', (v) => `${fmtNum(Number(v), 2)}%`],
+  ['vol_ratio', '量比', (v) => fmtNum(Number(v), 2)],
+  ['pos52', '52周位置', (v) => `${fmtNum(Number(v), 1)}%`],
+  ['dividend_yield', '股息率', (v) => `${fmtNum(Number(v), 2)}%`],
+  ['high52', '52周最高', (v) => fmtNum(Number(v), 2)],
+  ['low52', '52周最低', (v) => fmtNum(Number(v), 2)],
+];
+
+function sanitizeResearchHtml(raw?: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/javascript:/gi, '');
+}
 
 export function FocusPage({
   initialCode,
@@ -59,13 +81,14 @@ export function FocusPage({
 
   // Right info tab
   const [infoTab, setInfoTab] = useState<'profile' | 'research'>('profile');
+  const [researchSecIdx, setResearchSecIdx] = useState(0);
 
   // Multi-stock compare modal
   const [checkedCodes, setCheckedCodes] = useState<string[]>(initialCompareCodes || []);
   const [compareOpen, setCompareOpen] = useState<boolean>(
     Boolean(initialCompareCodes && initialCompareCodes.length >= 2),
   );
-  const [compareWindow, setCompareWindow] = useState<'20' | '60' | '120'>('60');
+  const [compareWindow, setCompareWindow] = useState<'60' | '120' | '250'>('60');
 
   useEffect(() => {
     if (initialCode) {
@@ -149,7 +172,10 @@ export function FocusPage({
       }
       return true;
     });
-    return multiSort(list as unknown as Record<string, unknown>[], sorts) as unknown as SignalRow[];
+    return multiSort(
+      list.map((r) => ({ ...r, _cur_price: r.close ?? r.price })) as unknown as Record<string, unknown>[],
+      sorts.map((s) => (s.key === 'price' ? { ...s, key: '_cur_price' } : s)),
+    ) as unknown as SignalRow[];
   }, [poolItems, gradeFilter, typeFilter, boardFilter, search, sorts]);
 
   const filteredLive = useMemo(() => {
@@ -170,7 +196,9 @@ export function FocusPage({
           name: fromLive.name,
           industry: fromLive.industry,
           price: fromLive.price,
+          close: fromLive.price,
           chg: fromLive.chg,
+          stage: fromLive.stage,
           sub: fromLive.sub,
           pivot: fromLive.pivot,
           stop: fromLive.stop,
@@ -213,12 +241,37 @@ export function FocusPage({
     retry: false,
   });
 
+  useEffect(() => {
+    setResearchSecIdx(0);
+  }, [activeStock?.code]);
+
   const genResearchMut = useMutation({
     mutationFn: (code: string) =>
       apiFetch(`/api/research/${encodeURIComponent(code)}/refresh?force=1`, { method: 'POST' }),
-    onSuccess: () => {
-      toast('已加入后台研究档案生成队列，请稍后刷新查看');
-      void researchQ.refetch();
+    onSuccess: (_res, code) => {
+      toast('已加入后台研究档案生成队列，完成后自动刷新');
+      let tries = 0;
+      const poll = async () => {
+        tries += 1;
+        try {
+          const st = await apiFetch<{ state?: string; running?: boolean }>(
+            `/api/research/status?code=${encodeURIComponent(code)}`,
+          );
+          if (st?.state === 'done' || st?.state === 'idle' || st?.running === false) {
+            void qc.invalidateQueries({ queryKey: ['stock-research', code] });
+            toast('深度研究档案已更新');
+            return;
+          }
+          if (st?.state === 'error' || st?.state === 'failed') {
+            toast('研究档案生成失败，请稍后重试', true);
+            return;
+          }
+        } catch {
+          return;
+        }
+        if (tries < 36) window.setTimeout(() => void poll(), 4000);
+      };
+      window.setTimeout(() => void poll(), 4000);
     },
     onError: (err) => toast(err instanceof Error ? err.message : '生成失败', true),
   });
@@ -235,7 +288,8 @@ export function FocusPage({
 
   const compareChartOption: EChartsOption | null = useMemo(() => {
     const c = compareQ.data;
-    if (!c || !c.dates?.length || !c.series?.length) return null;
+    const xDates = c?.axis?.length ? c.axis : c?.dates || [];
+    if (!c || !xDates.length || !c.series?.length) return null;
     const isDark = theme === 'dark';
     const axisColor = isDark ? '#8b95a7' : '#64748b';
     const lineColor = isDark ? 'rgba(255,255,255,0.08)' : '#e2e6ee';
@@ -254,7 +308,7 @@ export function FocusPage({
       xAxis: {
         type: 'category',
         boundaryGap: false,
-        data: c.dates,
+        data: xDates,
         axisLabel: { color: axisColor, formatter: (v: string) => v.slice(5) },
       },
       yAxis: {
@@ -262,14 +316,19 @@ export function FocusPage({
         axisLabel: { color: axisColor, formatter: '{value}%' },
         splitLine: { lineStyle: { color: lineColor } },
       },
-      series: c.series.map((s, i) => ({
-        type: 'line',
-        name: `${s.name || s.code}`,
-        showSymbol: false,
-        lineStyle: { width: 2, color: palette[i % palette.length] },
-        itemStyle: { color: palette[i % palette.length] },
-        data: s.values,
-      })),
+      series: c.series.map((s, i) => {
+        const pctVals = Array.isArray(s.close_idx)
+          ? s.close_idx.map((v) => (v == null || !Number.isFinite(v) ? null : +(v - 100).toFixed(2)))
+          : s.values || [];
+        return {
+          type: 'line',
+          name: `${s.name || s.code}`,
+          showSymbol: false,
+          lineStyle: { width: 2, color: palette[i % palette.length] },
+          itemStyle: { color: palette[i % palette.length] },
+          data: pctVals,
+        };
+      }),
     };
   }, [compareQ.data, theme]);
 
@@ -516,7 +575,9 @@ export function FocusPage({
                                 </div>
                               </td>
                               <td className="px-1.5 py-2 text-right whitespace-nowrap">
-                                <div className={`font-semibold ${dirClass(r.chg)}`}>{fmtNum(r.price, 2)}</div>
+                                <div className={`font-semibold ${dirClass(r.chg)}`}>
+                                  {fmtNum(r.close ?? r.price, 2)}
+                                </div>
                                 <div className={`text-[10.5px] font-medium ${dirClass(r.chg)}`}>
                                   {fmtPct(r.chg)}
                                 </div>
@@ -719,9 +780,12 @@ export function FocusPage({
                           )}
                         </div>
                         <div className="mt-1 flex flex-wrap gap-x-3 text-[12px] text-muted">
-                          {activeStock.price != null && (
+                          {(activeStock.close ?? activeStock.price) != null && (
                             <span>
-                              现价 <b className={dirClass(activeStock.chg)}>{fmtNum(activeStock.price, 2)}</b>
+                              现价{' '}
+                              <b className={dirClass(activeStock.chg)}>
+                                {fmtNum(activeStock.close ?? activeStock.price, 2)}
+                              </b>
                             </span>
                           )}
                           {activeStock.chg != null && (
@@ -827,40 +891,187 @@ export function FocusPage({
                 ) : profileQ.isError || !profileQ.data ? (
                   <p className="text-[12.5px] text-muted">暂无该股基本面缓存</p>
                 ) : (
-                  <div className="space-y-3 text-[12.5px]">
-                    {profileQ.data.basic && (
-                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                        {Object.entries(profileQ.data.basic)
-                          .filter(([, v]) => v != null && v !== '' && typeof v !== 'object')
-                          .slice(0, 9)
-                          .map(([k, v]) => (
-                            <div key={k} className="rounded-lg bg-panel2 px-3 py-2">
-                              <div className="text-[11px] text-muted">{k}</div>
-                              <div className="mt-0.5 truncate font-semibold text-ink">{String(v)}</div>
-                            </div>
-                          ))}
-                      </div>
-                    )}
-                    {profileQ.data.reports && profileQ.data.reports.length > 0 && (
-                      <div className="space-y-1.5">
-                        <div className="text-[12px] font-semibold text-ink">近期券商研报</div>
-                        {profileQ.data.reports.slice(0, 4).map((rp, i) => (
-                          <div
-                            key={i}
-                            className="flex items-center justify-between gap-2 rounded-lg bg-panel2/60 px-3 py-1.5 text-[12px]"
-                          >
-                            <span className="truncate text-ink">{rp.title}</span>
-                            <span className="shrink-0 text-[11px] text-muted">
-                              {rp.org} {rp.date}
-                            </span>
+                  (() => {
+                    const basic = profileQ.data.basic || {};
+                    const knownMetrics = BASIC_LABEL_MAP.filter(([k]) => basic[k] != null && basic[k] !== '').map(
+                      ([k, lbl, fn]) => ({ key: k, label: lbl, val: fn(basic[k]) }),
+                    );
+                    const fallbackMetrics =
+                      knownMetrics.length > 0
+                        ? knownMetrics.slice(0, 9)
+                        : Object.entries(basic)
+                            .filter(([, v]) => v != null && v !== '' && typeof v !== 'object')
+                            .slice(0, 9)
+                            .map(([k, v]) => ({ key: k, label: k, val: String(v) }));
+                    const rawReports = profileQ.data.reports;
+                    const reportItems = Array.isArray(rawReports) ? rawReports : rawReports?.items || [];
+                    const reportSummary = !Array.isArray(rawReports) ? rawReports : null;
+                    const rawFin = profileQ.data.finance;
+                    const finPeriods = Array.isArray(rawFin) ? rawFin : rawFin?.periods || [];
+
+                    return (
+                      <div className="space-y-3 text-[12.5px]">
+                        {fallbackMetrics.length > 0 && (
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                            {fallbackMetrics.map((m) => (
+                              <div key={m.key} className="rounded-lg bg-panel2 px-3 py-2">
+                                <div className="text-[11px] text-muted">{m.label}</div>
+                                <div className="mt-0.5 truncate font-semibold text-ink">{m.val}</div>
+                              </div>
+                            ))}
                           </div>
-                        ))}
+                        )}
+                        {finPeriods.length > 0 && (
+                          <div className="overflow-x-auto rounded-lg border border-tdline">
+                            <table className="w-full min-w-[360px] border-collapse text-[11.5px]">
+                              <thead className="bg-panel2 text-muted">
+                                <tr>
+                                  <th className="px-2.5 py-1.5 text-left">报告期</th>
+                                  <th className="px-2 py-1.5 text-right">营收同比</th>
+                                  <th className="px-2 py-1.5 text-right">净利同比</th>
+                                  <th className="px-2 py-1.5 text-right">ROE</th>
+                                  <th className="px-2.5 py-1.5 text-right">毛利率</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-tdline">
+                                {finPeriods.slice(0, 4).map((fp, i) => (
+                                  <tr key={i}>
+                                    <td className="px-2.5 py-1.5 font-medium text-ink">
+                                      {String(fp.period ?? fp.date ?? fp.report_date ?? '—')}
+                                    </td>
+                                    <td className={`px-2 py-1.5 text-right ${dirClass(Number(fp.rev_yoy))}`}>
+                                      {fp.rev_yoy != null ? fmtPct(Number(fp.rev_yoy), 1) : '—'}
+                                    </td>
+                                    <td className={`px-2 py-1.5 text-right ${dirClass(Number(fp.profit_yoy ?? fp.np_yoy))}`}>
+                                      {(fp.profit_yoy ?? fp.np_yoy) != null
+                                        ? fmtPct(Number(fp.profit_yoy ?? fp.np_yoy), 1)
+                                        : '—'}
+                                    </td>
+                                    <td className="px-2 py-1.5 text-right text-metric">
+                                      {fp.roe != null ? `${fmtNum(Number(fp.roe), 1)}%` : '—'}
+                                    </td>
+                                    <td className="px-2.5 py-1.5 text-right text-metric">
+                                      {fp.gross_margin != null ? `${fmtNum(Number(fp.gross_margin), 1)}%` : '—'}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                        {reportItems.length > 0 && (
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                              <span className="font-semibold text-ink">
+                                近期券商研报（{reportSummary?.total ?? reportItems.length}）
+                              </span>
+                              {(reportSummary?.rating_main || reportSummary?.target_avg != null) && (
+                                <span className="text-[11px] text-muted">
+                                  {reportSummary.rating_main ? `主流评级 ${reportSummary.rating_main}` : ''}
+                                  {reportSummary.target_avg != null
+                                    ? ` · 一致目标价 ${fmtNum(reportSummary.target_avg, 2)}`
+                                    : ''}
+                                </span>
+                              )}
+                            </div>
+                            {reportItems.slice(0, 5).map((rp, i) => {
+                              const href = safeExternalUrl(rp.url || rp.pdf);
+                              return (
+                                <div
+                                  key={i}
+                                  className="flex items-center justify-between gap-2 rounded-lg bg-panel2/60 px-3 py-1.5 text-[12px]"
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    {href ? (
+                                      <a
+                                        href={href}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="block truncate text-ink hover:text-accent"
+                                      >
+                                        {rp.title}
+                                      </a>
+                                    ) : (
+                                      <span className="block truncate text-ink">{rp.title}</span>
+                                    )}
+                                  </div>
+                                  <span className="shrink-0 text-[11px] text-muted">
+                                    {rp.rating ? `${rp.rating} · ` : ''}
+                                    {rp.org} {rp.date}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    );
+                  })()
                 )
               ) : researchQ.isLoading ? (
                 <div className="py-6 text-center text-[12.5px] text-muted">加载研究档案…</div>
+              ) : researchQ.data?.sections && researchQ.data.sections.length > 0 ? (
+                (() => {
+                  const secs = researchQ.data!.sections!;
+                  const activeSec = secs[researchSecIdx] || secs[0];
+                  const scenarios = researchQ.data?.valuation?.scenarios
+                    ? Object.entries(researchQ.data.valuation.scenarios)
+                    : [];
+                  return (
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-muted">
+                        <span>
+                          生成时间：{researchQ.data?.generated_at || researchQ.data?.updated_at || '—'}
+                          {researchQ.data?.model ? ` · ${researchQ.data.model}` : ''}
+                        </span>
+                        {researchQ.data?.stale && <span className="text-warn">已有新财报，建议重建</span>}
+                      </div>
+                      {scenarios.length > 0 && (
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                          {scenarios.map(([k, sc]) => (
+                            <div key={k} className="rounded-lg border border-tdline bg-panel2 px-3 py-2 text-[12px]">
+                              <div className="text-[11px] text-muted">{sc.label || k}</div>
+                              <div className="mt-0.5 font-display text-[15px] font-bold text-ink">
+                                {sc.target != null ? fmtNum(sc.target, 2) : '—'}
+                                {sc.upside != null && (
+                                  <span className={`ml-1.5 text-[11.5px] ${dirClass(sc.upside)}`}>
+                                    {fmtPct(sc.upside, 1)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap gap-1.5">
+                        {secs.map((s, idx) => (
+                          <button
+                            key={s.key || idx}
+                            type="button"
+                            onClick={() => setResearchSecIdx(idx)}
+                            className={`rounded-lg border px-2.5 py-1 text-[11.5px] font-medium ${
+                              idx === researchSecIdx
+                                ? 'border-action bg-action text-action-ink'
+                                : 'border-line bg-panel2 text-metric hover:text-ink'
+                            }`}
+                          >
+                            {s.title}
+                          </button>
+                        ))}
+                      </div>
+                      {activeSec.html ? (
+                        <div
+                          className="max-h-[380px] overflow-auto rounded-xl border border-tdline bg-panel2 p-3.5 text-[12.5px] leading-relaxed text-metric [&_h2]:font-bold [&_h2]:text-ink [&_h3]:font-semibold [&_h3]:text-ink [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-line [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-line [&_th]:bg-panel [&_th]:px-2 [&_th]:py-1"
+                          dangerouslySetInnerHTML={{ __html: sanitizeResearchHtml(activeSec.html) }}
+                        />
+                      ) : (
+                        <div className="max-h-[360px] overflow-auto whitespace-pre-wrap rounded-xl border border-tdline bg-panel2 p-3.5 text-[12.5px] leading-relaxed text-metric">
+                          {activeSec.body || ''}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()
               ) : researchQ.data?.markdown || researchQ.data?.content ? (
                 <pre className="max-h-[340px] overflow-auto whitespace-pre-wrap rounded-xl border border-tdline bg-panel2 p-3.5 font-sans text-[12.5px] leading-relaxed text-metric">
                   {researchQ.data.markdown || researchQ.data.content}
@@ -893,9 +1104,9 @@ export function FocusPage({
                   value={compareWindow}
                   onChange={setCompareWindow}
                   options={[
-                    { value: '20', label: '20日' },
                     { value: '60', label: '60日' },
                     { value: '120', label: '120日' },
+                    { value: '250', label: '250日' },
                   ]}
                 />
               </div>
@@ -920,9 +1131,12 @@ export function FocusPage({
               ) : (
                 <EmptyState title="暂无可比对曲线" />
               )}
-              {compareQ.data?.warnings && compareQ.data.warnings.length > 0 && (
-                <div className="text-[12px] text-warn">{compareQ.data.warnings.join(' · ')}</div>
-              )}
+              {(() => {
+                const warns = compareQ.data?.meta?.warnings || compareQ.data?.warnings || [];
+                return warns.length > 0 ? (
+                  <div className="text-[12px] text-warn">{warns.join(' · ')}</div>
+                ) : null;
+              })()}
             </div>
           </div>
         </div>

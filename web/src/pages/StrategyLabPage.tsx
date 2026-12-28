@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { LineChart, RefreshCw, AlertTriangle } from 'lucide-react';
-import { apiFetch } from '../lib/api';
+import { ApiError, apiFetch } from '../lib/api';
 import { fmtLocale, fmtMoney, fmtSigned, shortDate, shortDateTime } from '../lib/format';
 import { useTheme } from '../context/ThemeContext';
 import { EmptyState, Panel, PanelHeader, SegmentedControl } from '../components/ui';
@@ -424,6 +424,13 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
     };
   }, [merged, theme]);
 
+  const availableKeys = merged?.keys || [];
+  useEffect(() => {
+    if (accountFilter !== 'all' && availableKeys.length > 0 && !availableKeys.includes(accountFilter)) {
+      setAccountFilter('all');
+    }
+  }, [accountFilter, availableKeys]);
+
   if (labQ.isLoading) {
     return (
       <div className="mx-auto max-w-[1260px] px-4 py-8 text-[13px] text-muted md:px-7">
@@ -433,13 +440,18 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
   }
 
   if (labQ.isError || !merged) {
+    const is403 = labQ.error instanceof ApiError && labQ.error.status === 403;
     const errMsg = labQ.error instanceof Error ? labQ.error.message : '暂时无法读取模拟账本';
     return (
       <div className="mx-auto max-w-[1260px] px-4 py-8 md:px-7">
         <Panel>
           <EmptyState
             title="无法读取策略实验室"
-            description={errMsg.includes('403') ? '策略实验室仅限管理员查看，请切换管理员账号。' : errMsg}
+            description={
+              is403 || errMsg.includes('403')
+                ? '策略实验室仅限管理员查看，请切换管理员账号。'
+                : errMsg
+            }
           />
         </Panel>
       </div>
@@ -888,6 +900,16 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
                         <p className="text-muted">该账户于此时点尚未开始独立核算。</p>
                       ) : (
                         <>
+                          {(b.drawdown_stop || b.pause) && (
+                            <p className="text-[12px] font-medium text-warn">
+                              风控暂停新开仓（回撤或大盘环境触发保护）
+                            </p>
+                          )}
+                          {b.stale && b.stale.length > 0 && (
+                            <p className="text-[12px] text-muted">
+                              停牌或未更新标的沿用上次估值：{b.stale.map(labelOf).join('、')}
+                            </p>
+                          )}
                           {b.events.map((ev, i) => (
                             <p key={`ev-${i}`} className="text-metric">
                               {ev}
@@ -921,7 +943,7 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
                                   {cand.source === 'early' ? '埋伏' : '趋势'} {labelOf(cand.code)} · {amt}
                                   {ck ? ` · ${formatCheckNote(ck)}` : ''}
                                 </span>
-                                {warnTags && (
+                                {warnTags && k !== 'tail_guard' && k !== 'profit_guard' && (
                                   <button
                                     type="button"
                                     onClick={() => onOpenRisk(cand.code)}
@@ -1077,7 +1099,9 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
                         >
                           {f.pnl == null ? '—' : fmtSigned(f.pnl)}
                         </td>
-                        <td className="px-2.5 py-2.5 text-right text-muted">{f.reason || '次日开盘'}</td>
+                        <td className="px-2.5 py-2.5 text-right text-muted">
+                          {f.reason || (f.action === '减仓' ? '浮盈达 10%' : '次日开盘')}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

@@ -68,7 +68,8 @@ export function RiskReviewPage({
     staleTime: 60_000,
   });
 
-  const activeDay = selectedDay || manifestQ.data?.latest || '';
+  const rawActiveDay = selectedDay || manifestQ.data?.latest || '';
+  const activeDay = /^(preview|\d{4}-\d{2}-\d{2})$/.test(rawActiveDay) ? rawActiveDay : '';
 
   const reportQ = useQuery({
     queryKey: ['risk-report', activeDay],
@@ -108,9 +109,17 @@ export function RiskReviewPage({
     });
   }, [sortedRows, group, needle, filter]);
 
+  const missingRequestedCode = Boolean(
+    selectedCode && !reportQ.isLoading && sortedRows.length > 0 && !sortedRows.some((r) => r.code === selectedCode),
+  );
+
   const activeRow = useMemo(
-    () => filteredRows.find((r) => r.code === selectedCode) || filteredRows[0] || null,
-    [filteredRows, selectedCode],
+    () =>
+      selectedCode
+        ? filteredRows.find((r) => r.code === selectedCode) ||
+          (missingRequestedCode ? null : filteredRows[0] || null)
+        : filteredRows[0] || null,
+    [filteredRows, selectedCode, missingRequestedCode],
   );
 
   if (locked) {
@@ -326,7 +335,12 @@ export function RiskReviewPage({
 
             {/* Right Detail Sheet */}
             <Panel>
-              {!activeRow ? (
+              {missingRequestedCode ? (
+                <EmptyState
+                  title={`「${selectedCode}」当日暂无风险评测`}
+                  description="当日个股风险评测仅覆盖持仓、关注买点与市场异动标的；可在左侧选择其他已评测标的或切换日期。"
+                />
+              ) : !activeRow ? (
                 <EmptyState title="暂无评测记录" description="请选择左侧标的或切换历史报告日期。" />
               ) : (
                 (() => {
@@ -366,6 +380,22 @@ export function RiskReviewPage({
                               收盘 ¥{activeRow.close.toFixed(2)}
                             </span>
                           )}
+                          {activeRow.grade && (
+                            <span className="rounded bg-panel2 px-1.5 py-0.5 text-[11px] font-semibold text-ink">
+                              {activeRow.grade}档
+                            </span>
+                          )}
+                          {activeRow.signal_date && (
+                            <span className="text-[11.5px] text-muted">信号日 {activeRow.signal_date}</span>
+                          )}
+                          {(activeRow.sources || []).map((src) => (
+                            <span
+                              key={src}
+                              className="rounded bg-panel2 px-1.5 py-0.5 text-[10.5px] text-metric"
+                            >
+                              {src === 'held' ? '持仓' : src === 'focus' ? '关注买点' : src === 'move' ? '异动' : src}
+                            </span>
+                          ))}
                         </div>
                         <button
                           type="button"

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
@@ -43,8 +43,9 @@ export function KlineChart({
   priceLines?: PriceLine[];
 }) {
   const { theme } = useTheme();
-  const isSector = /^pt/i.test(code) || /^\d{6}$/.test(code);
+  const isSector = /^pt/i.test(code);
   const canIntraday = allowIntraday && !isSector;
+  const canMultiPeriod = !isSector;
   const canFq = allowFq && !isSector;
 
   const [period, setPeriod] = useState<PeriodKey>('day');
@@ -52,6 +53,12 @@ export function KlineChart({
   const [indicator, setIndicator] = useState<IndicatorType>('VOL');
   const [hiddenMa, setHiddenMa] = useState<Set<string>>(() => new Set());
   const [fullscreen, setFullscreen] = useState(false);
+
+  useEffect(() => {
+    if ((!canIntraday && period === 'intraday') || (!canMultiPeriod && period !== 'day' && period !== 'intraday')) {
+      setPeriod('day');
+    }
+  }, [canIntraday, canMultiPeriod, period]);
 
   const klineQ = useQuery({
     queryKey: ['kline', code, period, fq],
@@ -95,6 +102,9 @@ export function KlineChart({
       const pts = idata?.points || [];
       if (!pts.length) return null;
       const pc = idata?.prev_close;
+      const ptTimes = pts.map((p) => p.hm ?? p.time ?? (p.t ? p.t.slice(11, 16) : ''));
+      const ptPrices = pts.map((p) => p.p ?? p.price ?? null);
+      const ptVols = pts.map((p) => p.v ?? p.vol ?? 0);
       return {
         animation: false,
         backgroundColor: 'transparent',
@@ -111,14 +121,14 @@ export function KlineChart({
         xAxis: [
           {
             type: 'category',
-            data: pts.map((p) => p.time),
+            data: ptTimes,
             axisLine: { lineStyle: { color: lineColor } },
             axisLabel: { show: false },
           },
           {
             type: 'category',
             gridIndex: 1,
-            data: pts.map((p) => p.time),
+            data: ptTimes,
             axisLine: { lineStyle: { color: lineColor } },
             axisLabel: { color: axisColor, fontSize: 10, hideOverlap: true },
           },
@@ -146,7 +156,7 @@ export function KlineChart({
             areaStyle: {
               color: isDark ? 'rgba(96,165,250,0.12)' : 'rgba(29,78,216,0.08)',
             },
-            data: pts.map((p) => p.price),
+            data: ptPrices,
             markLine: pc
               ? {
                   symbol: 'none',
@@ -169,13 +179,17 @@ export function KlineChart({
             type: 'bar',
             xAxisIndex: 1,
             yAxisIndex: 1,
-            data: pts.map((p, i) => ({
-              value: p.vol || 0,
-              itemStyle: {
-                color: i > 0 && p.price < pts[i - 1].price ? downColor : upColor,
-                opacity: 0.65,
-              },
-            })),
+            data: ptVols.map((v, i) => {
+              const cur = ptPrices[i];
+              const prev = i > 0 ? ptPrices[i - 1] : null;
+              return {
+                value: v,
+                itemStyle: {
+                  color: cur != null && prev != null && cur < prev ? downColor : upColor,
+                  opacity: 0.65,
+                },
+              };
+            }),
           },
         ],
       };
@@ -420,9 +434,13 @@ export function KlineChart({
           {(
             [
               ['day', '日K'],
-              ['week', '周K'],
-              ['month', '月K'],
-              ['year', '年K'],
+              ...(canMultiPeriod
+                ? ([
+                    ['week', '周K'],
+                    ['month', '月K'],
+                    ['year', '年K'],
+                  ] as const)
+                : []),
               ...(canIntraday ? ([['intraday', '分时']] as const) : []),
             ] as const
           ).map(([k, lbl]) => (

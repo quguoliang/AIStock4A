@@ -129,6 +129,10 @@ function WorkspaceApp() {
         openLoginModal();
         return;
       }
+      if (tab === 'focus') {
+        setFocusCode(undefined);
+        setCompareCodes(undefined);
+      }
       setActiveTab(tab);
       pushUrl(tab);
       window.scrollTo({ top: 0 });
@@ -227,7 +231,7 @@ function WorkspaceApp() {
               <MarketPage onOpenStock={openStock} onOpenSector={openSector} />
             )}
             {activeTab === 'radar' && (
-              <RadarPage onOpenStock={openStock} onOpenSector={openSector} />
+              <RadarPage onOpenStock={openStock} onOpenSector={openSector} onOpenAI={openAiForStock} />
             )}
             {activeTab === 'sector' && (
               <SectorPage

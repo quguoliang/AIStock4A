@@ -11,7 +11,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { apiFetch, readStoredAuth } from '../lib/api';
+import { apiFetch, readStoredAuth, refreshAuthToken } from '../lib/api';
 import { useToast } from './ui';
 import type { AiBriefResponse, SearchItem } from '../types/api';
 
@@ -22,13 +22,19 @@ const QUICK_PROMPTS = [
 ];
 
 const SRC_NAMES: Record<string, string> = {
+  zt: '涨停/连板',
+  intraday: '分时',
+  hist: '历史行情',
+  flow: '资金流',
+  dragon: '龙虎榜',
+  anomaly: '盘中异动',
+  hot: '人气热榜',
+  notice: '公告',
+  news: '资讯',
   quote: '行情',
   tech: '技术面',
-  flow: '资金流',
-  intraday: '分时',
   notices: '公告',
   lhb: '龙虎榜',
-  news: '资讯',
   sector: '板块',
 };
 
@@ -136,20 +142,32 @@ export function AiDrawer({
     const ctrl = new AbortController();
     ctrlRef.current = ctrl;
     let acc = '';
+    const payloadMessages = nextMsgs
+      .filter((m) => !m.err && m.content.trim())
+      .map((m) => ({ role: m.role, content: m.content }));
     try {
-      const auth = readStoredAuth();
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (auth?.access_token) headers['Authorization'] = `Bearer ${auth.access_token}`;
+      const sendChat = async (allowRetry: boolean): Promise<Response> => {
+        const auth = readStoredAuth();
+        const token = auth?.access_token || '';
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const r = await fetch(`/api/ai/chat/${encodeURIComponent(target.code)}`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            messages: payloadMessages,
+            date: brief?.date || null,
+          }),
+          signal: ctrl.signal,
+        });
+        if (r.status === 401 && allowRetry) {
+          const refreshed = await refreshAuthToken(token);
+          if (refreshed) return sendChat(false);
+        }
+        return r;
+      };
 
-      const res = await fetch(`/api/ai/chat/${encodeURIComponent(target.code)}`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          messages: nextMsgs.map((m) => ({ role: m.role, content: m.content })),
-          date: brief?.date || null,
-        }),
-        signal: ctrl.signal,
-      });
+      const res = await sendChat(true);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const reader = res.body?.getReader();
       if (!reader) throw new Error('浏览器不支持流式响应');
@@ -255,7 +273,7 @@ export function AiDrawer({
                 AI 解读
                 {target && (
                   <span className="ml-2 text-[12.5px] font-medium text-muted">
-                    {target.name || brief?.quote?.name || ''} {target.code}
+                    {target.name || ''} {target.code}
                   </span>
                 )}
               </div>

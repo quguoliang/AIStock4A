@@ -10,8 +10,10 @@ const RUMOR_CAT: Record<string, string> = {
   fund_flow: '资金/情绪',
   industry: '行业/板块',
   macro: '宏观政策',
+  macro_policy: '宏观政策',
   stock: '个股',
   regulation: '监管',
+  regulator: '监管',
   other: '其他',
 };
 
@@ -22,7 +24,7 @@ const RUMOR_HEAT: Record<string, { label: string; color: string; bg: string }> =
 };
 
 function RumorCard({ item, unverified }: { item: RumorItem; unverified: boolean }) {
-  const heat = RUMOR_HEAT[String(item.heat || 'low')] || RUMOR_HEAT.low;
+  const heat = item.heat ? RUMOR_HEAT[String(item.heat)] || null : null;
   const extUrl = safeExternalUrl(item.url);
   const meta = [item.source, item.time].filter(Boolean).join(' · ');
 
@@ -68,12 +70,14 @@ function RumorCard({ item, unverified }: { item: RumorItem; unverified: boolean 
             {RUMOR_CAT[item.category] || item.category}
           </span>
         )}
-        <span
-          className="rounded px-1.5 py-0.5 font-semibold"
-          style={{ color: heat.color, background: heat.bg }}
-        >
-          {heat.label}
-        </span>
+        {heat && (
+          <span
+            className="rounded px-1.5 py-0.5 font-semibold"
+            style={{ color: heat.color, background: heat.bg }}
+          >
+            {heat.label}
+          </span>
+        )}
         {meta && <span className="ml-auto">{meta}</span>}
       </div>
     </article>
@@ -171,21 +175,27 @@ export function RumorsPage() {
             {copied ? '已复制' : '复制早报'}
           </button>
           {activeDay && (
-            <a
-              href={`/api/rumors/raw?date=${encodeURIComponent(activeDay)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-metric hover:bg-panel2 hover:text-ink"
+            <button
+              type="button"
+              disabled={!markdown}
+              onClick={() => {
+                if (!markdown) return;
+                const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                window.open(url, '_blank', 'noopener,noreferrer');
+                window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-metric hover:bg-panel2 hover:text-ink disabled:opacity-50"
             >
               Markdown 原文
               <ExternalLink className="h-3.5 w-3.5" />
-            </a>
+            </button>
           )}
           <button
             type="button"
             onClick={() => {
               void idxQ.refetch();
-              void digestQ.refetch();
+              if (activeDay) void digestQ.refetch();
               toast('正在重新读取早报…');
             }}
             className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-metric hover:bg-panel2 hover:text-ink"

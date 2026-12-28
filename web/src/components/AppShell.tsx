@@ -132,15 +132,46 @@ export function AppShell({
   const triggerSync = async () => {
     setCfgOpen(false);
     try {
-      const res = await apiFetch<{ started?: boolean; reason?: string; status?: { mode?: string } }>('/api/sync/run', {
+      const res = await apiFetch<{
+        started?: boolean;
+        reason?: string;
+        status?: { mode?: string; status?: string; running?: boolean; step?: string };
+      }>('/api/sync/run', {
         method: 'POST',
         body: { mode: 'quick' },
       });
-      if (res?.started) {
-        toast(res?.status?.mode === 'live' ? '盘中行情已刷新' : '已启动数据同步');
-        void qc.invalidateQueries();
-      } else {
+      if (res?.status?.status === 'failed') {
+        toast(res.status.step || '数据同步失败，请稍后重试', true);
+        return;
+      }
+      if (!res?.started) {
         toast(res?.reason || '同步任务已在运行中');
+        return;
+      }
+      if (res?.status?.running) {
+        toast('已启动盘后数据同步，完成后将自动刷新');
+        let tries = 0;
+        const poll = async () => {
+          tries += 1;
+          try {
+            const st = await apiFetch<{ running?: boolean; status?: string; step?: string }>('/api/sync/status');
+            if (!st?.running) {
+              if (st?.status === 'failed') toast(st.step || '盘后同步失败', true);
+              else {
+                toast('盘后数据同步完成');
+                void qc.invalidateQueries();
+              }
+              return;
+            }
+          } catch {
+            return;
+          }
+          if (tries < 40) window.setTimeout(() => void poll(), 3000);
+        };
+        window.setTimeout(() => void poll(), 3000);
+      } else {
+        toast(res?.status?.mode === 'live' ? '盘中行情已刷新' : '数据同步完成');
+        void qc.invalidateQueries();
       }
     } catch (e) {
       toast(e instanceof Error ? `同步失败：${e.message}` : '同步失败', true);

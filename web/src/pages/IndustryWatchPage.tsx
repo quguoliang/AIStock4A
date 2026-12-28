@@ -78,6 +78,7 @@ export function IndustryWatchPage({
 
   // Modals
   const [modalMode, setModalMode] = useState<'none' | 'daily' | 'topicNew' | 'topicEdit' | 'verify'>('none');
+  const [modalError, setModalError] = useState('');
   const [verifySeed, setVerifySeed] = useState<{ ev?: Partial<IndustryEvidence>; hint?: IndustryPending }>({});
   const [scenarioInputs, setScenarioInputs] = useState<Record<number, { price: string; risk: boolean }>>({});
 
@@ -107,12 +108,15 @@ export function IndustryWatchPage({
         raw: true,
       }),
     onMutate: ({ action }) => {
+      setModalError('');
       if (action === 'sync') {
         setStatusMsg('正在联网同步最新收盘日线、公告与公开主题资讯，约需 20–40 秒，请稍候…');
       }
     },
     onSuccess: (payload, vars) => {
-      qc.setQueryData(['industry-watch', reportDay], payload);
+      setModalError('');
+      setReportDay('');
+      qc.setQueryData(['industry-watch', ''], payload);
       if (vars.action === 'topic' && typeof payload.result === 'string') {
         setTopicKey(payload.result);
         setLinkFilter('');
@@ -158,6 +162,7 @@ export function IndustryWatchPage({
     onError: (err) => {
       const msg = err instanceof Error ? err.message : '操作失败';
       setStatusMsg(msg);
+      setModalError(msg);
       toast(msg, true);
     },
   });
@@ -266,7 +271,9 @@ export function IndustryWatchPage({
     const fd = new FormData(e.currentTarget);
     const body: Record<string, unknown> = { topic: currentKey };
     fd.forEach((v, k) => {
-      body[k] = String(v);
+      const s = String(v).trim();
+      if ((k === 'lower' || k === 'upper') && !s) return;
+      body[k] = k === 'lower' || k === 'upper' ? Number(s) : s;
     });
     if (verifySeed.hint?.id) body.source_id = verifySeed.hint.id;
     actionMut.mutate({ action: 'verify', body });
@@ -839,6 +846,16 @@ export function IndustryWatchPage({
           </p>
           {activeRun?.gaps?.length ? <p>{activeRun.gaps.join(' · ')}</p> : null}
           <p>月度复核要点：{activeTopic.checkpoints}</p>
+          {model.changes && model.changes.length > 0 && (
+            <div className="pt-1 space-y-0.5">
+              <div className="font-medium text-metric">近期变更记录：</div>
+              {model.changes.slice(0, 5).map((ch, idx) => (
+                <div key={idx} className="text-[11.5px]">
+                  {typeof ch === 'string' ? ch : JSON.stringify(ch)}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </details>
 
@@ -847,7 +864,10 @@ export function IndustryWatchPage({
         <div
           className="fixed inset-0 z-[130] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
           onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setModalMode('none');
+            if (e.target === e.currentTarget) {
+              setModalMode('none');
+              setReportDay('');
+            }
           }}
         >
           <div className="desk-float flex max-h-[88vh] w-full max-w-[780px] flex-col overflow-hidden">
@@ -855,7 +875,10 @@ export function IndustryWatchPage({
               <h2 className="font-display text-[17px] font-bold text-ink">飞书日报预览</h2>
               <button
                 type="button"
-                onClick={() => setModalMode('none')}
+                onClick={() => {
+                  setModalMode('none');
+                  setReportDay('');
+                }}
                 className="grid h-7 w-7 place-items-center rounded-lg text-muted hover:bg-panel2 hover:text-ink"
               >
                 <X className="h-4 w-4" />
@@ -1311,6 +1334,43 @@ export function IndustryWatchPage({
                 验证日期（可选）
                 <input name="due" type="date" className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
               </label>
+              <label className="text-[12.5px] text-metric">
+                下游客户（可选）
+                <input name="customer" defaultValue={verifySeed.ev?.customer || ''} className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
+              </label>
+              <label className="text-[12.5px] text-metric">
+                供应份额（可选）
+                <input name="share" defaultValue={verifySeed.ev?.share || ''} className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
+              </label>
+              <label className="text-[12.5px] text-metric">
+                毛利率（可选）
+                <input name="margin" defaultValue={verifySeed.ev?.margin || ''} className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
+              </label>
+              <label className="text-[12.5px] text-metric">
+                估值锚（可选）
+                <input name="valuation" defaultValue={verifySeed.ev?.valuation || ''} className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
+              </label>
+              <label className="text-[12.5px] text-metric">
+                产能与规划（可选）
+                <input name="planned" defaultValue={verifySeed.ev?.planned || ''} className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
+              </label>
+              <label className="text-[12.5px] text-metric">
+                出货/交付量（可选）
+                <input name="shipment" defaultValue={verifySeed.ev?.shipment || ''} className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
+              </label>
+              <label className="text-[12.5px] text-metric">
+                观察区间下沿（元，可选）
+                <input name="lower" type="number" step="0.01" min="0" placeholder="供情景推演与候选入池" className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
+              </label>
+              <label className="text-[12.5px] text-metric">
+                观察区间上沿（元，可选）
+                <input name="upper" type="number" step="0.01" min="0" placeholder="供情景推演与候选入池" className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
+              </label>
+              {modalError && (
+                <div className="rounded-lg border border-up/30 bg-up/10 px-3 py-2 text-[12px] text-up sm:col-span-2">
+                  {modalError}
+                </div>
+              )}
               <div className="pt-2 sm:col-span-2">
                 <button
                   type="submit"

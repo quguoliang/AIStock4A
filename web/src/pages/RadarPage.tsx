@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, ExternalLink, RefreshCw, X } from 'lucide-react';
+import { ArrowUpRight, ExternalLink, RefreshCw, Sparkles, X } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { dirClass, fmtNum, fmtPct, safeExternalUrl } from '../lib/format';
 import { useTheme } from '../context/ThemeContext';
@@ -46,9 +46,11 @@ function kindMeta(kind?: string): { label: string; color: string; bg: string } {
 export function RadarPage({
   onOpenStock,
   onOpenSector,
+  onOpenAI,
 }: {
   onOpenStock: (code: string) => void;
   onOpenSector: (code: string) => void;
+  onOpenAI?: (target: { code: string; name?: string }) => void;
 }) {
   const { theme } = useTheme();
   const { toast } = useToast();
@@ -56,20 +58,19 @@ export function RadarPage({
   const [dateInput, setDateInput] = useState('');
   const [queryDate, setQueryDate] = useState('');
   const [refreshNonce, setRefreshNonce] = useState(0);
+  const [readNonce, setReadNonce] = useState(0);
   const [filter, setFilter] = useState<string>('all');
   const [selectedBk, setSelectedBk] = useState<string>('');
   const [selectedLeader, setSelectedLeader] = useState<RadarLeader | null>(null);
   const [modalNews, setModalNews] = useState<RadarNewsHit | null>(null);
 
   const radarQ = useQuery({
-    queryKey: ['flow-radar', queryDate, refreshNonce],
+    queryKey: ['flow-radar', queryDate, refreshNonce, readNonce],
     queryFn: () => {
-      const qs =
-        refreshNonce > 0
-          ? '?refresh=1'
-          : queryDate
-            ? `?date=${encodeURIComponent(queryDate)}`
-            : '';
+      const params = new URLSearchParams();
+      if (queryDate) params.set('date', queryDate);
+      if (refreshNonce > 0) params.set('refresh', '1');
+      const qs = params.toString() ? `?${params.toString()}` : '';
       return apiFetch<FlowRadarResponse>(`/api/flow-radar${qs}`);
     },
     staleTime: 60_000,
@@ -79,10 +80,10 @@ export function RadarPage({
   const rows = data?.rows || [];
 
   useEffect(() => {
-    if (data?.date && !dateInput) {
+    if (data?.date) {
       setDateInput(data.date);
     }
-  }, [data?.date, dateInput]);
+  }, [data?.date]);
 
   const filteredRows = useMemo(() => {
     if (filter === 'cont') return rows.filter((r) => String(r.continuity || '').startsWith('3/3'));
@@ -93,8 +94,8 @@ export function RadarPage({
   }, [rows, filter]);
 
   const activeRow: RadarRow | undefined = useMemo(
-    () => filteredRows.find((r) => r.bk === selectedBk) || filteredRows[0] || rows[0],
-    [filteredRows, rows, selectedBk],
+    () => (filteredRows.length ? filteredRows.find((r) => r.bk === selectedBk) || filteredRows[0] : undefined),
+    [filteredRows, selectedBk],
   );
 
   // Reset selected leader when switching sectors
@@ -153,7 +154,7 @@ export function RadarPage({
       },
       xAxis: {
         type: 'category',
-        data: days.map((d) => d.date.slice(5)),
+        data: days.map((d) => (/^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date.slice(5) : d.date)),
         axisLine: { lineStyle: { color: lineColor } },
         axisLabel: { color: axisColor, fontSize: 10.5, hideOverlap: true },
       },
@@ -216,6 +217,7 @@ export function RadarPage({
             onClick={() => {
               setRefreshNonce(0);
               setQueryDate(dateInput);
+              setReadNonce((n) => n + 1);
               setSelectedBk('');
             }}
             className="h-9 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-metric hover:bg-panel2 hover:text-ink"
@@ -226,6 +228,7 @@ export function RadarPage({
             type="button"
             onClick={() => {
               setSelectedBk('');
+              setQueryDate(dateInput);
               setRefreshNonce((n) => n + 1);
               toast('正在重新计算并落盘资金雷达…');
             }}
@@ -348,7 +351,7 @@ export function RadarPage({
                               <span
                                 className="ml-1 inline-flex rounded px-1.5 py-0.5 text-[11px] font-semibold"
                                 style={{ color: 'var(--warn)', background: 'var(--warn-bg)' }}
-                                title="资金与价格背离"
+                                title={typeof r.diverge === 'string' ? r.diverge : '资金与价格背离'}
                               >
                                 背离
                               </span>
@@ -515,13 +518,25 @@ export function RadarPage({
                             {m5Q.data?.bars_used ? ` · 判定 ${m5Q.data.bars_used} 根` : ''}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => onOpenStock(selectedLeader.code)}
-                          className="rounded-lg border border-line bg-panel px-2.5 py-1 text-[11.5px] font-medium text-metric hover:text-ink"
-                        >
-                          查看 K 线图 →
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          {onOpenAI && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenAI({ code: selectedLeader.code, name: selectedLeader.name })}
+                              className="inline-flex items-center gap-1 rounded-lg bg-action px-2.5 py-1 text-[11.5px] font-semibold text-action-ink"
+                            >
+                              <Sparkles className="h-3 w-3" />
+                              AI 解读
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onOpenStock(selectedLeader.code)}
+                            className="rounded-lg border border-line bg-panel px-2.5 py-1 text-[11.5px] font-medium text-metric hover:text-ink"
+                          >
+                            查看 K 线图 →
+                          </button>
+                        </div>
                       </div>
 
                       {m5Q.isLoading ? (
@@ -596,18 +611,22 @@ export function RadarPage({
                 {/* 30-Day Flow Chart */}
                 <div>
                   <PanelHeader
-                    title={`${activeRow.name} · 近 30 日主力资金`}
-                    hint="单位：亿元"
+                    title={`${activeRow.name} · 资金流历史`}
+                    hint={flowHistQ.data?.note || '单位：亿元'}
                   />
                   {flowHistQ.isLoading ? (
                     <div className="flex h-[200px] items-center justify-center text-[12px] text-muted">
                       加载历史资金流…
                     </div>
+                  ) : flowHistQ.isError ? (
+                    <div className="flex h-[160px] items-center justify-center text-[12px] text-up">
+                      资金流历史加载失败：{flowHistQ.error instanceof Error ? flowHistQ.error.message : '请稍后重试'}
+                    </div>
                   ) : flowChartOption ? (
                     <EChart option={flowChartOption} className="h-[200px]" />
                   ) : (
                     <div className="flex h-[160px] items-center justify-center text-[12px] text-muted">
-                      暂无该板块近 30 日资金流历史
+                      暂无该板块资金流历史
                     </div>
                   )}
                 </div>

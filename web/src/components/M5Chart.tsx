@@ -16,14 +16,13 @@ export function M5Chart({
   prevClose?: number | null;
   hangPrice?: number | null;
 }) {
-  if (!bars || !bars.length) {
-    return <div className="py-6 text-center text-[12px] text-muted">无 5min K 线</div>;
+  const validBars = (bars || []).filter(
+    (b) => Number.isFinite(b.o) && Number.isFinite(b.h) && Number.isFinite(b.l) && Number.isFinite(b.c),
+  );
+  if (!validBars.length) {
+    return <div className="py-6 text-center text-[12px] text-muted">无有效 5min K 线</div>;
   }
-
-  const vals = bars.flatMap((b) => [b.h, b.l, b.c, b.o]).filter((v) => Number.isFinite(v));
-  if (!vals.length) {
-    return <div className="py-6 text-center text-[12px] text-muted">K 线数值异常</div>;
-  }
+  const vals = validBars.flatMap((b) => [b.h, b.l, b.c, b.o]);
 
   const UP = 'var(--up)';
   const DOWN = 'var(--down)';
@@ -43,7 +42,7 @@ export function M5Chart({
   let hi = Math.max(...vals);
   let lo = Math.min(...vals);
   const span0 = Math.max(hi - lo, hi * 0.003);
-  const showPc = pc != null && lo - pc <= span0 * 1.6 && hi - pc <= span0 * 0.6;
+  const showPc = pc != null && lo - pc <= span0 * 1.6 && pc - hi <= span0 * 0.6;
   if (showPc && pc != null) {
     hi = Math.max(hi, pc);
     lo = Math.min(lo, pc);
@@ -52,9 +51,9 @@ export function M5Chart({
   hi += pad;
   lo -= pad;
 
-  const x = (i: number) => PL + ((W - PL - PR) * (i + 0.5)) / bars.length;
+  const x = (i: number) => PL + ((W - PL - PR) * (i + 0.5)) / validBars.length;
   const y = (v: number) => PT + (priceH * (hi - v)) / (hi - lo);
-  const maxV = Math.max(...bars.map((b) => b.v || 0), 1);
+  const maxV = Math.max(...validBars.map((b) => b.v || 0), 1);
   const vbase = PT + priceH + gap + vh;
 
   const pctOf = (v: number) => (pc ? (v / pc - 1) * 100 : null);
@@ -85,13 +84,13 @@ export function M5Chart({
 
   let hiI = 0;
   let loI = 0;
-  bars.forEach((b, i) => {
-    if (b.h > bars[hiI].h) hiI = i;
-    if (b.l < bars[loI].l) loI = i;
+  validBars.forEach((b, i) => {
+    if (b.h > validBars[hiI].h) hiI = i;
+    if (b.l < validBars[loI].l) loI = i;
   });
 
-  const di = bars.findIndex((b) => b.time >= '10:00');
-  const cw = Math.max(3, ((W - PL - PR) / bars.length) * 0.6);
+  const di = validBars.findIndex((b) => b.time >= '10:00');
+  const cw = Math.max(3, ((W - PL - PR) / validBars.length) * 0.6);
 
   const legendItems: { color: string; text: string; dash: string }[] = [];
   if (showPc && pc != null) legendItems.push({ color: '#94a3b8', text: `昨收 ${pc.toFixed(2)}`, dash: '6 3' });
@@ -165,12 +164,18 @@ export function M5Chart({
               </>
             );
           }
-          return renderTag(`挂单 ${hang.toFixed(2)} 在区间上方`, W - PR - 4, PT + 9, 'end', '#f59e0b');
+          return renderTag(
+            `挂单 ${hang.toFixed(2)} 在区间${hy < PT - 1 ? '上方' : '下方'}`,
+            W - PR - 4,
+            hy < PT - 1 ? PT + 9 : PT + priceH - 3,
+            'end',
+            '#f59e0b',
+          );
         })()}
 
       <line x1={PL} y1={PT + priceH + gap} x2={W - PR} y2={PT + priceH + gap} stroke="var(--line)" strokeWidth={0.6} />
 
-      {bars.map((b, i) => {
+      {validBars.map((b, i) => {
         const cx = x(i);
         const up = b.c >= b.o;
         const col = up ? UP : DOWN;
@@ -190,7 +195,7 @@ export function M5Chart({
               strokeWidth={0.9}
             />
             <rect x={cx - cw / 2} y={vbase - bh} width={cw} height={bh} fill={col} opacity={0.55} />
-            {(i % 6 === 0 || i === bars.length - 1) && (
+            {(i % 6 === 0 || i === validBars.length - 1) && (
               <text x={cx} y={H - 5} textAnchor="middle" fontSize={9} fill="var(--muted)">
                 {b.time}
               </text>
@@ -203,12 +208,12 @@ export function M5Chart({
         量
       </text>
 
-      {y(bars[hiI].h) > PT + 13 && renderTag(bars[hiI].h.toFixed(2), x(hiI), y(bars[hiI].h) - 4, 'middle', pctCol(bars[hiI].h))}
-      {y(bars[loI].l) < PT + priceH - 12 && renderTag(bars[loI].l.toFixed(2), x(loI), y(bars[loI].l) + 10, 'middle', pctCol(bars[loI].l))}
+      {y(validBars[hiI].h) > PT + 13 && renderTag(validBars[hiI].h.toFixed(2), x(hiI), y(validBars[hiI].h) - 4, 'middle', pctCol(validBars[hiI].h))}
+      {y(validBars[loI].l) < PT + priceH - 12 && renderTag(validBars[loI].l.toFixed(2), x(loI), y(validBars[loI].l) + 10, 'middle', pctCol(validBars[loI].l))}
 
       {di >= 0 &&
         (() => {
-          const db = bars[di];
+          const db = validBars[di];
           const txt = `${db.time} ${db.c.toFixed(2)} ${pctTxt(db.c)}`;
           const toRight = x(di) + 6 + txt.length * 6 < W - PR;
           return (

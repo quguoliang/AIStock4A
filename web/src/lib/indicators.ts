@@ -7,10 +7,10 @@ export interface SortRule {
 
 export function boardOf(code?: string): '主板' | '创业板' | '科创板' | '北交所' | '其他' {
   const c = String(code || '').toLowerCase();
-  if (/^sh688/.test(c)) return '科创板';
+  if (/^sh68[89]/.test(c)) return '科创板';
   if (/^sz30/.test(c)) return '创业板';
-  if (/^(bj|sh8|sz8|bj4|bj9)/.test(c)) return '北交所';
-  if (/^(sh60|sz00)/.test(c)) return '主板';
+  if (/^(bj|sh8|sz8)/.test(c)) return '北交所';
+  if (/^(sh(60|900)|sz(00|200))/.test(c)) return '主板';
   return '其他';
 }
 
@@ -35,12 +35,14 @@ export function multiSort<T extends Record<string, unknown>>(rows: T[], sorts: S
       if (na) return 1;
       if (nb) return -1;
       const dir = order === 'asc' ? 1 : -1;
-      if (typeof av === 'string' || typeof bv === 'string') {
+      const numA = typeof av === 'number' ? av : Number(av);
+      const numB = typeof bv === 'number' ? bv : Number(bv);
+      if (Number.isFinite(numA) && Number.isFinite(numB)) {
+        const diff = numA - numB;
+        if (diff !== 0) return diff * dir;
+      } else {
         const cmp = String(av).localeCompare(String(bv), 'zh');
         if (cmp !== 0) return cmp * dir;
-      } else {
-        const diff = Number(av) - Number(bv);
-        if (diff !== 0) return diff * dir;
       }
     }
     return 0;

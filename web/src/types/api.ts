@@ -169,6 +169,9 @@ export interface FlowHistoryDay {
 
 export interface FlowHistoryResponse {
   days: FlowHistoryDay[];
+  note?: string;
+  source?: string;
+  stale?: boolean;
 }
 
 export interface SearchItem {
@@ -658,7 +661,7 @@ export interface RadarRow {
   main5?: number | null;
   main20?: number | null;
   continuity?: string;
-  diverge?: boolean;
+  diverge?: string | boolean | null;
   strong_count?: number;
   limit_count?: number;
   heat?: { count?: number };
@@ -846,9 +849,14 @@ export interface KlineData {
 }
 
 export interface IntradayPoint {
-  time: string;
-  price: number;
+  t?: string;
+  d?: string;
+  hm?: string;
+  p?: number;
   avg?: number;
+  v?: number;
+  time?: string;
+  price?: number;
   vol?: number;
 }
 
@@ -901,6 +909,7 @@ export interface SectorMemberRow {
   code: string;
   name: string;
   price?: number | null;
+  close?: number | null;
   chg?: number | null;
   stage?: number;
   sub?: string;
@@ -920,6 +929,7 @@ export interface SectorMembersResponse {
   sector_stage?: number;
   sector_sub?: string;
   sector_as_of?: string;
+  live_as_of?: string;
   dist?: Record<string, number>;
   members: SectorMemberRow[];
 }
@@ -940,6 +950,8 @@ export interface ScreenerItem {
   stage?: number;
   sub?: string;
   rs60?: number | null;
+  pivot?: number | null;
+  stop?: number | null;
 }
 
 export interface ScreenerSnapshot {
@@ -977,7 +989,7 @@ export interface AiBriefResponse {
   watch?: string[];
   source_status?: Record<string, boolean>;
   quote?: { price?: number; chg?: number; name?: string };
-  industry?: { name?: string; stage?: number; sub?: string };
+  industry?: string | { name?: string; stage?: number; sub?: string };
 }
 
 /* ---------- Focus / Signals / Compare / Research (我的关注) ---------- */
@@ -987,6 +999,7 @@ export interface SignalRow {
   sector?: string;
   industry?: string;
   price?: number | null;
+  close?: number | null;
   chg?: number | null;
   type?: 'buy' | 'sell' | string;
   grade?: string;
@@ -1013,6 +1026,7 @@ export interface LiveSignalItem {
   industry?: string;
   kind: string;
   kind_label: string;
+  stage?: number;
   sub?: string;
   price?: number | null;
   chg?: number | null;
@@ -1045,29 +1059,82 @@ export interface LiveSignalsResponse {
 
 export interface CompareResponse {
   mode: string;
-  dates: string[];
-  series: { code: string; name: string; values: (number | null)[]; ret?: number | null }[];
+  axis?: string[];
+  dates?: string[];
+  series: {
+    code: string;
+    name: string;
+    close_idx?: (number | null)[];
+    values?: (number | null)[];
+    ret?: number | null;
+  }[];
+  meta?: { warnings?: string[] };
   warnings?: string[];
+}
+
+export interface StockProfileReportItem {
+  title?: string;
+  org?: string;
+  date?: string;
+  rating?: string;
+  target?: number | null;
+  url?: string;
+  pdf?: string;
 }
 
 export interface StockProfileResponse {
   code?: string;
   name?: string;
   basic?: Record<string, unknown>;
-  finance?: Record<string, unknown>[];
-  reports?: { title?: string; org?: string; date?: string; rating?: string }[];
+  finance?:
+    | {
+        periods?: Record<string, unknown>[];
+        latest?: Record<string, unknown>;
+        revenue_trend?: string;
+        profit_trend?: string;
+      }
+    | Record<string, unknown>[];
+  reports?:
+    | {
+        items?: StockProfileReportItem[];
+        total?: number;
+        rating_main?: string;
+        target_avg?: number | null;
+        target_n?: number;
+      }
+    | StockProfileReportItem[];
 }
 
 export interface StockResearchResponse {
   code?: string;
   exists?: boolean;
+  name?: string;
+  generated_at?: string;
   updated_at?: string;
+  mode?: string;
+  model?: string;
+  stale?: boolean;
   markdown?: string;
   content?: string;
-  sections?: { title: string; body: string }[];
+  valuation?: {
+    basis?: string;
+    scenarios?: Record<string, { label?: string; target?: number; upside?: number; logic?: string }>;
+  };
+  sections?: { key?: string; title: string; html?: string; body?: string }[];
+  disclaimer?: string;
 }
 
 /* ---------- Dragon (擒龙) ---------- */
+export type DragonDateEntry =
+  | string
+  | {
+      date: string;
+      verified_on?: string | null;
+      counts?: Record<string, number>;
+      regime?: string | null;
+      awaiting_verification?: boolean;
+    };
+
 export interface DragonItem {
   code: string;
   name: string;
@@ -1085,7 +1152,7 @@ export interface DragonItem {
   intraday_state?: string;
   state?: string;
   plan?: { action?: string; label?: string; tip?: string };
-  reg?: { level?: string; label?: string; text?: string; detail?: string };
+  reg?: { level?: string; label?: string; short?: string; text?: string; detail?: string };
 }
 
 export interface DragonResponse {
@@ -1094,16 +1161,25 @@ export interface DragonResponse {
   confirm_min?: number;
   empty?: boolean;
   historical?: boolean;
+  confirmed?: DragonItem[];
+  pending?: DragonItem[];
+  retired?: DragonItem[];
+  observing?: DragonItem[];
   confirm?: DragonItem[];
   retreat?: DragonItem[];
   observe?: DragonItem[];
-  intraday?: Record<string, { state?: string; chg?: number }>;
+  intraday?: Record<string, { items?: { code: string; state?: string; chg?: number }[]; state?: string; chg?: number }> | null;
 }
 
 export interface DragonTomorrowItem {
   code: string;
   name: string;
   industry?: string;
+  first_seal?: string;
+  zbc?: number | null;
+  fund?: number | null;
+  note?: string;
+  downgraded?: boolean;
   close?: number | null;
   chg?: number | null;
   stage?: number;
@@ -1124,11 +1200,13 @@ export interface DragonTomorrowVerdict {
 
 export interface DragonTomorrowResponse {
   date?: string;
+  t1?: string;
   count_all?: number;
   items: DragonTomorrowItem[];
   removed?: { code: string; name?: string }[];
   stage_missing?: string[];
   verdicts?: Record<string, DragonTomorrowVerdict>;
+  verdict_meta?: Record<string, unknown>;
 }
 
 export interface HithinkLadderResponse {
@@ -1192,6 +1270,7 @@ export interface HoldingsPnlResponse {
     day_pct?: number | null;
     total_pnl?: number | null;
     total_pct?: number | null;
+    all_total?: number | null;
     unrealized_pnl?: number | null;
     realized_pnl?: number | null;
     market_value?: number | null;
@@ -1224,17 +1303,22 @@ export interface RealizedRecord {
   buy_date?: string;
   group?: string;
   cost?: number | null;
+  price?: number | null;
   sell_price?: number | null;
   quantity?: number | null;
+  realized_pnl?: number | null;
+  ret_pct?: number | null;
   pnl?: number | null;
   pnl_pct?: number | null;
   note?: string;
 }
 
 export interface HoldingsRealizedResponse {
+  total?: number | null;
   total_pnl?: number | null;
   win_rate?: number | null;
   count?: number;
+  entries?: RealizedRecord[];
   records?: RealizedRecord[];
   items?: RealizedRecord[];
 }

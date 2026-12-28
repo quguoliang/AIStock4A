@@ -44,15 +44,20 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    apiFetch<{ theme?: string }>('/api/ui/theme', { skipAuthIntercept: true })
-      .then((d) => {
-        if (active && (d?.theme === 'dark' || d?.theme === 'light')) {
-          setThemeState(d.theme);
-        }
-      })
-      .catch(() => {});
+    const loadServerTheme = () => {
+      apiFetch<{ theme?: string }>('/api/ui/theme', { skipAuthIntercept: true })
+        .then((d) => {
+          if (active && (d?.theme === 'dark' || d?.theme === 'light')) {
+            setThemeState(d.theme);
+          }
+        })
+        .catch(() => {});
+    };
+    loadServerTheme();
+    window.addEventListener('astock-auth-changed', loadServerTheme);
     return () => {
       active = false;
+      window.removeEventListener('astock-auth-changed', loadServerTheme);
     };
   }, []);
 
@@ -60,7 +65,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     (next: ThemeMode) => {
       setThemeState(next);
       applyDom(next);
-      apiFetch('/api/ui/theme', { method: 'POST', body: { theme: next }, skipAuthIntercept: true }).catch(() => {});
+      apiFetch('/api/ui/theme', { method: 'POST', body: { theme: next } }).catch(() => {});
     },
     [applyDom],
   );
