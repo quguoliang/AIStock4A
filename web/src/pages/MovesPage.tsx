@@ -12,7 +12,7 @@ import { apiFetch } from '../lib/api';
 import { dirClass, fmtNum, fmtPct } from '../lib/format';
 import { applySortClick, boardOf, multiSort, type SortRule } from '../lib/indicators';
 import { useAuth } from '../context/AuthContext';
-import { EmptyState, Panel, PanelHeader, SegmentedControl, StageBadge, useToast } from '../components/ui';
+import { EmptyState, LoadingBlock, Panel, PanelHeader, SegmentedControl, StageBadge, useToast } from '../components/ui';
 import { KlineChart } from '../components/KlineChart';
 import type {
   MemberIndexEntry,
@@ -295,10 +295,9 @@ export function MovesPage({
       </div>
 
       {screenerQ.isLoading ? (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.25fr_1fr]">
-          <div className="desk-card h-[520px] animate-pulse bg-panel2/60" />
-          <div className="desk-card h-[520px] animate-pulse bg-panel2/60" />
-        </div>
+        <Panel>
+          <LoadingBlock label="正在加载量能异动快照…" />
+        </Panel>
       ) : screenerQ.isError ? (
         <Panel>
           <EmptyState
@@ -734,9 +733,9 @@ export function MovesPage({
                         <button
                           type="button"
                           onClick={() => onOpenAI({ code: activeStock.code, name: activeStock.name })}
-                          className="editorial-btn inline-flex h-8 items-center gap-1 border border-ink px-2.5 text-[12px] font-semibold text-ink hover:bg-action hover:text-action-ink"
+                          className="editorial-btn inline-flex h-8 items-center gap-1 border border-line bg-panel2/70 px-2.5 text-[12px] font-semibold text-ink hover:border-muted hover:bg-panel2"
                         >
-                          <BookOpen className="h-3.5 w-3.5" />
+                          <BookOpen className="h-3.5 w-3.5 text-up" />
                           AI 研判
                         </button>
                         <button

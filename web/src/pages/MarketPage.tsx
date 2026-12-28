@@ -14,7 +14,7 @@ import {
 } from '../lib/format';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
-import { ChangePill, EmptyState, Panel, PanelHeader, StageBadge, useToast } from '../components/ui';
+import { ChangePill, EmptyState, LoadingBlock, Panel, PanelHeader, StageBadge, useToast } from '../components/ui';
 import { Sparkline } from '../components/Sparkline';
 import { EChart, type EChartsOption } from '../components/EChart';
 import type {
@@ -453,10 +453,8 @@ export function MarketPage({
         </div>
 
         {marketQ.isLoading ? (
-          <div className="grid grid-cols-1 border-t-2 border-b border-line sm:grid-cols-2 xl:grid-cols-4 sm:divide-x divide-line" style={{ borderTopColor: 'var(--line-strong)' }}>
-            {[0, 1, 2, 3].map((k) => (
-              <div key={k} className="h-[156px] animate-pulse bg-panel2/40" />
-            ))}
+          <div className="border-t border-b border-line" style={{ borderTopColor: 'var(--line-strong)' }}>
+            <LoadingBlock label="正在加载核心指数与阶段评估…" />
           </div>
         ) : marketQ.isError ? (
           <Panel>
@@ -478,7 +476,7 @@ export function MarketPage({
           </Panel>
         ) : (
           <div
-            className="grid grid-cols-1 border-t-2 border-b border-line divide-y sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 xl:divide-x divide-line"
+            className="grid grid-cols-1 border-t border-b border-line divide-y sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 xl:divide-x divide-line"
             style={{ borderTopColor: 'var(--line-strong)' }}
           >
             {indices.map((idx: MarketIndex, i: number) => {
@@ -575,7 +573,9 @@ export function MarketPage({
                     : 'EOD 全市场快照'
               }
             />
-            {s && s.status === 'ok' && s.total ? (
+            {marketQ.isLoading ? (
+              <LoadingBlock compact label="正在加载市场情绪…" />
+            ) : s && s.status === 'ok' && s.total ? (
               <div>
                 <div className="flex items-baseline justify-between gap-2 text-[12.5px]">
                   <span className="text-up font-medium">
@@ -635,23 +635,27 @@ export function MarketPage({
               title="行业阶段分布"
               hint={`申万二级 · ${sectorTotal}/${m?.coverage?.sectors_total ?? 124} 可用`}
             />
-            <div className="space-y-3">
-              {(m?.distribution || []).map((d) => {
-                const pctW = sectorTotal ? (d.count / sectorTotal) * 100 : 0;
-                return (
-                  <div key={d.stage} className="grid grid-cols-[92px_1fr_46px] items-center gap-3 text-[12.5px]">
-                    <span className="whitespace-nowrap font-medium text-metric">{d.name}</span>
-                    <div className="h-[5px] overflow-hidden bg-panel2">
-                      <div
-                        className="h-full transition-[width] duration-300"
-                        style={{ width: `${pctW}%`, background: `var(--s${d.stage})` }}
-                      />
+            {marketQ.isLoading ? (
+              <LoadingBlock compact label="正在加载行业阶段分布…" />
+            ) : (
+              <div className="space-y-3">
+                {(m?.distribution || []).map((d) => {
+                  const pctW = sectorTotal ? (d.count / sectorTotal) * 100 : 0;
+                  return (
+                    <div key={d.stage} className="grid grid-cols-[92px_1fr_46px] items-center gap-3 text-[12.5px]">
+                      <span className="whitespace-nowrap font-medium text-metric">{d.name}</span>
+                      <div className="h-[5px] overflow-hidden bg-panel2">
+                        <div
+                          className="h-full transition-[width] duration-300"
+                          style={{ width: `${pctW}%`, background: `var(--s${d.stage})` }}
+                        />
+                      </div>
+                      <span className="text-right font-semibold text-ink">{d.count} 个</span>
                     </div>
-                    <span className="text-right font-semibold text-ink">{d.count} 个</span>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
             {m?.s2_list && (
               <p className="mt-4 border-t border-tdline pt-3 text-[12px] leading-relaxed text-muted">
                 <b className="font-semibold text-ink">Stage 2 名单（{m.s2_list.length}）</b>：
@@ -722,7 +726,7 @@ export function MarketPage({
                   type="button"
                   onClick={handleAddSubmit}
                   disabled={addWatchMut.isPending}
-                  className="editorial-btn inline-flex h-7 items-center gap-1 border border-ink px-2.5 text-[12px] font-semibold text-ink hover:bg-action hover:text-action-ink disabled:opacity-50"
+                  className="editorial-btn inline-flex h-7 items-center gap-1 border border-line bg-panel2/70 px-2.5 text-[12px] font-semibold text-ink hover:border-muted hover:bg-panel2 disabled:opacity-50"
                 >
                   <Plus className="h-3 w-3" />
                   添加
@@ -744,7 +748,9 @@ export function MarketPage({
           </div>
 
           <div className="overflow-x-auto max-h-[410px] overflow-y-auto">
-            {watchRows.length === 0 ? (
+            {watchQ.isLoading && watchRows.length === 0 ? (
+              <LoadingBlock compact label="正在加载自选与持仓快览…" />
+            ) : watchRows.length === 0 ? (
               <EmptyState title="暂无自选股" description="在右上角输入股票名称或代码添加观察标的。" />
             ) : (
               <table className="w-full border-collapse text-[12.5px]">
@@ -850,7 +856,7 @@ export function MarketPage({
         />
 
         {flowQ.isLoading ? (
-          <div className="py-8 text-center text-[12.5px] text-muted">加载行业资金流…</div>
+          <LoadingBlock compact label="正在加载行业主力资金流…" />
         ) : !validFlowRows.length ? (
           <EmptyState title="暂无资金流数据" description="上游接口暂不可用或尚未更新当日主力资金快照。" />
         ) : (
@@ -944,9 +950,7 @@ export function MarketPage({
 
               <div className="mt-2 h-[240px]">
                 {flowHistQ.isLoading ? (
-                  <div className="flex h-full items-center justify-center text-[12px] text-muted">
-                    加载资金流历史…
-                  </div>
+                  <LoadingBlock compact label="正在加载资金流历史…" className="h-full" />
                 ) : flowChartOption ? (
                   <EChart option={flowChartOption} className="h-full" />
                 ) : (

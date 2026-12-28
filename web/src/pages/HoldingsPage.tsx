@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { dirClass, fmtLocale, fmtMoney, fmtNum, fmtPct, fmtSigned } from '../lib/format';
-import { EmptyState, Panel, PanelHeader, SegmentedControl, StageBadge, useToast } from '../components/ui';
+import { EmptyState, LoadingBlock, Panel, PanelHeader, SegmentedControl, StageBadge, useToast } from '../components/ui';
 import { KlineChart, type PriceLine } from '../components/KlineChart';
 import type {
   HoldingNote,
@@ -358,33 +358,35 @@ export function HoldingsPage({
     <div className="mx-auto max-w-[1680px] space-y-5 px-4 py-4 md:px-8 md:py-5">
       {/* Top Broadsheet KPI Strip */}
       <div
-        className="grid grid-cols-1 border-t-2 border-b border-line divide-y sm:grid-cols-3 sm:divide-y-0 sm:divide-x divide-line"
+        className="grid grid-cols-1 border-t border-b border-line divide-y sm:grid-cols-3 sm:divide-y-0 sm:divide-x divide-line"
         style={{ borderTopColor: 'var(--line-strong)' }}
       >
         {[
           {
             label: '今日盈亏',
-            val: privacy ? '****' : sum?.day_pnl != null ? `${fmtSigned(sum.day_pnl)} 元` : '—',
-            sub: sum?.day_pct != null ? fmtPct(sum.day_pct) : '待收盘核算',
-            cls: dirClass(sum?.day_pnl),
+            val: privacy ? '****' : pnlQ.isLoading ? '加载中…' : sum?.day_pnl != null ? `${fmtSigned(sum.day_pnl)} 元` : '—',
+            sub: pnlQ.isLoading ? '核算中…' : sum?.day_pct != null ? fmtPct(sum.day_pct) : '待收盘核算',
+            cls: pnlQ.isLoading ? 'text-muted' : dirClass(sum?.day_pnl),
           },
           {
             label: '累计盈亏（含已清仓）',
-            val: privacy ? '****' : allTotalPnl != null ? `${fmtSigned(allTotalPnl)} 元` : '—',
-            sub: privacy
-              ? sum?.total_pct != null
-                ? `持仓收益率 ${fmtPct(sum.total_pct)}`
-                : '—'
-              : `持仓 ${sum?.total_pnl != null ? fmtSigned(sum.total_pnl, 0) : '—'} · 已清仓 ${
-                  sum?.realized_pnl != null ? fmtSigned(sum.realized_pnl, 0) : '0'
-                }`,
-            cls: dirClass(allTotalPnl),
+            val: privacy ? '****' : pnlQ.isLoading ? '加载中…' : allTotalPnl != null ? `${fmtSigned(allTotalPnl)} 元` : '—',
+            sub: pnlQ.isLoading
+              ? '核算中…'
+              : privacy
+                ? sum?.total_pct != null
+                  ? `持仓收益率 ${fmtPct(sum.total_pct)}`
+                  : '—'
+                : `持仓 ${sum?.total_pnl != null ? fmtSigned(sum.total_pnl, 0) : '—'} · 已清仓 ${
+                    sum?.realized_pnl != null ? fmtSigned(sum.realized_pnl, 0) : '0'
+                  }`,
+            cls: pnlQ.isLoading ? 'text-muted' : dirClass(allTotalPnl),
           },
           {
             label: '当前持仓市值',
-            val: privacy ? '****' : sum?.market_value != null ? fmtMoney(sum.market_value) : '—',
-            sub: `共 ${holdings.length} 只持仓`,
-            cls: 'text-ink',
+            val: privacy ? '****' : pnlQ.isLoading ? '加载中…' : sum?.market_value != null ? fmtMoney(sum.market_value) : '—',
+            sub: holdingsQ.isLoading ? '读取持仓中…' : `共 ${holdings.length} 只持仓`,
+            cls: pnlQ.isLoading ? 'text-muted' : 'text-ink',
           },
         ].map((card, ci) => (
           <div
@@ -462,7 +464,7 @@ export function HoldingsPage({
             </div>
 
             {holdingsQ.isLoading ? (
-              <div className="py-12 text-center text-[12.5px] text-muted">加载持仓…</div>
+              <LoadingBlock label="正在加载持仓与动态止损…" />
             ) : shownHoldings.length === 0 ? (
               <EmptyState
                 title="当前持仓为空"
@@ -586,7 +588,9 @@ export function HoldingsPage({
           {/* Right Detail Panel */}
           <div className="space-y-4 xl:sticky xl:top-[76px]">
             <Panel className="space-y-4">
-              {!activeHolding ? (
+              {holdingsQ.isLoading && !activeHolding ? (
+                <LoadingBlock label="正在加载持仓 K 线与动态止损…" />
+              ) : !activeHolding ? (
                 <EmptyState title="请选择一只持仓" description="查看持仓 K 线（含动态止损四线）与持仓理由时间轴。" />
               ) : (
                 <>
@@ -611,9 +615,9 @@ export function HoldingsPage({
                       <button
                         type="button"
                         onClick={() => onOpenAI({ code: activeHolding.code, name: displayName(activeHolding) })}
-                        className="editorial-btn inline-flex h-8 items-center gap-1 border border-ink px-2.5 text-[12px] font-semibold text-ink hover:bg-action hover:text-action-ink"
+                        className="editorial-btn inline-flex h-8 items-center gap-1 border border-line bg-panel2/70 px-2.5 text-[12px] font-semibold text-ink hover:border-muted hover:bg-panel2"
                       >
-                        <BookOpen className="h-3.5 w-3.5" />
+                        <BookOpen className="h-3.5 w-3.5 text-up" />
                         AI 研判
                       </button>
                       <button
@@ -673,7 +677,9 @@ export function HoldingsPage({
                   </button>
                 </form>
 
-                {(notesQ.data || []).length === 0 ? (
+                {notesQ.isLoading ? (
+                  <LoadingBlock compact label="正在加载持仓理由…" />
+                ) : (notesQ.data || []).length === 0 ? (
                   <p className="text-[12px] text-muted">暂无持仓理由记录</p>
                 ) : (
                   <div className="space-y-2">
@@ -778,7 +784,7 @@ export function HoldingsPage({
             }
           />
           {calQ.isLoading ? (
-            <div className="py-12 text-center text-[12.5px] text-muted">加载盈亏日历…</div>
+            <LoadingBlock label="正在加载盈亏日历…" />
           ) : calDays.length === 0 ? (
             <EmptyState title="暂无日历记录" description="每日收盘自动记账后展示月度每日盈亏明细。" />
           ) : (
@@ -841,7 +847,7 @@ export function HoldingsPage({
             hint={`共 ${realizedList.length} 笔 · 累计已实现 ${privacy ? '****' : fmtSigned(realizedTotal)} 元`}
           />
           {realizedQ.isLoading ? (
-            <div className="py-12 text-center text-[12.5px] text-muted">加载清仓记录…</div>
+            <LoadingBlock label="正在加载已清仓台账…" />
           ) : realizedList.length === 0 ? (
             <EmptyState title="暂无已清仓记录" description="在当前持仓中点击清仓删除后，系统会自动结转盈亏到本台账。" />
           ) : (

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Check, Copy, ExternalLink, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { safeExternalUrl } from '../lib/format';
-import { EmptyState, Panel, PanelHeader, useToast } from '../components/ui';
+import { EmptyState, LoadingBlock, Panel, PanelHeader, useToast } from '../components/ui';
 import type { RumorDigestResponse, RumorIndexResponse, RumorItem } from '../types/api';
 
 const RUMOR_CAT: Record<string, string> = {
@@ -204,7 +204,7 @@ export function RumorsPage() {
             }}
             className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-metric hover:bg-panel2 hover:text-ink"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${digestQ.isFetching ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${idxQ.isFetching || digestQ.isFetching ? 'animate-spin' : ''}`} />
             刷新
           </button>
         </div>
@@ -221,18 +221,17 @@ export function RumorsPage() {
             }
           />
         </Panel>
-      ) : !activeDay && !idxQ.isLoading ? (
+      ) : idxQ.isLoading || (Boolean(activeDay) && digestQ.isLoading) ? (
+        <Panel>
+          <LoadingBlock label="正在加载小作文早报…" />
+        </Panel>
+      ) : !activeDay ? (
         <Panel>
           <EmptyState
             title="还没有任何小作文早报"
             description="每半小时采集一次，每日 8:30 整理前一日传闻；首次产出后本页自动显示。"
           />
         </Panel>
-      ) : digestQ.isLoading ? (
-        <div className="space-y-4">
-          <div className="desk-card h-24 animate-pulse bg-panel2/60" />
-          <div className="desk-card h-64 animate-pulse bg-panel2/60" />
-        </div>
       ) : (
         <>
           {/* KPI Strip */}

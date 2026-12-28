@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { safeExternalUrl } from '../lib/format';
-import { EmptyState, Panel, PanelHeader, useToast } from '../components/ui';
+import { EmptyState, LoadingBlock, Panel, PanelHeader, useToast } from '../components/ui';
 import type { NewsDailyResponse, NewsIndexResponse, NewsItem, NewsSourceRef } from '../types/api';
 
 const NEWS_CATS = [
@@ -156,6 +156,8 @@ export function NewsPage({
               {d.window ? ` · ${d.window}` : ''}
               {d.generated_at ? ` · 生成 ${d.generated_at.replace('T', ' ').slice(0, 16)}` : ''}
             </>
+          ) : idxQ.isLoading || dailyQ.isLoading ? (
+            <span>正在读取市场消息简报…</span>
           ) : (
             <span>每 30 分钟增量检索美股 / 美联储 / 国内政策要闻并做影响分析</span>
           )}
@@ -187,7 +189,7 @@ export function NewsPage({
             }}
             className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-metric hover:bg-panel2 hover:text-ink"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${dailyQ.isFetching ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${idxQ.isFetching || dailyQ.isFetching ? 'animate-spin' : ''}`} />
             刷新
           </button>
         </div>
@@ -204,7 +206,11 @@ export function NewsPage({
             }
           />
         </Panel>
-      ) : !activeDay && !idxQ.isLoading ? (
+      ) : idxQ.isLoading || (Boolean(activeDay) && dailyQ.isLoading && !d) ? (
+        <Panel>
+          <LoadingBlock label="正在加载市场消息与影响分析…" />
+        </Panel>
+      ) : !activeDay ? (
         <Panel>
           <EmptyState
             title="还没有任何资讯简报"
@@ -217,7 +223,7 @@ export function NewsPage({
           {d && (
             <Panel>
               {d.summary && (
-                <div className="mb-4 border-l-2 border-ink pl-4 py-1 text-[14px] leading-relaxed text-ink">
+                <div className="mb-4 border-l-2 border-up/75 pl-4 py-1 text-[14px] leading-relaxed text-ink">
                   <span className="mr-2 font-display text-[12px] font-bold tracking-[0.04em] text-up">
                     本期结论
                   </span>
@@ -311,11 +317,7 @@ export function NewsPage({
               </div>
 
               {dailyQ.isLoading ? (
-                <div className="space-y-3">
-                  {[0, 1, 2].map((i) => (
-                    <div key={i} className="h-28 animate-pulse rounded-xl bg-panel2" />
-                  ))}
-                </div>
+                <LoadingBlock label="正在加载当日要闻…" />
               ) : shown.length === 0 ? (
                 <EmptyState title="当前筛选下没有资讯" description="换个类别或影响方向试试。" />
               ) : (

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Lock, RefreshCw, Search } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { shortDate, shortDateTime } from '../lib/format';
-import { EmptyState, Panel } from '../components/ui';
+import { EmptyState, LoadingBlock, Panel } from '../components/ui';
 import type { RiskManifest, RiskReport, RiskRow } from '../types/api';
 
 const LEVELS: Record<RiskRow['level'], { label: string; color: string; bg: string }> = {
@@ -193,7 +193,7 @@ export function RiskReviewPage({
             }}
             className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-metric hover:bg-panel2 hover:text-ink"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${reportQ.isFetching ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${manifestQ.isFetching || reportQ.isFetching ? 'animate-spin' : ''}`} />
             刷新
           </button>
         </div>
@@ -210,11 +210,10 @@ export function RiskReviewPage({
             }
           />
         </Panel>
-      ) : !report ? (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[380px_1fr]">
-          <div className="desk-card h-[480px] animate-pulse bg-panel2/50" />
-          <div className="desk-card h-[480px] animate-pulse bg-panel2/50" />
-        </div>
+      ) : manifestQ.isLoading || reportQ.isLoading || !report ? (
+        <Panel>
+          <LoadingBlock label="正在加载个股风险评测报告…" />
+        </Panel>
       ) : (
         <>
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(360px,0.85fr)_minmax(0,1.45fr)]">

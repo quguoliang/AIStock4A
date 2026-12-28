@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, RefreshCw, Search } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { dirClass, fmtBillion, fmtNum, fmtPct, safeExternalUrl } from '../lib/format';
-import { EmptyState, Panel, PanelHeader, SegmentedControl, useToast } from '../components/ui';
+import { EmptyState, LoadingBlock, Panel, PanelHeader, SegmentedControl, useToast } from '../components/ui';
 import type {
   HithinkConceptListResponse,
   HithinkConceptStocksResponse,
@@ -183,7 +183,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
           </div>
 
           {hotQuery.isLoading ? (
-            <div className="py-10 text-center text-[12.5px] text-muted">加载热榜中…</div>
+            <LoadingBlock label="正在加载同花顺热榜…" />
           ) : hotQuery.isError ? (
             <EmptyState title="热榜加载失败" description={hotQuery.error instanceof Error ? hotQuery.error.message : ''} />
           ) : hotQuery.data?.available === false ? (
@@ -251,7 +251,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
             </div>
 
             {dtQuery.isLoading ? (
-              <div className="py-10 text-center text-[12.5px] text-muted">加载龙虎榜…</div>
+              <LoadingBlock label="正在加载龙虎榜与游资数据…" />
             ) : dtQuery.isError ? (
               <EmptyState title="龙虎榜加载失败" description={dtQuery.error instanceof Error ? dtQuery.error.message : ''} />
             ) : dtQuery.data?.available === false ? (
@@ -356,7 +356,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
           <Panel className="xl:sticky xl:top-[76px]">
             {deptId ? (
               deptQuery.isLoading ? (
-                <div className="py-10 text-center text-[12.5px] text-muted">加载营业部战绩…</div>
+                <LoadingBlock label="正在加载营业部历史战绩…" />
               ) : deptQuery.isError ? (
                 <EmptyState
                   title="营业部战绩加载失败"
@@ -444,9 +444,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
               )
             ) : dtSelection ? (
               dtInstQuery.isLoading ? (
-                <div className="py-10 text-center text-[12.5px] text-muted">
-                  加载 {dtSelection.name} 机构与营业部明细…
-                </div>
+                <LoadingBlock label={`正在加载 ${dtSelection.name} 机构与营业部明细…`} />
               ) : dtInstQuery.isError ? (
                 <EmptyState
                   title="席位明细加载失败"
@@ -571,7 +569,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
             </div>
 
             {conceptsQuery.isLoading ? (
-              <div className="py-10 text-center text-[12.5px] text-muted">加载同花顺板块…</div>
+              <LoadingBlock label="正在加载同花顺概念板块…" />
             ) : conceptsQuery.isError ? (
               <EmptyState title="板块加载失败" description={conceptsQuery.error instanceof Error ? conceptsQuery.error.message : ''} />
             ) : conceptsQuery.data?.available === false ? (
@@ -623,9 +621,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
             {!selectedConcept ? (
               <EmptyState title="板块成分股" description="点击左侧概念/行业查看成分股与实时涨跌。" />
             ) : conceptStocksQuery.isLoading ? (
-              <div className="py-10 text-center text-[12.5px] text-muted">
-                加载「{selectedConcept.name}」成分股…
-              </div>
+              <LoadingBlock label={`正在加载「${selectedConcept.name}」成分股…`} />
             ) : conceptStocksQuery.isError ? (
               <EmptyState
                 title="成分股加载失败"
@@ -686,7 +682,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
           <Panel>
             <PanelHeader title="同花顺热门深度专题" hint="含产业链传导梳理" />
             {topicsQuery.isLoading ? (
-              <div className="py-8 text-center text-[12.5px] text-muted">加载热门深度专题…</div>
+              <LoadingBlock compact label="正在加载热门深度专题…" />
             ) : topicsQuery.isError ? (
               <EmptyState
                 title="深度专题加载失败"
@@ -746,7 +742,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
           <Panel>
             <PanelHeader title="同花顺接口与交易日历状态" />
             {statusQuery.isLoading ? (
-              <div className="py-8 text-center text-[12.5px] text-muted">加载接口状态…</div>
+              <LoadingBlock compact label="正在检查同花顺接口状态…" />
             ) : statusQuery.data ? (
               <div className="space-y-3 text-[13px] leading-relaxed text-metric">
                 <div className="rounded-xl border border-tdline bg-panel2 p-4 space-y-1.5">

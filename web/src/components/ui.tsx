@@ -1,4 +1,5 @@
 import { createContext, use, useCallback, useRef, useState, type ReactNode } from 'react';
+import { Loader2 } from 'lucide-react';
 import { stageNum } from '../lib/format';
 
 /* ---------- Toast ---------- */
@@ -222,12 +223,35 @@ export function SegmentedControl<T extends string>({
   );
 }
 
-/* ---------- Empty State ---------- */
+/* ---------- Empty & Loading States ---------- */
 export function EmptyState({ title, description }: { title: string; description?: string }) {
   return (
     <div className="py-10 px-4 text-center">
       <div className="font-display text-[15px] font-bold text-metric">{title}</div>
       {description && <p className="mt-1.5 text-[12.5px] text-muted">{description}</p>}
+    </div>
+  );
+}
+
+export function LoadingBlock({
+  label = '数据加载中…',
+  compact = false,
+  className = '',
+}: {
+  label?: string;
+  compact?: boolean;
+  className?: string;
+}) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={`flex items-center justify-center gap-2 text-[12.5px] text-muted ${
+        compact ? 'py-5' : 'py-12'
+      } ${className}`}
+    >
+      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted" />
+      <span>{label}</span>
     </div>
   );
 }

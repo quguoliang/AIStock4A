@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { ToastProvider } from './components/ui';
+import { LoadingBlock, ToastProvider } from './components/ui';
 import { AppShell, NAV_ITEMS } from './components/AppShell';
 import { AuthModal } from './components/AuthModal';
 import { AiDrawer } from './components/AiDrawer';
@@ -78,8 +78,8 @@ function parseUrlState(): {
 
 function PageLoader() {
   return (
-    <div className="mx-auto max-w-[1440px] px-4 py-10 md:px-7">
-      <div className="desk-card h-44 animate-pulse bg-panel2/60" />
+    <div className="mx-auto max-w-[1440px] px-4 py-12 md:px-8">
+      <LoadingBlock label="正在加载页面模块…" />
     </div>
   );
 }

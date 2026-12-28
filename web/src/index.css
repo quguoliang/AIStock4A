@@ -45,9 +45,9 @@ html[data-theme="light"] {
   --rail-active-bar: #b42318;
   --panel: #faf8f2;
   --panel2: #eeeae0;
-  --line: #dad4c6;
-  --line-strong: #1c1a17;
-  --tdline: #e7e2d6;
+  --line: #ddd7c9;
+  --line-strong: #686154;
+  --tdline: #e9e4d9;
   --text: #161512;
   --metric: #3a362f;
   --muted: #6f695d;
@@ -96,9 +96,9 @@ html[data-theme="dark"] {
   --rail-active-bar: #df5b48;
   --panel: #161613;
   --panel2: #1f1e19;
-  --line: #2c2923;
-  --line-strong: #ded7c7;
-  --tdline: #22201b;
+  --line: #25231e;
+  --line-strong: #3d3930;
+  --tdline: #1d1b17;
   --text: #eee9de;
   --metric: #c3bcad;
   --muted: #8b8476;
@@ -163,11 +163,11 @@ html[data-theme="dark"] {
   }
 }
 
-/* Broadsheet Editorial Module: flat paper plane, ink top rule, zero drop-shadow, zero bubbly radius */
+/* Broadsheet Editorial Module: flat paper plane, quiet hairline top rule, zero drop-shadow */
 .desk-card {
   background: transparent;
   border: 0;
-  border-top: 1.5px solid var(--line-strong);
+  border-top: 1px solid var(--line-strong);
   border-bottom: 1px solid var(--line);
   border-radius: 0;
   box-shadow: none;
@@ -241,6 +241,24 @@ main .desk-card button.bg-panel2 {
 }
 main .desk-card button.bg-panel2:hover {
   background-color: var(--panel2);
+}
+
+/* Global top indeterminate progress hairline */
+@keyframes topbar-progress {
+  0% {
+    transform: translateX(-100%) scaleX(0.35);
+  }
+  50% {
+    transform: translateX(35%) scaleX(0.55);
+  }
+  100% {
+    transform: translateX(120%) scaleX(0.35);
+  }
+}
+
+.topbar-progress-bar {
+  animation: topbar-progress 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  transform-origin: left center;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch, readStoredAuth, refreshAuthToken } from '../lib/api';
-import { useToast } from './ui';
+import { LoadingBlock, useToast } from './ui';
 import type { AiBriefResponse, SearchItem } from '../types/api';
 
 const QUICK_PROMPTS = [
@@ -364,20 +364,14 @@ export function AiDrawer({
               请先在上方搜索一只股票，或在任意页面点击标的打开 AI 证据解读与多轮追问。
             </div>
           ) : briefQ.isLoading ? (
-            <div className="space-y-3 py-4">
-              <div className="text-[12.5px] text-muted">
-                正在取证：公告 / 龙虎榜 / 资金流 / 分时 / 板块共振 逐项核对中…
-              </div>
-              <div className="h-24 animate-pulse rounded-xl bg-panel2" />
-              <div className="h-32 animate-pulse rounded-xl bg-panel2" />
-            </div>
+            <LoadingBlock label="正在取证：公告 / 龙虎榜 / 资金流 / 分时 / 板块共振 逐项核对中…" />
           ) : briefQ.isError ? (
             <div className="rounded-xl border border-line bg-panel2 p-4 text-[13px] text-up">
               取证失败：{briefQ.error instanceof Error ? briefQ.error.message : '请求异常'}
             </div>
           ) : brief ? (
             <>
-              <div className="border-t-2 border-b border-line py-4 space-y-3" style={{ borderTopColor: 'var(--line-strong)' }}>
+              <div className="border-t border-b border-line py-4 space-y-3" style={{ borderTopColor: 'var(--line-strong)' }}>
                 {brief.headline && (
                   <div className="font-display text-[16px] font-bold leading-snug text-ink">
                     {brief.headline}
@@ -469,7 +463,7 @@ export function AiDrawer({
                       key={i}
                       className={`px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap ${
                         m.role === 'user'
-                          ? 'ml-10 border-l-2 border-ink bg-panel2 text-ink'
+                          ? 'ml-10 border-l-2 border-up/70 bg-panel2 text-ink'
                           : m.err
                             ? 'mr-6 border-l-2 border-up bg-up/5 text-up'
                             : 'mr-6 border-l-2 border-line bg-panel text-ink'

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useIsFetching, useIsMutating, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   BarChart3,
@@ -76,6 +76,9 @@ export function AppShell({
   children: ReactNode;
 }) {
   const qc = useQueryClient();
+  const isFetching = useIsFetching();
+  const isMutating = useIsMutating();
+  const globalBusy = isFetching > 0 || isMutating > 0;
   const { theme, toggleTheme, setTheme } = useTheme();
   const { user, authEnabled, isLoggedIn, openLoginModal, logout } = useAuth();
   const { toast } = useToast();
@@ -193,7 +196,7 @@ export function AppShell({
           className={`flex h-[60px] shrink-0 flex-col justify-center border-b text-left ${
             collapsed ? 'items-center px-0' : 'px-5'
           }`}
-          style={{ borderColor: 'var(--line-strong)' }}
+          style={{ borderColor: 'var(--rail-line)' }}
           aria-label="AIStock4A 大盘"
         >
           {collapsed ? (
@@ -294,8 +297,16 @@ export function AppShell({
         {/* Archival Editorial Topbar */}
         <header
           className="sticky top-0 z-40 flex h-[60px] items-center gap-3 border-b bg-canvas px-4 md:px-8"
-          style={{ borderColor: 'var(--line-strong)' }}
+          style={{ borderColor: 'var(--line)' }}
         >
+          {globalBusy && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden bg-line/40"
+            >
+              <div className="topbar-progress-bar h-full w-1/2 bg-up/80" />
+            </div>
+          )}
           <button
             type="button"
             onClick={() => setMobileDrawer(true)}
@@ -309,7 +320,7 @@ export function AppShell({
             {currentItem.pageTitle}
           </h1>
 
-          <div className="ml-auto flex flex-1 items-center justify-end gap-3 min-w-0">
+          <div className="ml-auto flex flex-1 items-center justify-end gap-2.5 min-w-0">
             <div className="hidden sm:flex flex-1 justify-end max-w-[290px]">
               <GlobalSearch onSelectStock={onSelectStock} onSelectSector={onSelectSector} />
             </div>
@@ -318,9 +329,9 @@ export function AppShell({
               type="button"
               onClick={onOpenAI}
               title="打开 AI 研判与多轮追问"
-              className="editorial-btn inline-flex h-8 shrink-0 items-center gap-1.5 border border-ink px-3 text-[12px] font-semibold text-ink hover:bg-action hover:text-action-ink"
+              className="editorial-btn inline-flex h-8 shrink-0 items-center gap-1.5 border border-line bg-panel2/70 px-3 text-[12px] font-semibold text-ink hover:border-muted hover:bg-panel2"
             >
-              <BookOpen className="h-3.5 w-3.5" strokeWidth={1.8} />
+              <BookOpen className="h-3.5 w-3.5 text-up" strokeWidth={1.8} />
               <span className="hidden lg:inline">AI 研判</span>
             </button>
 

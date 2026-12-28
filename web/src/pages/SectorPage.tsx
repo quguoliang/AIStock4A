@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, BookOpen, Search } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { dirClass, fmtNum, fmtPct } from '../lib/format';
-import { EmptyState, Panel, PanelHeader, SegmentedControl, StageBadge } from '../components/ui';
+import { EmptyState, LoadingBlock, Panel, PanelHeader, SegmentedControl, StageBadge } from '../components/ui';
 import { KlineChart } from '../components/KlineChart';
 import type {
   MemberIndexEntry,
@@ -157,7 +157,9 @@ export function SectorPage({
           title="阶段变化重点区"
           hint="S1/S1末 → S2 系列 = 突破（买点候选） · 点击直达对应行业"
         />
-        {transitions.length === 0 ? (
+        {transitionsQ.isLoading ? (
+          <LoadingBlock compact label="正在加载近期阶段切换…" />
+        ) : transitions.length === 0 ? (
           <p className="text-[12.5px] text-muted">最近无阶段切换</p>
         ) : (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -273,7 +275,7 @@ export function SectorPage({
           </div>
 
           {sectorsQ.isLoading ? (
-            <div className="py-12 text-center text-[12.5px] text-muted">加载申万二级行业…</div>
+            <LoadingBlock label="正在加载申万二级行业…" />
           ) : sectorsQ.isError ? (
             <EmptyState
               title="行业列表加载失败"
@@ -394,7 +396,9 @@ export function SectorPage({
 
         {/* Right: Sector K-Line & Constituents Panel */}
         <Panel className="space-y-4 xl:sticky xl:top-[76px]">
-          {!activeSector ? (
+          {sectorsQ.isLoading && !activeSector ? (
+            <LoadingBlock label="正在加载行业 K 线…" />
+          ) : !activeSector ? (
             <EmptyState title="请选择左侧行业" description="点击行业查看趋势 K 线，点击「成分股」下钻查看行业内各股温斯坦阶段。" />
           ) : (
             <>
@@ -432,9 +436,7 @@ export function SectorPage({
                   allowFq={false}
                 />
               ) : membersQ.isLoading ? (
-                <div className="py-12 text-center text-[12.5px] text-muted">
-                  正在加载「{activeSector.name}」成分股…
-                </div>
+                <LoadingBlock label={`正在加载「${activeSector.name}」成分股…`} />
               ) : membersQ.isError ? (
                 <EmptyState
                   title="成分股加载失败"

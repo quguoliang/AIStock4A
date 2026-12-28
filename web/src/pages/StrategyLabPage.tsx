@@ -4,7 +4,7 @@ import { LineChart, RefreshCw, AlertTriangle } from 'lucide-react';
 import { ApiError, apiFetch } from '../lib/api';
 import { fmtLocale, fmtMoney, fmtSigned, shortDate, shortDateTime } from '../lib/format';
 import { useTheme } from '../context/ThemeContext';
-import { EmptyState, Panel, PanelHeader, SegmentedControl } from '../components/ui';
+import { EmptyState, LoadingBlock, Panel, PanelHeader, SegmentedControl } from '../components/ui';
 import { EChart, type EChartsOption } from '../components/EChart';
 import type {
   BookKey,
@@ -433,8 +433,10 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
 
   if (labQ.isLoading) {
     return (
-      <div className="mx-auto max-w-[1260px] px-4 py-8 text-[13px] text-muted md:px-7">
-        正在读取策略实验室模拟账本…
+      <div className="mx-auto max-w-[1260px] px-4 py-6 md:px-7">
+        <Panel>
+          <LoadingBlock label="正在读取策略实验室模拟账本…" />
+        </Panel>
       </div>
     );
   }
@@ -546,7 +548,7 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
           }}
           className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 text-[12px] font-medium text-metric hover:bg-panel2 hover:text-ink"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${labQ.isFetching ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`h-3.5 w-3.5 ${labQ.isFetching || filterQ.isFetching || profitQ.isFetching ? 'animate-spin' : ''}`} />
           刷新账本
         </button>
       </div>

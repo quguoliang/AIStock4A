@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, RefreshCw, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { dirClass, fmtNum, fmtPct } from '../lib/format';
-import { EmptyState, Panel, PanelHeader, SegmentedControl, StageBadge, useToast } from '../components/ui';
+import { EmptyState, LoadingBlock, Panel, PanelHeader, SegmentedControl, StageBadge, useToast } from '../components/ui';
 import { KlineChart } from '../components/KlineChart';
 import { M5Chart } from '../components/M5Chart';
 import type {
@@ -303,7 +303,7 @@ export function DragonPage({
               className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-metric hover:bg-panel2 hover:text-ink"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${refreshPoolMut.isPending ? 'animate-spin' : ''}`} />
-              刷新盘中快照
+              {refreshPoolMut.isPending ? '刷新中…' : '刷新盘中快照'}
             </button>
           </div>
         )}
@@ -328,26 +328,28 @@ export function DragonPage({
               type="button"
               disabled={twBuildMut.isPending}
               onClick={() => twBuildMut.mutate()}
-              className="h-9 rounded-[10px] border border-line bg-panel px-3 text-[12px] font-medium text-metric hover:text-ink"
+              className="h-9 rounded-[10px] border border-line bg-panel px-3 text-[12px] font-medium text-metric hover:text-ink disabled:opacity-50"
             >
-              建关注池
+              {twBuildMut.isPending ? '建池中…' : '建关注池'}
             </button>
             <button
               type="button"
               disabled={twStageMut.isPending}
               onClick={() => twStageMut.mutate()}
-              className="h-9 rounded-[10px] border border-line bg-panel px-3 text-[12px] font-medium text-metric hover:text-ink"
+              className="h-9 rounded-[10px] border border-line bg-panel px-3 text-[12px] font-medium text-metric hover:text-ink disabled:opacity-50"
             >
-              补阶段{twData?.stage_missing?.length ? ` (${twData.stage_missing.length})` : ''}
+              {twStageMut.isPending
+                ? '补阶段中…'
+                : `补阶段${twData?.stage_missing?.length ? ` (${twData.stage_missing.length})` : ''}`}
             </button>
             <button
               type="button"
               disabled={twVerdictMut.isPending}
               onClick={() => twVerdictMut.mutate()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-action px-3.5 text-[12px] font-semibold text-action-ink"
+              className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-action px-3.5 text-[12px] font-semibold text-action-ink disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${twVerdictMut.isPending ? 'animate-spin' : ''}`} />
-              刷新判定
+              {twVerdictMut.isPending ? '判定中…' : '刷新判定'}
             </button>
           </div>
         )}
@@ -376,7 +378,7 @@ export function DragonPage({
             </div>
 
             {dragonQ.isLoading ? (
-              <div className="py-12 text-center text-[12.5px] text-muted">加载潜龙池…</div>
+              <LoadingBlock label="正在加载潜龙池…" />
             ) : dragonQ.isError ? (
               <EmptyState
                 title="潜龙池加载失败"
@@ -479,7 +481,9 @@ export function DragonPage({
           </Panel>
 
           <Panel className="space-y-4 xl:sticky xl:top-[76px]">
-            {!activeDragon ? (
+            {dragonQ.isLoading && !activeDragon ? (
+              <LoadingBlock label="正在加载潜龙 K 线与四支柱拆解…" />
+            ) : !activeDragon ? (
               <EmptyState title="请选择潜龙标的" description="点击左侧标的查看四支柱评分拆解、K 线结构与 AI 解读。" />
             ) : (
               <>
@@ -505,9 +509,9 @@ export function DragonPage({
                     <button
                       type="button"
                       onClick={() => onOpenAI({ code: activeDragon.code, name: activeDragon.name })}
-                      className="editorial-btn inline-flex h-8 items-center gap-1 border border-ink px-2.5 text-[12px] font-semibold text-ink hover:bg-action hover:text-action-ink"
+                      className="editorial-btn inline-flex h-8 items-center gap-1 border border-line bg-panel2/70 px-2.5 text-[12px] font-semibold text-ink hover:border-muted hover:bg-panel2"
                     >
-                      <BookOpen className="h-3.5 w-3.5" />
+                      <BookOpen className="h-3.5 w-3.5 text-up" />
                       AI 研判
                     </button>
                     <button
@@ -567,7 +571,7 @@ export function DragonPage({
             </div>
 
             {twQ.isLoading ? (
-              <div className="py-12 text-center text-[12.5px] text-muted">加载明日关注池…</div>
+              <LoadingBlock label="正在加载首板低吸关注池…" />
             ) : (
               <div className="overflow-x-auto max-h-[580px]">
                 <table className="w-full min-w-[540px] border-collapse text-[12px]">
@@ -663,7 +667,9 @@ export function DragonPage({
           </Panel>
 
           <Panel className="space-y-4 xl:sticky xl:top-[76px]">
-            {!activeTw ? (
+            {twQ.isLoading && !activeTw ? (
+              <LoadingBlock label="正在加载 5min 承接与 K 线…" />
+            ) : !activeTw ? (
               <EmptyState title="请选择关注池标的" description="查看 5min 承接判定图与日线走势。" />
             ) : (
               <>
@@ -680,9 +686,9 @@ export function DragonPage({
                   <button
                     type="button"
                     onClick={() => onOpenAI({ code: activeTw.code, name: activeTw.name })}
-                    className="editorial-btn inline-flex h-8 items-center gap-1 border border-ink px-2.5 text-[12px] font-semibold text-ink hover:bg-action hover:text-action-ink"
+                    className="editorial-btn inline-flex h-8 items-center gap-1 border border-line bg-panel2/70 px-2.5 text-[12px] font-semibold text-ink hover:border-muted hover:bg-panel2"
                   >
-                    <BookOpen className="h-3.5 w-3.5" />
+                    <BookOpen className="h-3.5 w-3.5 text-up" />
                     AI 研判
                   </button>
                 </div>
@@ -708,7 +714,7 @@ export function DragonPage({
                     </div>
                   </div>
                   {m5Q.isLoading ? (
-                    <div className="py-5 text-center text-[12px] text-muted">加载 5min 分时数据…</div>
+                    <LoadingBlock compact label="正在加载 5min 分时承接…" />
                   ) : m5Q.data?.bars && m5Q.data.bars.length > 0 ? (
                     <div className="overflow-x-auto">
                       <M5Chart
@@ -751,7 +757,7 @@ export function DragonPage({
           />
 
           {ladderQ.isLoading ? (
-            <div className="py-12 text-center text-[12.5px] text-muted">加载连板天梯…</div>
+            <LoadingBlock label="正在加载连板天梯与官方监控…" />
           ) : ladderQ.isError ? (
             <EmptyState
               title="连板天梯加载失败"

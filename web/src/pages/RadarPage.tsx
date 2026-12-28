@@ -4,7 +4,7 @@ import { ArrowUpRight, BookOpen, ExternalLink, RefreshCw, X } from 'lucide-react
 import { apiFetch } from '../lib/api';
 import { dirClass, fmtNum, fmtPct, safeExternalUrl } from '../lib/format';
 import { useTheme } from '../context/ThemeContext';
-import { EmptyState, Panel, PanelHeader, StageBadge, useToast } from '../components/ui';
+import { EmptyState, LoadingBlock, Panel, PanelHeader, StageBadge, useToast } from '../components/ui';
 import { EChart, type EChartsOption } from '../components/EChart';
 import { M5Chart } from '../components/M5Chart';
 import type {
@@ -276,10 +276,9 @@ export function RadarPage({
           />
         </Panel>
       ) : radarQ.isLoading ? (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-          <div className="desk-card h-[560px] animate-pulse bg-panel2/60" />
-          <div className="desk-card h-[560px] animate-pulse bg-panel2/60" />
-        </div>
+        <Panel>
+          <LoadingBlock label="正在加载资金雷达与催化分析…" />
+        </Panel>
       ) : (
         <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
           {/* Left Sector Flow Table */}
@@ -523,9 +522,9 @@ export function RadarPage({
                             <button
                               type="button"
                               onClick={() => onOpenAI({ code: selectedLeader.code, name: selectedLeader.name })}
-                              className="editorial-btn inline-flex items-center gap-1 border border-ink px-2.5 py-1 text-[11.5px] font-semibold text-ink hover:bg-action hover:text-action-ink"
+                              className="editorial-btn inline-flex items-center gap-1 border border-line bg-panel2/70 px-2.5 py-1 text-[11.5px] font-semibold text-ink hover:border-muted hover:bg-panel2"
                             >
-                              <BookOpen className="h-3 w-3" />
+                              <BookOpen className="h-3 w-3 text-up" />
                               AI 研判
                             </button>
                           )}
@@ -540,7 +539,7 @@ export function RadarPage({
                       </div>
 
                       {m5Q.isLoading ? (
-                        <div className="py-6 text-center text-[12px] text-muted">5min 承接判定加载中…</div>
+                        <LoadingBlock compact label="正在加载 5min 承接判定…" />
                       ) : m5Q.isError ? (
                         <div className="py-4 text-[12px] text-up">
                           5min 判定失败：{m5Q.error instanceof Error ? m5Q.error.message : '请求异常'}
@@ -615,9 +614,7 @@ export function RadarPage({
                     hint={flowHistQ.data?.note || '单位：亿元'}
                   />
                   {flowHistQ.isLoading ? (
-                    <div className="flex h-[200px] items-center justify-center text-[12px] text-muted">
-                      加载历史资金流…
-                    </div>
+                    <LoadingBlock compact label="正在加载历史资金流…" className="h-[200px]" />
                   ) : flowHistQ.isError ? (
                     <div className="flex h-[160px] items-center justify-center text-[12px] text-up">
                       资金流历史加载失败：{flowHistQ.error instanceof Error ? flowHistQ.error.message : '请稍后重试'}

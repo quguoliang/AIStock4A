@@ -14,7 +14,7 @@ import { dirClass, fmtNum, fmtPct, safeExternalUrl } from '../lib/format';
 import { applySortClick, boardOf, multiSort, type SortRule } from '../lib/indicators';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { EmptyState, Panel, PanelHeader, SegmentedControl, StageBadge, useToast } from '../components/ui';
+import { EmptyState, LoadingBlock, Panel, PanelHeader, SegmentedControl, StageBadge, useToast } from '../components/ui';
 import { KlineChart, type PriceLine } from '../components/KlineChart';
 import { EChart, type EChartsOption } from '../components/EChart';
 import type {
@@ -397,9 +397,9 @@ export function FocusPage({
                 type="button"
                 disabled={rebuildLiveMut.isPending}
                 onClick={() => rebuildLiveMut.mutate()}
-                className="h-8 rounded-lg border border-line bg-panel px-2.5 text-[12px] text-metric hover:text-ink"
+                className="h-8 rounded-lg border border-line bg-panel px-2.5 text-[12px] text-metric hover:text-ink disabled:opacity-50"
               >
-                重建候选池
+                {rebuildLiveMut.isPending ? '重建中…' : '重建候选池'}
               </button>
               <button
                 type="button"
@@ -496,7 +496,7 @@ export function FocusPage({
               </div>
 
               {poolQ.isLoading ? (
-                <div className="py-12 text-center text-[12.5px] text-muted">加载关注池…</div>
+                <LoadingBlock label="正在加载关注买点池…" />
               ) : (
                 <div className="overflow-x-auto max-h-[620px]">
                   <table className="w-full min-w-[470px] border-collapse text-[12px]">
@@ -661,7 +661,7 @@ export function FocusPage({
               </div>
 
               {liveQ.isLoading ? (
-                <div className="py-10 text-center text-[12.5px] text-muted">正在拉取盘中实时快照…</div>
+                <LoadingBlock label="正在扫描盘中实时临界突破…" />
               ) : liveQ.isError ? (
                 <EmptyState
                   title="盘中雷达扫描失败"
@@ -757,7 +757,9 @@ export function FocusPage({
         {/* Right Detail Workstation */}
         <div className="space-y-4 xl:sticky xl:top-[76px]">
           <Panel className="space-y-4">
-            {!activeStock ? (
+            {(mode === 'pool' ? poolQ.isLoading : liveQ.isLoading) && !activeStock ? (
+              <LoadingBlock label="正在加载标的明细与 K 线…" />
+            ) : !activeStock ? (
               <EmptyState title="请选择左侧股票" description="点击任意关注股查看关键点 K 线、基本面档案与深度研究。" />
             ) : (
               (() => {
@@ -810,9 +812,9 @@ export function FocusPage({
                         <button
                           type="button"
                           onClick={() => onOpenAI({ code: activeStock.code, name: activeStock.name })}
-                          className="editorial-btn inline-flex h-8 items-center gap-1 border border-ink px-2.5 text-[12px] font-semibold text-ink hover:bg-action hover:text-action-ink"
+                          className="editorial-btn inline-flex h-8 items-center gap-1 border border-line bg-panel2/70 px-2.5 text-[12px] font-semibold text-ink hover:border-muted hover:bg-panel2"
                         >
-                          <BookOpen className="h-3.5 w-3.5" />
+                          <BookOpen className="h-3.5 w-3.5 text-up" />
                           AI 研判
                         </button>
                         <button
@@ -880,14 +882,14 @@ export function FocusPage({
                     className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-panel2 px-2.5 text-[12px] text-metric hover:text-ink disabled:opacity-50"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${genResearchMut.isPending ? 'animate-spin' : ''}`} />
-                    生成 / 重建档案
+                    {genResearchMut.isPending ? '提交中…' : '生成 / 重建档案'}
                   </button>
                 )}
               </div>
 
               {infoTab === 'profile' ? (
                 profileQ.isLoading ? (
-                  <div className="py-6 text-center text-[12.5px] text-muted">加载基本面档案…</div>
+                  <LoadingBlock compact label="正在加载基本面档案…" />
                 ) : profileQ.isError || !profileQ.data ? (
                   <p className="text-[12.5px] text-muted">暂无该股基本面缓存</p>
                 ) : (
@@ -1009,7 +1011,7 @@ export function FocusPage({
                   })()
                 )
               ) : researchQ.isLoading ? (
-                <div className="py-6 text-center text-[12.5px] text-muted">加载研究档案…</div>
+                <LoadingBlock compact label="正在加载深度研究档案…" />
               ) : researchQ.data?.sections && researchQ.data.sections.length > 0 ? (
                 (() => {
                   const secs = researchQ.data!.sections!;
@@ -1120,7 +1122,7 @@ export function FocusPage({
             </div>
             <div className="space-y-3 overflow-y-auto p-5">
               {compareQ.isLoading ? (
-                <div className="py-16 text-center text-[13px] text-muted">计算归一化走势比对中…</div>
+                <LoadingBlock label="正在计算归一化走势比对…" />
               ) : compareQ.isError ? (
                 <EmptyState
                   title="比对失败"

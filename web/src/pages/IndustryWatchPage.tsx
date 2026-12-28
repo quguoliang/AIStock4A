@@ -7,6 +7,7 @@ import {
   FileText,
   FolderSync,
   Globe,
+  Loader2,
   Plus,
   Settings2,
   ShieldAlert,
@@ -14,7 +15,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { fmtPct, safeExternalUrl, shortDateTime } from '../lib/format';
-import { EmptyState, Panel, SegmentedControl, useToast } from '../components/ui';
+import { EmptyState, LoadingBlock, Panel, SegmentedControl, useToast } from '../components/ui';
 import type {
   IndustryEvidence,
   IndustryPending,
@@ -113,6 +114,10 @@ export function IndustryWatchPage({
       setModalError('');
       if (action === 'sync') {
         setStatusMsg('正在检索行业资讯并核对公告原文…');
+      } else if (action === 'collect') {
+        setStatusMsg('正在整理本地行业资讯线索…');
+      } else if (action === 'verify') {
+        setStatusMsg('正在保存复核记录…');
       }
     },
     onSuccess: (payload, vars) => {
@@ -288,8 +293,10 @@ export function IndustryWatchPage({
 
   if (watchQ.isLoading) {
     return (
-      <div className="mx-auto max-w-[1440px] px-4 py-8 text-[13px] text-muted md:px-7">
-        正在读取行业追踪研究档案…
+      <div className="mx-auto max-w-[1440px] px-4 py-6 md:px-7">
+        <Panel>
+          <LoadingBlock label="正在读取行业追踪研究档案…" />
+        </Panel>
       </div>
     );
   }
@@ -370,7 +377,7 @@ export function IndustryWatchPage({
             onClick={() => actionMut.mutate({ action: 'collect' })}
             className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-metric transition-colors hover:bg-panel2 hover:text-ink disabled:opacity-50"
           >
-            <FolderSync className="h-3.5 w-3.5" />
+            <FolderSync className={`h-3.5 w-3.5 ${busy && actionMut.variables?.action === 'collect' ? 'animate-spin' : ''}`} />
             整理本地资讯
           </button>
           <button
@@ -390,7 +397,10 @@ export function IndustryWatchPage({
           role="status"
           className="flex items-center justify-between gap-3 rounded-xl border border-line bg-panel px-4 py-2.5 text-[12.5px] text-metric"
         >
-          <span>{statusMsg}</span>
+          <span className="inline-flex items-center gap-2">
+            {busy && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted" />}
+            {statusMsg}
+          </span>
           <button type="button" onClick={() => setStatusMsg('')} className="text-muted hover:text-ink">
             <X className="h-3.5 w-3.5" />
           </button>

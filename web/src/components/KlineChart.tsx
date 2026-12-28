@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Maximize2, Minimize2 } from 'lucide-react';
+import { Loader2, Maximize2, Minimize2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { calcBOLL, calcKDJ, calcMA, calcMACD, calcRSI, type IndicatorType } from '../lib/indicators';
 import { fmtNum, fmtPct } from '../lib/format';
@@ -576,10 +576,11 @@ export function KlineChart({
       {/* Chart Canvas */}
       {loading ? (
         <div
-          className="flex items-center justify-center rounded-xl border border-tdline bg-panel2/40 text-[12.5px] text-muted"
+          className="flex items-center justify-center gap-2 border border-tdline bg-panel2/30 text-[12.5px] text-muted"
           style={{ height: fullscreen ? 'calc(100dvh - 150px)' : height }}
         >
-          正在加载 {name || code} 图表数据…
+          <Loader2 className="h-4 w-4 animate-spin" />
+          <span>正在加载 {name || code} 图表数据…</span>
         </div>
       ) : errObj ? (
         <div
