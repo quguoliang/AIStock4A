@@ -1,12 +1,35 @@
 import { useEffect, useRef } from 'react';
-import * as echarts from 'echarts';
+import * as echarts from 'echarts/core';
+import { BarChart, CandlestickChart, LineChart } from 'echarts/charts';
+import {
+  DataZoomComponent,
+  GridComponent,
+  LegendComponent,
+  MarkLineComponent,
+  TooltipComponent,
+} from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
+
+echarts.use([
+  LineChart,
+  BarChart,
+  CandlestickChart,
+  GridComponent,
+  TooltipComponent,
+  LegendComponent,
+  MarkLineComponent,
+  DataZoomComponent,
+  CanvasRenderer,
+]);
+
+export type EChartsOption = echarts.EChartsCoreOption;
 
 export function EChart({
   option,
   className = '',
   style,
 }: {
-  option: echarts.EChartsCoreOption | null;
+  option: EChartsOption | null;
   className?: string;
   style?: React.CSSProperties;
 }) {

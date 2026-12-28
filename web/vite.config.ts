@@ -11,9 +11,18 @@ export default defineConfig({
     sourcemap: false,
     rollupOptions: {
       output: {
-        manualChunks: {
-          echarts: ['echarts'],
-          react: ['react', 'react-dom', '@tanstack/react-query'],
+        manualChunks(id) {
+          if (id.includes('node_modules/echarts') || id.includes('node_modules/zrender')) {
+            return 'echarts';
+          }
+          if (
+            id.includes('node_modules/react') ||
+            id.includes('node_modules/scheduler') ||
+            id.includes('node_modules/@tanstack')
+          ) {
+            return 'react';
+          }
+          return undefined;
         },
       },
     },

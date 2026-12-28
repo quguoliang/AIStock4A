@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Plus, Search, X } from 'lucide-react';
-import type * as echarts from 'echarts';
 import { apiFetch } from '../lib/api';
 import {
   dirClass,
@@ -17,7 +16,7 @@ import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { ChangePill, EmptyState, Panel, PanelHeader, StageBadge, useToast } from '../components/ui';
 import { Sparkline } from '../components/Sparkline';
-import { EChart } from '../components/EChart';
+import { EChart, type EChartsOption } from '../components/EChart';
 import type {
   ChartResponse,
   FlowHistoryResponse,
@@ -259,7 +258,7 @@ export function MarketPage({
   }, [marketQ.data, indices]);
 
   // Flow ECharts option
-  const flowChartOption: echarts.EChartsCoreOption | null = useMemo(() => {
+  const flowChartOption: EChartsOption | null = useMemo(() => {
     const days = flowHistQ.data?.days || [];
     if (!days.length) return null;
     const isDark = theme === 'dark';

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -6,11 +6,22 @@ import { ToastProvider } from './components/ui';
 import { AppShell, NAV_ITEMS } from './components/AppShell';
 import { AuthModal } from './components/AuthModal';
 import { LegacyTabFrame, type LegacyDeepLink } from './components/LegacyTabFrame';
-import { MarketPage } from './pages/MarketPage';
-import { IndustryWatchPage } from './pages/IndustryWatchPage';
-import { RiskReviewPage } from './pages/RiskReviewPage';
-import { StrategyLabPage } from './pages/StrategyLabPage';
 import { NATIVE_TABS, type NavTabId } from './types/api';
+
+const MarketPage = lazy(() => import('./pages/MarketPage').then((m) => ({ default: m.MarketPage })));
+const RadarPage = lazy(() => import('./pages/RadarPage').then((m) => ({ default: m.RadarPage })));
+const IndustryWatchPage = lazy(() =>
+  import('./pages/IndustryWatchPage').then((m) => ({ default: m.IndustryWatchPage })),
+);
+const RiskReviewPage = lazy(() =>
+  import('./pages/RiskReviewPage').then((m) => ({ default: m.RiskReviewPage })),
+);
+const StrategyLabPage = lazy(() =>
+  import('./pages/StrategyLabPage').then((m) => ({ default: m.StrategyLabPage })),
+);
+const NewsPage = lazy(() => import('./pages/NewsPage').then((m) => ({ default: m.NewsPage })));
+const RumorsPage = lazy(() => import('./pages/RumorsPage').then((m) => ({ default: m.RumorsPage })));
+const HithinkPage = lazy(() => import('./pages/HithinkPage').then((m) => ({ default: m.HithinkPage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -47,6 +58,14 @@ function parseUrlState(): {
   else if (riskCode) tab = 'risk';
 
   return { tab, focusCode: focus, focusSector, holdCode: hold, riskCode, industryCompare };
+}
+
+function PageLoader() {
+  return (
+    <div className="mx-auto max-w-[1440px] px-4 py-10 md:px-7">
+      <div className="desk-card h-44 animate-pulse bg-panel2/60" />
+    </div>
+  );
 }
 
 function WorkspaceApp() {
@@ -157,7 +176,6 @@ function WorkspaceApp() {
 
   const openAI = useCallback(() => {
     if (NATIVE_TABS.has(activeTab)) {
-      // Ensure legacy host is visible on focus/market AI drawer cleanly
       setActiveTab('focus');
       pushUrl('focus');
       setLegacyLink({ tab: 'focus', nonce: Date.now() });
@@ -219,16 +237,26 @@ function WorkspaceApp() {
         </div>
       ) : (
         <>
-          {activeTab === 'market' && (
-            <MarketPage onOpenStock={openStock} onOpenSector={openSector} />
-          )}
-          {activeTab === 'industry' && (
-            <IndustryWatchPage onOpenRisk={openRisk} onCompareStocks={openCompareStocks} />
-          )}
-          {activeTab === 'risk' && (
-            <RiskReviewPage initialCode={riskCode} onOpenStock={openStock} />
-          )}
-          {activeTab === 'lab' && <StrategyLabPage onOpenRisk={openRisk} />}
+          <Suspense fallback={<PageLoader />}>
+            {activeTab === 'market' && (
+              <MarketPage onOpenStock={openStock} onOpenSector={openSector} />
+            )}
+            {activeTab === 'radar' && (
+              <RadarPage onOpenStock={openStock} onOpenSector={openSector} />
+            )}
+            {activeTab === 'industry' && (
+              <IndustryWatchPage onOpenRisk={openRisk} onCompareStocks={openCompareStocks} />
+            )}
+            {activeTab === 'risk' && (
+              <RiskReviewPage initialCode={riskCode} onOpenStock={openStock} />
+            )}
+            {activeTab === 'lab' && <StrategyLabPage onOpenRisk={openRisk} />}
+            {activeTab === 'news' && (
+              <NewsPage onOpenStock={openStock} onOpenSector={openSector} />
+            )}
+            {activeTab === 'rumors' && <RumorsPage />}
+            {activeTab === 'hithink' && <HithinkPage onOpenStock={openStock} />}
+          </Suspense>
 
           <LegacyTabFrame visible={isLegacy} deepLink={legacyLink} aiNonce={aiNonce} />
         </>

@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { LineChart, RefreshCw, AlertTriangle } from 'lucide-react';
-import type * as echarts from 'echarts';
 import { apiFetch } from '../lib/api';
 import { fmtLocale, fmtMoney, fmtSigned, shortDate, shortDateTime } from '../lib/format';
 import { useTheme } from '../context/ThemeContext';
 import { EmptyState, Panel, PanelHeader, SegmentedControl } from '../components/ui';
-import { EChart } from '../components/EChart';
+import { EChart, type EChartsOption } from '../components/EChart';
 import type {
   BookKey,
   FilterExtraBook,
@@ -369,7 +368,7 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
     return map;
   }, [riskDayQ.data, currentDayStr]);
 
-  const equityChartOption: echarts.EChartsCoreOption | null = useMemo(() => {
+  const equityChartOption: EChartsOption | null = useMemo(() => {
     if (!merged || merged.days.length < 2) return null;
     const isDark = theme === 'dark';
     const colors: Record<BookKey, string> = isDark

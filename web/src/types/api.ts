@@ -15,7 +15,16 @@ export type NavTabId =
   | 'rumors'
   | 'hithink';
 
-export const NATIVE_TABS: ReadonlySet<NavTabId> = new Set(['market', 'industry', 'lab', 'risk']);
+export const NATIVE_TABS: ReadonlySet<NavTabId> = new Set([
+  'market',
+  'radar',
+  'industry',
+  'lab',
+  'risk',
+  'news',
+  'rumors',
+  'hithink',
+]);
 
 export interface AuthUser {
   username: string;
@@ -506,4 +515,296 @@ export interface ProfitGuardPayload {
     exits: number;
     pending: number;
   };
+}
+
+/* ---------- News (市场消息) ---------- */
+export interface NewsIndexRow {
+  date: string;
+  items?: number;
+  generated_at?: string;
+}
+
+export interface NewsIndexResponse {
+  dates: string[];
+  latest?: string | null;
+  total?: number;
+  rows?: NewsIndexRow[];
+}
+
+export interface NewsSourceRef {
+  title?: string;
+  url?: string;
+  time?: string;
+  snippet?: string;
+}
+
+export interface NewsItem {
+  title: string;
+  url?: string;
+  time?: string;
+  source?: string;
+  category?: string;
+  category_name?: string;
+  impact?: string;
+  horizon?: string;
+  confidence?: string;
+  summary?: string;
+  logic?: string;
+  keywords?: string[];
+  us_rss_source?: string;
+  sources?: NewsSourceRef[];
+  sectors?: { code?: string; name?: string; dir?: string; note?: string; linked?: boolean }[];
+  stocks?: { code?: string; name?: string; dir?: string; note?: string }[];
+}
+
+export interface NewsHeatEntry {
+  code?: string;
+  name: string;
+  count: number;
+  net: number;
+  titles?: string[];
+}
+
+export interface NewsDailyResponse {
+  date: string;
+  window?: string;
+  generated_at?: string;
+  summary?: string;
+  counts?: Record<string, number>;
+  items: NewsItem[];
+  sector_heat?: NewsHeatEntry[];
+  watch_hits?: NewsHeatEntry[];
+  source_of_truth?: string;
+  disclaimer?: string;
+}
+
+/* ---------- Rumors (小作文) ---------- */
+export interface RumorIndexResponse {
+  dates: string[];
+  latest?: string | null;
+}
+
+export interface RumorItem {
+  title: string;
+  url?: string;
+  summary?: string;
+  heat?: 'high' | 'mid' | 'low' | string;
+  heat_evidence?: string;
+  related?: string;
+  category?: string;
+  source?: string;
+  time?: string;
+}
+
+export interface RumorDigestResponse {
+  date?: string;
+  generated_at?: string;
+  rounds?: number;
+  counts?: {
+    raw?: number;
+    unique?: number;
+    rumors?: number;
+    debunked?: number;
+    facts?: number;
+  };
+  top3?: RumorItem[];
+  categories?: Record<string, RumorItem[]>;
+  debunked?: RumorItem[];
+  facts?: RumorItem[];
+  markdown?: string;
+  disclaimer?: string;
+  data?: RumorDigestResponse;
+}
+
+/* ---------- Capital Radar (资金雷达) ---------- */
+export interface RadarNewsHit {
+  title?: string;
+  url?: string;
+  impact?: string;
+  impact_note?: string;
+  confidence?: string;
+  horizon?: string;
+  category_name?: string;
+  time?: string;
+  source?: string;
+  summary?: string;
+  logic?: string;
+  note?: string;
+  keywords?: string[];
+  sources?: NewsSourceRef[];
+}
+
+export interface RadarLeader {
+  code: string;
+  name: string;
+  chg?: number | null;
+}
+
+export interface RadarRow {
+  bk: string;
+  name: string;
+  code?: string | null;
+  stage?: number;
+  sub?: string;
+  position?: string;
+  rs60?: number | null;
+  chg?: number | null;
+  main?: number | null;
+  main5?: number | null;
+  main20?: number | null;
+  continuity?: string;
+  diverge?: boolean;
+  strong_count?: number;
+  limit_count?: number;
+  heat?: { count?: number };
+  reason?: {
+    kind?: 'hard' | 'soft' | 'headwind' | 'flow' | string;
+    confidence?: 'high' | 'medium' | 'low' | string;
+    headline?: string;
+    causes?: { type: string; text: string }[];
+  };
+  news?: RadarNewsHit[];
+  leaders?: RadarLeader[];
+}
+
+export interface FlowRadarResponse {
+  date: string;
+  count?: number;
+  generated_at?: string;
+  source?: {
+    source?: string;
+    stale?: boolean;
+    screener?: string;
+    news?: string;
+  };
+  rows: RadarRow[];
+}
+
+export interface M5Bar {
+  time: string;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+  v?: number;
+}
+
+export interface M5Response {
+  code?: string;
+  date?: string;
+  label?: string;
+  prev_close?: number | null;
+  bars_used?: number;
+  error?: string;
+  metrics?: {
+    early_ret?: number | null;
+    open_gap?: number | null;
+    pos_pc?: number | null;
+    early_drop?: number | null;
+    up_dn?: number | null;
+    hang_price?: number | null;
+  };
+  reasons?: string[];
+  bars?: M5Bar[];
+}
+
+/* ---------- Hithink (同花顺) ---------- */
+export interface HithinkHotItem {
+  rank: number;
+  code: string;
+  name: string;
+  rank_change?: number | null;
+  heat?: string | number;
+  updated_at?: string;
+}
+
+export interface HithinkHotResponse {
+  available?: boolean;
+  reason?: string;
+  error?: string;
+  items?: HithinkHotItem[];
+}
+
+export interface HithinkDtStockRow {
+  thscode?: string;
+  ticker?: string;
+  name: string;
+  range_days?: number;
+  change?: number | null;
+  net_value?: number | null;
+  org_net_value?: number | null;
+  hot_rank?: number | null;
+  limit_reason?: string;
+}
+
+export interface HithinkDtHotMoneyGroup {
+  name: string;
+  buying?: number | null;
+  rows?: { thscode?: string; name: string; hot_money_item_net_value?: number | null; net_value?: number | null }[];
+}
+
+export interface HithinkDtResponse {
+  available?: boolean;
+  reason?: string;
+  error?: string;
+  trade_date?: string;
+  stock_items?: HithinkDtStockRow[];
+  hot_money_items?: HithinkDtHotMoneyGroup[];
+}
+
+export interface HithinkDtInstResponse {
+  error?: string;
+  items?: {
+    range_days?: number;
+    org_buy_num?: number;
+    org_sell_num?: number;
+    org_net_value?: number | null;
+    buy_departments?: { department_id: string; name?: string }[];
+    sell_departments?: { department_id: string; name?: string }[];
+  }[];
+}
+
+export interface HithinkDeptResponse {
+  classic?: {
+    department_name?: string;
+    classic_record?: { thscode?: string; name: string; board_pattern?: string };
+  };
+  history?: {
+    item?: { trade_date: string; thscode?: string; name?: string; change_ratio?: number | null; net_buy_amount?: number | null }[];
+  };
+}
+
+export interface HithinkConceptRow {
+  thscode: string;
+  name: string;
+  price?: number | null;
+  chg?: number | null;
+  amount?: number | null;
+}
+
+export interface HithinkConceptListResponse {
+  available?: boolean;
+  reason?: string;
+  error?: string;
+  total?: number;
+  quoted?: number;
+  items?: HithinkConceptRow[];
+}
+
+export interface HithinkConceptStocksResponse {
+  error?: string;
+  total?: number;
+  items?: { code: string; name: string; price?: number | null; chg?: number | null; amount?: number | null }[];
+}
+
+export interface HithinkTopicsResponse {
+  items?: { title: string; url?: string; pin_label?: string; propagation_chain?: string; source_created_at?: string }[];
+}
+
+export interface HithinkStatusResponse {
+  configured?: boolean;
+  available?: boolean;
+  base_url?: string;
+  market_dump?: { engine?: string; has_data?: boolean };
+  calendar?: { date?: string; is_trading_day?: boolean; holidays_count?: number };
 }
