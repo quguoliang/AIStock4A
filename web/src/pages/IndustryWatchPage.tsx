@@ -42,7 +42,7 @@ function groupEvidence(records: IndustryEvidence[]): CompanyGroup[] {
 }
 
 function StageChip({ stage }: { stage: string }) {
-  const warn = PENDING_STAGES.has(stage);
+  const warn = PENDING_STAGES.has(stage) || stage.startsWith('C ·');
   return (
     <span
       className="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap"
@@ -90,6 +90,8 @@ export function IndustryWatchPage({
         { raw: true },
       ),
     staleTime: 60_000,
+    refetchInterval: (query) =>
+      !reportDay && query.state.data?.topics.some((t) => t.initializing) ? 5000 : false,
   });
 
   const model = watchQ.data;
@@ -110,7 +112,7 @@ export function IndustryWatchPage({
     onMutate: ({ action }) => {
       setModalError('');
       if (action === 'sync') {
-        setStatusMsg('正在联网同步最新收盘日线、公告与公开主题资讯，约需 20–40 秒，请稍候…');
+        setStatusMsg('正在检索行业资讯并核对公告原文…');
       }
     },
     onSuccess: (payload, vars) => {
@@ -119,6 +121,7 @@ export function IndustryWatchPage({
       qc.setQueryData(['industry-watch', ''], payload);
       if (vars.action === 'topic' && typeof payload.result === 'string') {
         setTopicKey(payload.result);
+        setMode('pool');
         setLinkFilter('');
         setSelectedId('');
         setCheckedCodes([]);
@@ -153,7 +156,7 @@ export function IndustryWatchPage({
         setStatusMsg(payload.result ? '已保留复核记录。' : '相同证据已归档。');
         toast('复核记录已保存');
       } else if (vars.action === 'topic') {
-        setStatusMsg('订阅已更新，历史原稿保持不变。');
+        setStatusMsg('');
         toast('订阅已更新');
       } else if (vars.action === 'freeze') {
         toast('日报预览已归档');
@@ -244,6 +247,10 @@ export function IndustryWatchPage({
         .map((x) => x.trim())
         .filter(Boolean);
     const name = String(fd.get('name') || '').trim();
+    if (modalMode === 'topicNew') {
+      actionMut.mutate({ action: 'topic', body: { name } });
+      return;
+    }
     const keywords = splitCsv('keywords');
     const body: Record<string, unknown> = {
       name,
@@ -302,7 +309,7 @@ export function IndustryWatchPage({
 
   const reportTopic = model.report?.topics?.find((t) => t.key === currentKey);
   const activeRun = model.runs.find((r) => r.key === currentKey);
-  const reviewDue = model.started && activeTopic.active && activeTopic.review <= model.now.slice(0, 10);
+  const auto = latestInLinks.filter((e) => e.kind === 'auto');
   const busy = actionMut.isPending;
 
   return (
@@ -410,10 +417,25 @@ export function IndustryWatchPage({
                 </>
               )}
             </div>
-            {model.started && activeTopic.active && (
-              <div className={`mt-1 text-[12px] ${reviewDue ? 'font-medium text-warn' : 'text-muted'}`}>
-                复核日 {shortDateTime(activeTopic.review)} · 观察至 {shortDateTime(activeTopic.until)}
-                {reviewDue ? ' · 已到复核节点，请在管理订阅中记录结论' : ''}
+            {activeTopic.active && (
+              <div className="mt-2 space-y-1 text-[12px] text-muted" role="status">
+                <p className={model.schedule?.enabled ? 'text-metric' : 'text-warn'}>
+                  {model.schedule?.message}
+                  {activeTopic.initializing && ' · 正在检索公司和核对首批公告…'}
+                  {activeRun && ` · 上次更新 ${shortDateTime(activeRun.seen)}`}
+                </p>
+                {activeRun?.checked != null && (
+                  <p>本轮核对 {activeRun.checked} 份公告 · 新发现 {activeRun.discovered} 家 · 更新 {activeRun.changes} 家</p>
+                )}
+                {activeRun?.gaps?.length ? (
+                  <p className="text-warn">{activeRun.gaps.slice(0, 3).join(' · ')}{activeRun.gaps.length > 3 && ' · 详见采集状态'}</p>
+                ) : null}
+                <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1">
+                  {['A 商业进展', 'B 业务或研发', 'C 观察', '风险'].map((label) => (
+                    <span key={label}>{label} <b className="text-ink">{auto.filter((e) => e.grade === label.split(' ')[0]).length}</b></span>
+                  ))}
+                  <span>仅统计自动档案，C 级与风险不计入主题表现</span>
+                </div>
               </div>
             )}
           </div>
@@ -515,7 +537,7 @@ export function IndustryWatchPage({
           <div className="max-h-[580px] overflow-y-auto divide-y divide-tdline">
             {mode === 'pool' ? (
               filteredCompanies.length === 0 ? (
-                <EmptyState title="此环节暂无档案" description="可点击右上角录入有明确出处的公司证据。" />
+                <EmptyState title="此环节暂无档案" description="系统会在采集后自动归档匹配的公司。" />
               ) : (
                 filteredCompanies.map((g) => {
                   const selected = activeCompany?.id === g.id;
@@ -553,7 +575,7 @@ export function IndustryWatchPage({
                           </div>
                         </div>
                         <div className="shrink-0 text-right">
-                          <div>{first ? <StageChip stage={first.stage} /> : <span className="text-[11px] text-muted">待核实</span>}</div>
+                          <div>{first ? <StageChip stage={first.grade && first.grade !== '风险' ? `${first.grade} · ${first.stage}` : first.stage} /> : <span className="text-[11px] text-muted">待核实</span>}</div>
                           <div className="mt-1 max-w-[120px] truncate text-[11px] text-muted">{linksText}</div>
                         </div>
                       </button>
@@ -589,7 +611,7 @@ export function IndustryWatchPage({
 
           <div className="flex items-center justify-between border-t border-line bg-panel2/50 px-4 py-2.5 text-[12px] text-muted">
             {mode === 'news' ? (
-              <span>线索按来源留存，人工核实后归入公司档案。</span>
+              <span>媒体线索仅供观察，系统持续核对公告。</span>
             ) : (
               <>
                 <span>勾选 2–8 家比对 · 已选 {checkedCodes.length}</span>
@@ -670,7 +692,7 @@ export function IndustryWatchPage({
                             </p>
 
                             <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[12px] text-muted">
-                              <span>{ev.kind === 'sample' ? '历史披露' : '人工核实'}</span>
+                              <span>{ev.kind === 'auto' ? `自动分级 · ${ev.grade} · ${ev.source}` : ev.kind === 'sample' ? '历史披露' : '人工核实'}</span>
                               <span>·</span>
                               <span>{shortDateTime(ev.published)}</span>
                               {extUrl && (
@@ -842,10 +864,10 @@ export function IndustryWatchPage({
               ? `${shortDateTime(activeRun.seen)} · ${activeRun.source} · 检查 ${activeRun.scanned} 条 · 新增 ${activeRun.accepted} 条 · 无效 ${activeRun.invalid} 条 · ${
                   activeRun.healthy ? '来源已检查' : '主题来源未齐'
                 }`
-              : '未运行独立采集，可先点击上方「联网同步」或「整理本地资讯」。'}
+              : '等待首次采集。'}
           </p>
           {activeRun?.gaps?.length ? <p>{activeRun.gaps.join(' · ')}</p> : null}
-          <p>月度复核要点：{activeTopic.checkpoints}</p>
+          <p>持续核对 · {activeTopic.checkpoints} · 观察至 {shortDateTime(activeTopic.until)}</p>
           {model.changes && model.changes.length > 0 && (
             <div className="pt-1 space-y-0.5">
               <div className="font-medium text-metric">近期变更记录：</div>
@@ -1070,23 +1092,25 @@ export function IndustryWatchPage({
               </button>
             </div>
             <form onSubmit={handleTopicSubmit} className="grid grid-cols-1 gap-3.5 overflow-y-auto p-5 sm:grid-cols-2">
-              {(() => {
-                const t =
-                  modalMode === 'topicNew'
-                    ? {
-                        name: '',
-                        months: 24,
-                        thesis: '',
-                        checkpoints: '复核客户验证、订单与回款',
-                        links: ['上游', '中游', '下游'],
-                        routes: [],
-                        keywords: [],
-                        exclude: [],
-                        pins: [],
-                        ignored: [],
-                        active: true,
-                      }
-                    : activeTopic;
+              {modalMode === 'topicNew' ? (
+                <>
+                  <label className="text-[13px] text-metric sm:col-span-2">
+                    行业名称
+                    <input
+                      name="name" autoFocus required maxLength={36} placeholder="例如 液冷、人形机器人"
+                      className="mt-1.5 h-10 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
+                    />
+                  </label>
+                  <p className="text-[13px] leading-relaxed text-muted sm:col-span-2">
+                    保存后立即检索公司与公告。明确商业进展归为 A 级，业务或研发披露归为 B 级，其余线索进入 C 级观察池。
+                  </p>
+                  <p className="text-[12px] text-metric sm:col-span-2">{model.schedule?.message}</p>
+                  <button disabled={busy} type="submit" className="h-10 rounded-[10px] bg-action px-5 text-[13px] font-semibold text-action-ink sm:col-span-2">
+                    开始追踪
+                  </button>
+                </>
+              ) : (() => {
+                const t = activeTopic;
                 return (
                   <>
                     <label className="text-[12.5px] text-metric">
@@ -1152,7 +1176,7 @@ export function IndustryWatchPage({
                       调整理由
                       <input
                         name="reason"
-                        defaultValue={modalMode === 'topicNew' ? '新增研究主题' : ''}
+                        defaultValue="调整订阅"
                         required
                         className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
                       />

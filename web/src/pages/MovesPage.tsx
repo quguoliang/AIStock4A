@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowUpRight,
+  BookOpen,
   RefreshCw,
   Search,
   ShieldAlert,
-  Sparkles,
   Star,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
@@ -734,10 +734,10 @@ export function MovesPage({
                         <button
                           type="button"
                           onClick={() => onOpenAI({ code: activeStock.code, name: activeStock.name })}
-                          className="inline-flex h-8 items-center gap-1 rounded-lg bg-action px-2.5 text-[12px] font-semibold text-action-ink"
+                          className="editorial-btn inline-flex h-8 items-center gap-1 border border-ink px-2.5 text-[12px] font-semibold text-ink hover:bg-action hover:text-action-ink"
                         >
-                          <Sparkles className="h-3.5 w-3.5" />
-                          AI 解读
+                          <BookOpen className="h-3.5 w-3.5" />
+                          AI 研判
                         </button>
                         <button
                           type="button"
@@ -786,10 +786,10 @@ export function MovesPage({
                       height={420}
                       priceLines={[
                         ...(activeStock.pivot
-                          ? [{ price: activeStock.pivot, label: `关键点 ${activeStock.pivot.toFixed(2)}`, color: '#f59e0b', dashed: true }]
+                          ? [{ price: activeStock.pivot, label: `关键点 ${activeStock.pivot.toFixed(2)}`, color: '#9a5b13', dashed: true }]
                           : []),
                         ...(activeStock.stop
-                          ? [{ price: activeStock.stop, label: `止损 ${activeStock.stop.toFixed(2)}`, color: '#dc2626', dashed: true }]
+                          ? [{ price: activeStock.stop, label: `止损 ${activeStock.stop.toFixed(2)}`, color: '#b42318', dashed: true }]
                           : []),
                       ]}
                     />

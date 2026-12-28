@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  BookOpen,
   Check,
   Copy,
   Maximize2,
@@ -8,7 +9,6 @@ import {
   RefreshCw,
   Search,
   Send,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { apiFetch, readStoredAuth, refreshAuthToken } from '../lib/api';
@@ -249,7 +249,7 @@ export function AiDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-[148] flex justify-end bg-black/35 backdrop-blur-[1px]"
+      className="fixed inset-0 z-[148] flex justify-end bg-black/40"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !fullscreen) onClose();
       }}
@@ -257,22 +257,21 @@ export function AiDrawer({
       <aside
         role="dialog"
         aria-modal="true"
-        aria-label="AI 解读与对话"
-        className={`flex flex-col border-l border-line bg-panel shadow-2xl transition-all ${
+        aria-label="AI 投研备忘与对话"
+        className={`flex flex-col border-l-2 bg-canvas shadow-2xl transition-[width] duration-150 ${
           fullscreen ? 'w-full' : 'w-full max-w-[540px]'
         }`}
+        style={{ borderColor: 'var(--line-strong)' }}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-action text-action-ink">
-              <Sparkles className="h-3.5 w-3.5" />
-            </span>
+        <div className="flex items-center justify-between gap-2 border-b border-line px-5 py-3.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <BookOpen className="h-4 w-4 shrink-0 text-up" strokeWidth={1.8} />
             <div className="min-w-0">
-              <div className="truncate font-display text-[15px] font-bold text-ink">
-                AI 解读
+              <div className="truncate font-display text-[17px] font-bold text-ink">
+                AI 投研备忘
                 {target && (
-                  <span className="ml-2 text-[12.5px] font-medium text-muted">
+                  <span className="ml-2 font-sans text-[12.5px] font-medium text-muted">
                     {target.name || ''} {target.code}
                   </span>
                 )}
@@ -378,15 +377,15 @@ export function AiDrawer({
             </div>
           ) : brief ? (
             <>
-              <div className="rounded-xl border border-line bg-panel2 p-4 space-y-3">
+              <div className="border-t-2 border-b border-line py-4 space-y-3" style={{ borderTopColor: 'var(--line-strong)' }}>
                 {brief.headline && (
-                  <div className="font-display text-[15px] font-bold leading-snug text-ink">
+                  <div className="font-display text-[16px] font-bold leading-snug text-ink">
                     {brief.headline}
                   </div>
                 )}
 
                 {(brief.causes || []).map((c, i) => (
-                  <div key={i} className="rounded-lg bg-panel p-3 text-[12.5px]">
+                  <div key={i} className="border-l-2 border-line pl-3 py-1 text-[12.5px]">
                     <div className="flex items-center justify-between font-semibold text-ink">
                       <span>
                         {i + 1}. {c.type}
@@ -399,11 +398,9 @@ export function AiDrawer({
                     </div>
                     <p className="mt-1 leading-relaxed text-metric">{c.text}</p>
                     {c.evidence && c.evidence.length > 0 && (
-                      <div className="mt-1.5 flex flex-wrap gap-1">
+                      <div className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-1 text-[11px] text-muted">
                         {c.evidence.map((ev, ei) => (
-                          <span key={ei} className="rounded bg-panel2 px-1.5 py-0.5 text-[11px] text-muted">
-                            {ev}
-                          </span>
+                          <span key={ei}>· {ev}</span>
                         ))}
                       </div>
                     )}
@@ -417,31 +414,31 @@ export function AiDrawer({
                 )}
 
                 {(brief.counters || []).length > 0 && (
-                  <div className="rounded-lg bg-panel px-3 py-2 text-[12.5px] text-metric">
+                  <div className="border-t border-tdline pt-2 text-[12.5px] text-metric">
                     <b className="mr-1.5 text-warn">反证</b>
                     {brief.counters!.map((c) => c.text).join(' ')}
                   </div>
                 )}
 
                 {(brief.risks || []).length > 0 && (
-                  <div className="rounded-lg bg-panel px-3 py-2 text-[12.5px] text-metric">
+                  <div className="border-t border-tdline pt-2 text-[12.5px] text-metric">
                     <b className="mr-1.5 text-up">风险</b>
                     {brief.risks!.join('；')}
                   </div>
                 )}
 
                 {(brief.watch || []).length > 0 && (
-                  <div className="rounded-lg bg-panel px-3 py-2 text-[12.5px] text-metric">
+                  <div className="border-t border-tdline pt-2 text-[12.5px] text-metric">
                     <b className="mr-1.5 text-accent">观察</b>
                     {brief.watch!.join('；')}
                   </div>
                 )}
 
                 {brief.source_status && (
-                  <div className="flex flex-wrap gap-1.5 border-t border-line pt-2 text-[11px] text-muted">
-                    <span>证据源：</span>
+                  <div className="flex flex-wrap gap-2 border-t border-line pt-2 text-[11px] text-muted">
+                    <span>证据源</span>
                     {Object.entries(brief.source_status).map(([k, ok]) => (
-                      <span key={k} className={ok ? 'text-down font-medium' : 'opacity-50'}>
+                      <span key={k} className={ok ? 'text-down font-medium' : 'opacity-45'}>
                         {SRC_NAMES[k] || k}
                       </span>
                     ))}
@@ -457,7 +454,7 @@ export function AiDrawer({
                     type="button"
                     disabled={streaming}
                     onClick={() => void ask(q)}
-                    className="rounded-lg border border-line bg-panel2 px-2.5 py-1 text-[11.5px] text-metric hover:border-accent hover:text-ink disabled:opacity-50"
+                    className="editorial-btn border border-line px-2.5 py-1 text-[11.5px] text-metric hover:border-ink hover:text-ink disabled:opacity-50"
                   >
                     {q}
                   </button>
@@ -466,16 +463,16 @@ export function AiDrawer({
 
               {/* Conversation Thread */}
               {msgs.length > 0 && (
-                <div className="space-y-2.5">
+                <div className="space-y-3 border-t border-line pt-3">
                   {msgs.map((m, i) => (
                     <div
                       key={i}
-                      className={`rounded-xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap ${
+                      className={`px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap ${
                         m.role === 'user'
-                          ? 'ml-10 bg-action text-action-ink'
+                          ? 'ml-10 border-l-2 border-ink bg-panel2 text-ink'
                           : m.err
-                            ? 'mr-6 border border-up/30 bg-up/10 text-up'
-                            : 'mr-6 border border-tdline bg-panel2 text-ink'
+                            ? 'mr-6 border-l-2 border-up bg-up/5 text-up'
+                            : 'mr-6 border-l-2 border-line bg-panel text-ink'
                       }`}
                     >
                       {m.content || (streaming ? '思考中…' : '')}
@@ -490,7 +487,7 @@ export function AiDrawer({
         {/* Chat Composer */}
         {target?.code && (
           <form
-            className="flex items-end gap-2 border-t border-line bg-panel px-4 py-3"
+            className="flex items-end gap-2 border-t border-line bg-panel px-5 py-3"
             onSubmit={(e) => {
               e.preventDefault();
               void ask(input);
@@ -507,12 +504,12 @@ export function AiDrawer({
                 }
               }}
               placeholder="继续追问，Enter 发送，Shift+Enter 换行"
-              className="flex-1 resize-none rounded-xl border border-line bg-panel2 px-3 py-2 text-[13px] text-ink outline-none focus:border-ink"
+              className="flex-1 resize-none rounded-[2px] border border-line bg-canvas px-3 py-2 text-[13px] text-ink outline-none focus:border-ink"
             />
             <button
               type="submit"
               disabled={streaming || !input.trim()}
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-action px-4 text-[12.5px] font-semibold text-action-ink disabled:opacity-50"
+              className="editorial-btn inline-flex h-10 shrink-0 items-center gap-1.5 bg-action px-4 text-[12.5px] font-semibold text-action-ink disabled:opacity-50"
             >
               <Send className="h-3.5 w-3.5" />
               发送

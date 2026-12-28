@@ -29,25 +29,29 @@ function RumorCard({ item, unverified }: { item: RumorItem; unverified: boolean 
   const meta = [item.source, item.time].filter(Boolean).join(' · ');
 
   return (
-    <article className="rounded-xl border border-line bg-panel p-4">
+    <article className="border-b border-tdline py-4 first:pt-1 last:border-b-0">
       <div className="flex flex-wrap items-center gap-2">
         {extUrl ? (
           <a
             href={extUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-baseline gap-1 font-display text-[14.5px] font-bold text-ink hover:text-accent"
+            className="inline-flex items-baseline gap-1 font-display text-[16px] font-bold leading-snug text-ink hover:text-accent"
           >
             <span>{item.title}</span>
             <ExternalLink className="h-3 w-3 shrink-0 opacity-70" />
           </a>
         ) : (
-          <h4 className="font-display text-[14.5px] font-bold text-ink">{item.title}</h4>
+          <h4 className="font-display text-[16px] font-bold leading-snug text-ink">{item.title}</h4>
         )}
         {unverified && (
           <span
-            className="rounded px-1.5 py-0.5 text-[10.5px] font-semibold"
-            style={{ color: 'var(--warn)', background: 'var(--warn-bg)' }}
+            className="rounded-[2px] border px-1.5 py-0.5 text-[10.5px] font-semibold leading-none"
+            style={{
+              color: 'var(--warn)',
+              borderColor: 'color-mix(in srgb, var(--warn) 35%, transparent)',
+              background: 'var(--warn-bg)',
+            }}
           >
             未证实
           </span>

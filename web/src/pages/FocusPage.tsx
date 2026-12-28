@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  BookOpen,
   GitCompare,
   RefreshCw,
   Search,
   ShieldAlert,
-  Sparkles,
   Star,
   X,
 } from 'lucide-react';
@@ -291,9 +291,9 @@ export function FocusPage({
     const xDates = c?.axis?.length ? c.axis : c?.dates || [];
     if (!c || !xDates.length || !c.series?.length) return null;
     const isDark = theme === 'dark';
-    const axisColor = isDark ? '#8b95a7' : '#64748b';
-    const lineColor = isDark ? 'rgba(255,255,255,0.08)' : '#e2e6ee';
-    const palette = ['#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#4f46e5'];
+    const axisColor = isDark ? '#8b8476' : '#6f695d';
+    const lineColor = isDark ? '#2c2923' : '#dad4c6';
+    const palette = ['#1d4e63', '#b42318', '#126b48', '#9a5b13', '#6b468c', '#2b6e82', '#9b3d4f', '#4b5563'];
     return {
       animation: false,
       backgroundColor: 'transparent',
@@ -335,10 +335,10 @@ export function FocusPage({
   const priceLines = useMemo<PriceLine[]>(() => {
     const lines: PriceLine[] = [];
     if (activeStock?.pivot) {
-      lines.push({ price: activeStock.pivot, label: `关键点 ${activeStock.pivot.toFixed(2)}`, color: '#f59e0b', dashed: true });
+      lines.push({ price: activeStock.pivot, label: `关键点 ${activeStock.pivot.toFixed(2)}`, color: '#9a5b13', dashed: true });
     }
     if (activeStock?.stop) {
-      lines.push({ price: activeStock.stop, label: `止损 ${activeStock.stop.toFixed(2)}`, color: '#dc2626', dashed: true });
+      lines.push({ price: activeStock.stop, label: `止损 ${activeStock.stop.toFixed(2)}`, color: '#b42318', dashed: true });
     }
     return lines;
   }, [activeStock?.pivot, activeStock?.stop]);
@@ -810,10 +810,10 @@ export function FocusPage({
                         <button
                           type="button"
                           onClick={() => onOpenAI({ code: activeStock.code, name: activeStock.name })}
-                          className="inline-flex h-8 items-center gap-1 rounded-lg bg-action px-2.5 text-[12px] font-semibold text-action-ink"
+                          className="editorial-btn inline-flex h-8 items-center gap-1 border border-ink px-2.5 text-[12px] font-semibold text-ink hover:bg-action hover:text-action-ink"
                         >
-                          <Sparkles className="h-3.5 w-3.5" />
-                          AI 解读
+                          <BookOpen className="h-3.5 w-3.5" />
+                          AI 研判
                         </button>
                         <button
                           type="button"

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, Search, Sparkles } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Search } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { dirClass, fmtNum, fmtPct } from '../lib/format';
 import { EmptyState, Panel, PanelHeader, SegmentedControl, StageBadge } from '../components/ui';
@@ -527,10 +527,10 @@ export function SectorPage({
                                     e.stopPropagation();
                                     onOpenAI({ code: m.code, name: m.name });
                                   }}
-                                  className="inline-flex items-center gap-1 rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] font-medium text-metric hover:text-ink"
+                                  className="editorial-btn inline-flex items-center gap-1 border border-line px-2 py-0.5 text-[11px] font-medium text-metric hover:border-ink hover:text-ink"
                                 >
-                                  <Sparkles className="h-3 w-3" />
-                                  AI
+                                  <BookOpen className="h-3 w-3" />
+                                  研判
                                 </button>
                                 <button
                                   type="button"

@@ -31,10 +31,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-7 left-1/2 z-[200] -translate-x-1/2 rounded-xl border px-4 py-2 text-[13px] font-medium shadow-lg transition-all ${
+          className={`fixed bottom-7 left-1/2 z-[200] -translate-x-1/2 rounded-[2px] border border-t-2 px-4 py-2 text-[12.5px] font-medium ${
             item.tone === 'error'
-              ? 'border-up/40 bg-panel text-up'
-              : 'border-line bg-panel text-ink'
+              ? 'border-up/40 border-t-up bg-panel text-up'
+              : 'border-line border-t-ink bg-panel text-ink'
           }`}
           style={{ boxShadow: 'var(--float)' }}
         >
@@ -51,7 +51,7 @@ export function useToast(): ToastContextValue {
   return ctx;
 }
 
-/* ---------- Panel ---------- */
+/* ---------- Panel (Broadsheet Folio Section) ---------- */
 export function Panel({
   children,
   className = '',
@@ -59,7 +59,7 @@ export function Panel({
   children: ReactNode;
   className?: string;
 }) {
-  return <section className={`desk-card p-4 sm:p-5 min-w-0 ${className}`}>{children}</section>;
+  return <section className={`desk-card py-4 sm:py-5 min-w-0 ${className}`}>{children}</section>;
 }
 
 export function PanelHeader({
@@ -74,8 +74,8 @@ export function PanelHeader({
   className?: string;
 }) {
   return (
-    <div className={`mb-3.5 flex flex-wrap items-center gap-2 ${className}`}>
-      <h3 className="font-display text-[15px] font-bold tracking-[-0.02em] text-ink flex items-center gap-2">
+    <div className={`mb-3.5 flex flex-wrap items-baseline gap-x-3 gap-y-1.5 border-b border-tdline pb-2.5 ${className}`}>
+      <h3 className="font-display text-[17px] font-bold tracking-[-0.015em] text-ink flex items-center gap-2">
         {title}
       </h3>
       {hint && <span className="text-[11.5px] font-normal text-muted">{hint}</span>}
@@ -84,7 +84,7 @@ export function PanelHeader({
   );
 }
 
-/* ---------- Stage Badge ---------- */
+/* ---------- Stage Badge (Sharp Editorial Stamp) ---------- */
 export function StageBadge({
   stage,
   sub,
@@ -96,27 +96,51 @@ export function StageBadge({
 }) {
   const label = sub || (stage ? `S${stage}` : '无数据');
   const s = stageNum(stage, sub);
-  const toneStyle: Record<number, { color: string; background: string }> = {
-    1: { color: 'var(--s1)', background: 'color-mix(in srgb, var(--s1) 13%, transparent)' },
-    2: { color: 'var(--s2)', background: 'var(--up-bg)' },
-    3: { color: 'var(--s3)', background: 'var(--warn-bg)' },
-    4: { color: 'var(--s4)', background: 'var(--down-bg)' },
-    0: { color: 'var(--muted)', background: 'var(--panel2)' },
+  const toneStyle: Record<number, { color: string; borderColor: string; background: string }> = {
+    1: {
+      color: 'var(--s1)',
+      borderColor: 'color-mix(in srgb, var(--s1) 30%, transparent)',
+      background: 'color-mix(in srgb, var(--s1) 7%, transparent)',
+    },
+    2: {
+      color: 'var(--s2)',
+      borderColor: 'color-mix(in srgb, var(--s2) 32%, transparent)',
+      background: 'var(--up-bg)',
+    },
+    3: {
+      color: 'var(--s3)',
+      borderColor: 'color-mix(in srgb, var(--s3) 34%, transparent)',
+      background: 'var(--warn-bg)',
+    },
+    4: {
+      color: 'var(--s4)',
+      borderColor: 'color-mix(in srgb, var(--s4) 30%, transparent)',
+      background: 'var(--down-bg)',
+    },
+    0: {
+      color: 'var(--muted)',
+      borderColor: 'var(--line)',
+      background: 'transparent',
+    },
   };
   const pending = Boolean(confirmed && sub && confirmed !== sub);
 
   return (
     <span className="inline-flex items-center gap-1">
       <span
-        className="inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-semibold leading-none whitespace-nowrap"
+        className="inline-flex items-center rounded-[2px] border px-1.5 py-[2px] text-[10.5px] font-semibold leading-none whitespace-nowrap"
         style={toneStyle[s]}
       >
         {label}
       </span>
       {pending && (
         <span
-          className="inline-flex items-center rounded px-1 py-0.5 text-[10px] font-semibold leading-none"
-          style={{ color: 'var(--warn)', background: 'var(--warn-bg)' }}
+          className="inline-flex items-center rounded-[2px] border px-1 py-[2px] text-[10px] font-semibold leading-none"
+          style={{
+            color: 'var(--warn)',
+            borderColor: 'color-mix(in srgb, var(--warn) 34%, transparent)',
+            background: 'var(--warn-bg)',
+          }}
           title={`当日原值 ${sub}，连续 3 日确认前仍按 ${confirmed}`}
         >
           待确认
@@ -142,11 +166,11 @@ export function ChangePill({
       ? { color: 'var(--up)', background: 'var(--up-bg)' }
       : n < 0
         ? { color: 'var(--down)', background: 'var(--down-bg)' }
-        : { color: 'var(--muted)', background: 'var(--panel2)' };
+        : { color: 'var(--muted)', background: 'transparent' };
   return (
     <span
-      className={`inline-flex items-center rounded-md font-bold tabular-nums whitespace-nowrap ${
-        size === 'xs' ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-0.5 text-[12.5px]'
+      className={`inline-flex items-center rounded-[2px] font-semibold tabular-nums whitespace-nowrap ${
+        size === 'xs' ? 'px-1.5 py-0.5 text-[11px]' : 'px-1.5 py-0.5 text-[12.5px]'
       }`}
       style={style}
     >
@@ -155,7 +179,7 @@ export function ChangePill({
   );
 }
 
-/* ---------- Segmented Control ---------- */
+/* ---------- Segmented Control -> Editorial Underline Tab Bar ---------- */
 export function SegmentedControl<T extends string>({
   options,
   value,
@@ -173,7 +197,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`inline-flex items-center gap-0.5 rounded-[10px] border border-line bg-panel2 p-0.5 ${className}`}
+      className={`inline-flex flex-wrap items-center gap-4 border-b border-line ${className}`}
     >
       {options.map((opt) => {
         const active = opt.value === value;
@@ -184,10 +208,10 @@ export function SegmentedControl<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(opt.value)}
-            className={`rounded-[7px] px-3 py-1 text-[12.5px] transition-colors whitespace-nowrap ${
+            className={`-mb-px border-b-2 pb-2 pt-0.5 text-[13px] transition-colors whitespace-nowrap ${
               active
-                ? 'bg-panel text-ink font-semibold shadow-sm'
-                : 'text-muted font-medium hover:text-ink'
+                ? 'border-ink font-semibold text-ink'
+                : 'border-transparent font-normal text-muted hover:text-ink'
             }`}
           >
             {opt.label}
@@ -202,7 +226,7 @@ export function SegmentedControl<T extends string>({
 export function EmptyState({ title, description }: { title: string; description?: string }) {
   return (
     <div className="py-10 px-4 text-center">
-      <div className="text-[14px] font-semibold text-metric">{title}</div>
+      <div className="font-display text-[15px] font-bold text-metric">{title}</div>
       {description && <p className="mt-1.5 text-[12.5px] text-muted">{description}</p>}
     </div>
   );

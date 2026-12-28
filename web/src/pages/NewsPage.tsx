@@ -213,28 +213,30 @@ export function NewsPage({
         </Panel>
       ) : (
         <>
-          {/* Summary + KPI Strip */}
+          {/* Broadsheet Lead Summary + 5-Column Hairline KPI Ribbon */}
           {d && (
             <Panel>
               {d.summary && (
-                <div className="mb-4 rounded-xl bg-panel2 px-4 py-3 text-[13.5px] leading-relaxed text-ink">
-                  <span className="mr-2 rounded bg-action px-1.5 py-0.5 text-[11px] font-semibold text-action-ink">
+                <div className="mb-4 border-l-2 border-ink pl-4 py-1 text-[14px] leading-relaxed text-ink">
+                  <span className="mr-2 font-display text-[12px] font-bold tracking-[0.04em] text-up">
                     本期结论
                   </span>
                   {d.summary}
                 </div>
               )}
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+              <div className="grid grid-cols-2 divide-y sm:grid-cols-5 sm:divide-y-0 sm:divide-x divide-line border-t border-tdline pt-3">
                 {[
                   { k: '资讯条数', v: items.length, cls: 'text-ink' },
                   { k: '利多', v: d.counts?.['利多'] || 0, cls: 'text-up' },
                   { k: '利空', v: d.counts?.['利空'] || 0, cls: 'text-down' },
                   { k: '命中板块', v: (d.sector_heat || []).length, cls: 'text-ink' },
                   { k: '命中我的池子', v: watchHits.length, cls: 'text-accent' },
-                ].map((box) => (
-                  <div key={box.k} className="rounded-xl border border-tdline bg-panel2 px-3.5 py-2.5">
-                    <div className="text-[11.5px] text-muted">{box.k}</div>
-                    <div className={`mt-0.5 font-display text-[22px] font-bold ${box.cls}`}>{box.v}</div>
+                ].map((box, bi) => (
+                  <div key={box.k} className={`py-1.5 ${bi === 0 ? 'sm:pr-4' : 'sm:px-4'}`}>
+                    <div className="text-[11px] text-muted">{box.k}</div>
+                    <div className={`mt-0.5 font-display text-[24px] font-bold leading-tight ${box.cls}`}>
+                      {box.v}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -317,7 +319,7 @@ export function NewsPage({
               ) : shown.length === 0 ? (
                 <EmptyState title="当前筛选下没有资讯" description="换个类别或影响方向试试。" />
               ) : (
-                <div className="space-y-3">
+                <div className="divide-y divide-line">
                   {shown.map((it, idx) => {
                     const tone = impactTone(it.impact);
                     const extUrl = safeExternalUrl(it.url);
@@ -325,26 +327,26 @@ export function NewsPage({
                     return (
                       <article
                         key={`${it.title}-${idx}`}
-                        className="relative overflow-hidden rounded-xl border border-line bg-panel p-4 pl-5"
+                        className="relative py-4 pl-4 first:pt-1"
                       >
                         <span
-                          className="absolute inset-y-0 left-0 w-[3px]"
+                          className="absolute bottom-4 left-0 top-4 w-[2.5px] first:top-1"
                           style={{ background: tone.bar }}
                         />
                         <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
-                          <span className="rounded bg-panel2 px-1.5 py-0.5 font-medium text-metric">
+                          <span className="font-medium text-metric">
                             {it.category_name || '其他'}
                           </span>
                           {enSrcs.length > 0 && (
                             <span
-                              className="rounded px-1.5 py-0.5 font-semibold"
+                              className="rounded-[2px] px-1.5 py-0.5 text-[10.5px] font-semibold"
                               style={{ color: 'var(--accent)', background: 'var(--tint)' }}
                             >
                               EN 原文
                             </span>
                           )}
                           <span
-                            className="rounded px-1.5 py-0.5 font-semibold"
+                            className="rounded-[2px] px-1.5 py-0.5 text-[10.5px] font-semibold"
                             style={{ color: tone.color, background: tone.bg }}
                           >
                             {it.impact || '中性'}
@@ -356,19 +358,19 @@ export function NewsPage({
                           <span className="ml-auto">{it.time || ''}</span>
                         </div>
 
-                        <div className="mt-2">
+                        <div className="mt-1.5">
                           {extUrl ? (
                             <a
                               href={extUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-baseline gap-1 font-display text-[15px] font-bold text-ink hover:text-accent"
+                              className="inline-flex items-baseline gap-1 font-display text-[17px] font-bold leading-snug text-ink hover:text-accent"
                             >
                               <span>{it.title}</span>
                               <ExternalLink className="h-3 w-3 shrink-0 opacity-70" />
                             </a>
                           ) : (
-                            <h4 className="font-display text-[15px] font-bold text-ink">{it.title}</h4>
+                            <h4 className="font-display text-[17px] font-bold leading-snug text-ink">{it.title}</h4>
                           )}
                         </div>
 

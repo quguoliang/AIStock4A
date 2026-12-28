@@ -8,8 +8,8 @@ html.theme-switching *::after {
 }
 
 @theme {
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --font-display: "SF Pro Display", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-display: "Iowan Old Style", "New York", "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", Georgia, "Times New Roman", serif;
   --color-canvas: var(--bg);
   --color-rail: var(--rail-bg);
   --color-panel: var(--panel);
@@ -31,104 +31,106 @@ html.theme-switching *::after {
   --color-s4: var(--s4);
 }
 
-/* Swiss Quantitative Desk tokens — identical across light gallery alabaster & dark matte carbon */
+/* Institutional Research Broadsheet — Archival Paper & Sumi Ink (Light) / Charcoal Folio (Dark) */
 html[data-theme="light"] {
-  --bg: #f1f3f6;
-  --rail-bg: #fafbfc;
-  --rail-line: #e2e6ed;
-  --rail-text: #4b5563;
-  --rail-text-hover: #0f172a;
-  --rail-muted: #94a3b8;
-  --rail-active-bg: #ffffff;
-  --rail-active-text: #0f172a;
-  --rail-active-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
-  --rail-active-bar: #111827;
-  --panel: #ffffff;
-  --panel2: #f6f7fa;
-  --line: #e2e6ee;
-  --tdline: #edf0f5;
-  --text: #0f172a;
-  --metric: #334155;
-  --muted: #64748b;
-  --accent: #1d4ed8;
-  --action: #111827;
-  --action-text: #ffffff;
-  --tint: rgba(29, 78, 216, 0.085);
-  --up: #dc2626;
-  --up-bg: rgba(220, 38, 38, 0.095);
-  --up-wash: rgba(220, 38, 38, 0.048);
-  --down: #059669;
-  --down-bg: rgba(5, 150, 105, 0.095);
-  --down-wash: rgba(5, 150, 105, 0.048);
-  --warn: #d97706;
-  --warn-bg: rgba(217, 119, 6, 0.11);
-  --s1: #2563eb;
-  --s2: #dc2626;
-  --s3: #d97706;
-  --s4: #059669;
-  --track: #e6eaf0;
-  --topbar-glass: rgba(250, 251, 252, 0.86);
-  --card-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 18px rgba(15, 23, 42, 0.035);
-  --shadow-hover: 0 8px 24px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.04);
-  --float: 0 20px 48px rgba(15, 23, 42, 0.14), 0 4px 12px rgba(15, 23, 42, 0.06);
-  --book-core: #2563eb;
-  --book-early: #7c3aed;
-  --book-follow: #059669;
-  --book-filtered: #b45309;
-  --book-tail: #be123c;
-  --book-profit: #0284c7;
-  --sb-thumb: rgba(100, 116, 139, 0.28);
+  --bg: #f6f3ec;
+  --rail-bg: #efebe1;
+  --rail-line: #dad4c6;
+  --rail-text: #4d483f;
+  --rail-text-hover: #161512;
+  --rail-muted: #867f71;
+  --rail-active-bg: #f6f3ec;
+  --rail-active-text: #161512;
+  --rail-active-shadow: none;
+  --rail-active-bar: #b42318;
+  --panel: #faf8f2;
+  --panel2: #eeeae0;
+  --line: #dad4c6;
+  --line-strong: #1c1a17;
+  --tdline: #e7e2d6;
+  --text: #161512;
+  --metric: #3a362f;
+  --muted: #6f695d;
+  --accent: #1d4e63;
+  --action: #161512;
+  --action-text: #faf8f2;
+  --tint: rgba(29, 78, 99, 0.08);
+  --up: #b42318;
+  --up-bg: rgba(180, 35, 24, 0.075);
+  --up-wash: rgba(180, 35, 24, 0.038);
+  --down: #126b48;
+  --down-bg: rgba(18, 107, 72, 0.075);
+  --down-wash: rgba(18, 107, 72, 0.038);
+  --warn: #9a5b13;
+  --warn-bg: rgba(154, 91, 19, 0.09);
+  --s1: #1d4e63;
+  --s2: #b42318;
+  --s3: #9a5b13;
+  --s4: #126b48;
+  --track: #e3ddd0;
+  --topbar-glass: #f6f3ec;
+  --card-sheen: none;
+  --shadow: none;
+  --shadow-hover: none;
+  --float: 0 18px 42px rgba(22, 21, 18, 0.14), 0 2px 6px rgba(22, 21, 18, 0.06);
+  --book-core: #1d4e63;
+  --book-early: #6b468c;
+  --book-follow: #126b48;
+  --book-filtered: #9a5b13;
+  --book-tail: #b42318;
+  --book-profit: #2b6e82;
+  --sb-thumb: rgba(111, 105, 93, 0.28);
   color-scheme: light;
 }
 
 html[data-theme="dark"] {
-  --bg: #090a0d;
-  --rail-bg: #0c0e13;
-  --rail-line: rgba(255, 255, 255, 0.065);
-  --rail-text: #8b95a7;
-  --rail-text-hover: #f8fafc;
-  --rail-muted: #556074;
-  --rail-active-bg: #171b24;
-  --rail-active-text: #f8fafc;
-  --rail-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 8px rgba(0, 0, 0, 0.45);
-  --rail-active-bar: #f8fafc;
-  --panel: #111319;
-  --panel2: #171a22;
-  --line: rgba(255, 255, 255, 0.08);
-  --tdline: rgba(255, 255, 255, 0.05);
-  --text: #f8fafc;
-  --metric: #cbd5e1;
-  --muted: #8b95a7;
-  --accent: #60a5fa;
-  --action: #f8fafc;
-  --action-text: #090a0d;
-  --tint: rgba(96, 165, 250, 0.13);
-  --up: #f43f5e;
-  --up-bg: rgba(244, 63, 94, 0.15);
-  --up-wash: rgba(244, 63, 94, 0.07);
-  --down: #10b981;
-  --down-bg: rgba(16, 185, 129, 0.15);
-  --down-wash: rgba(16, 185, 129, 0.07);
-  --warn: #f59e0b;
-  --warn-bg: rgba(245, 158, 11, 0.15);
-  --s1: #60a5fa;
-  --s2: #f43f5e;
-  --s3: #f59e0b;
-  --s4: #10b981;
-  --track: rgba(255, 255, 255, 0.075);
-  --topbar-glass: rgba(9, 10, 13, 0.84);
-  --card-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.055);
-  --shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-  --shadow-hover: 0 10px 28px rgba(0, 0, 0, 0.55);
-  --float: 0 24px 56px rgba(0, 0, 0, 0.7), 0 4px 14px rgba(0, 0, 0, 0.4);
-  --book-core: #60a5fa;
-  --book-early: #c084fc;
-  --book-follow: #34d399;
-  --book-filtered: #fbbf24;
-  --book-tail: #fb7185;
-  --book-profit: #38bdf8;
-  --sb-thumb: rgba(148, 163, 184, 0.22);
+  --bg: #121210;
+  --rail-bg: #0d0d0b;
+  --rail-line: #272520;
+  --rail-text: #9c9586;
+  --rail-text-hover: #f1ece1;
+  --rail-muted: #6c665a;
+  --rail-active-bg: #1a1916;
+  --rail-active-text: #f1ece1;
+  --rail-active-shadow: none;
+  --rail-active-bar: #df5b48;
+  --panel: #161613;
+  --panel2: #1f1e19;
+  --line: #2c2923;
+  --line-strong: #ded7c7;
+  --tdline: #22201b;
+  --text: #eee9de;
+  --metric: #c3bcad;
+  --muted: #8b8476;
+  --accent: #7fb2c7;
+  --action: #eee9de;
+  --action-text: #121210;
+  --tint: rgba(127, 178, 199, 0.12);
+  --up: #df5b48;
+  --up-bg: rgba(223, 91, 72, 0.13);
+  --up-wash: rgba(223, 91, 72, 0.06);
+  --down: #3da377;
+  --down-bg: rgba(61, 163, 119, 0.13);
+  --down-wash: rgba(61, 163, 119, 0.06);
+  --warn: #d89a3c;
+  --warn-bg: rgba(216, 154, 60, 0.14);
+  --s1: #7fb2c7;
+  --s2: #df5b48;
+  --s3: #d89a3c;
+  --s4: #3da377;
+  --track: #26241f;
+  --topbar-glass: #121210;
+  --card-sheen: none;
+  --shadow: none;
+  --shadow-hover: none;
+  --float: 0 24px 56px rgba(0, 0, 0, 0.72), 0 4px 12px rgba(0, 0, 0, 0.45);
+  --book-core: #7fb2c7;
+  --book-early: #b692d4;
+  --book-follow: #3da377;
+  --book-filtered: #d89a3c;
+  --book-tail: #df5b48;
+  --book-profit: #67a7bd;
+  --sb-thumb: rgba(156, 149, 134, 0.24);
   color-scheme: dark;
 }
 
@@ -137,8 +139,8 @@ html[data-theme="dark"] {
     background-color: var(--bg);
     color: var(--text);
     font-family: var(--font-sans);
-    font-size: 14px;
-    line-height: 1.5;
+    font-size: 13.5px;
+    line-height: 1.55;
     font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
@@ -149,38 +151,96 @@ html[data-theme="dark"] {
   }
 
   ::-webkit-scrollbar {
-    width: 7px;
-    height: 7px;
+    width: 6px;
+    height: 6px;
   }
   ::-webkit-scrollbar-track {
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
     background: var(--sb-thumb);
-    border-radius: 999px;
+    border-radius: 0;
   }
 }
 
+/* Broadsheet Editorial Module: flat paper plane, ink top rule, zero drop-shadow, zero bubbly radius */
 .desk-card {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 15px;
-  box-shadow: var(--card-sheen), var(--shadow);
+  background: transparent;
+  border: 0;
+  border-top: 1.5px solid var(--line-strong);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .desk-card-up {
-  background: linear-gradient(155deg, var(--up-wash) 0%, var(--panel) 56%);
+  background: linear-gradient(180deg, var(--up-wash) 0%, transparent 72%);
 }
 
 .desk-card-down {
-  background: linear-gradient(155deg, var(--down-wash) 0%, var(--panel) 56%);
+  background: linear-gradient(180deg, var(--down-wash) 0%, transparent 72%);
 }
 
+/* Floating sheets (modals, popovers, drawers): crisp archival paper folio */
 .desk-float {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-top: 2px solid var(--line-strong);
+  border-radius: 2px;
   box-shadow: var(--float);
+}
+
+/* Editorial structural utilities */
+.editorial-rule-top {
+  border-top: 2px solid var(--line-strong);
+}
+
+.editorial-rule-double {
+  border-top: 2px solid var(--line-strong);
+  box-shadow: inset 0 1px 0 var(--bg), inset 0 2px 0 var(--line);
+}
+
+.editorial-btn {
+  border-radius: 2px;
+  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Enforce flat broadsheet geometry inside workspace modules: sharp 2px edges, hairline rules, zero pill-capsule bloat */
+main table thead {
+  background-color: var(--bg) !important;
+  border-bottom: 1px solid var(--line);
+}
+main table thead th {
+  border-radius: 0 !important;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+main .desk-card button,
+main .desk-card input,
+main .desk-card select,
+main .desk-card textarea,
+main > div > div > button,
+main > div > div > select,
+main > div > div > input,
+main > div > div > div > button,
+main > div > div > div > select,
+main > div > div > div > input {
+  border-radius: 2px;
+}
+main .desk-card .rounded-xl,
+main .desk-card .rounded-2xl {
+  border-radius: 2px;
+}
+main .desk-card .rounded-lg {
+  border-radius: 2px;
+}
+main .desk-card button.bg-panel2 {
+  background-color: transparent;
+}
+main .desk-card button.bg-panel2:hover {
+  background-color: var(--panel2);
 }
 
 @media (prefers-reduced-motion: reduce) {

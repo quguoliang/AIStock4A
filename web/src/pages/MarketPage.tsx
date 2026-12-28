@@ -290,11 +290,11 @@ export function MarketPage({
     const days = flowHistQ.data?.days || [];
     if (!days.length) return null;
     const isDark = theme === 'dark';
-    const upColor = isDark ? '#f43f5e' : '#dc2626';
-    const downColor = isDark ? '#10b981' : '#059669';
-    const axisColor = isDark ? '#8b95a7' : '#64748b';
-    const splitColor = isDark ? 'rgba(255,255,255,0.06)' : '#eef0f5';
-    const lineColor = isDark ? 'rgba(255,255,255,0.10)' : '#e2e6ee';
+    const upColor = isDark ? '#df5b48' : '#b42318';
+    const downColor = isDark ? '#3da377' : '#126b48';
+    const axisColor = isDark ? '#8b8476' : '#6f695d';
+    const splitColor = isDark ? 'rgba(238,233,222,0.06)' : '#e7e2d6';
+    const lineColor = isDark ? '#2c2923' : '#dad4c6';
 
     return {
       animation: false,
@@ -302,9 +302,9 @@ export function MarketPage({
       grid: { left: 48, right: 14, top: 20, bottom: 26 },
       tooltip: {
         trigger: 'axis',
-        backgroundColor: isDark ? 'rgba(14,16,22,0.96)' : 'rgba(255,255,255,0.98)',
+        backgroundColor: isDark ? '#161613' : '#faf8f2',
         borderColor: lineColor,
-        textStyle: { color: isDark ? '#f8fafc' : '#0f172a', fontSize: 12 },
+        textStyle: { color: isDark ? '#eee9de' : '#161512', fontSize: 12 },
         formatter: (params: unknown) => {
           const arr = Array.isArray(params) ? params : [params];
           const first = arr[0] as { dataIndex?: number } | undefined;
@@ -369,16 +369,16 @@ export function MarketPage({
   const sectorTotal = m?.coverage?.sectors_current || m?.distribution?.reduce((a, b) => a + b.count, 0) || 0;
 
   return (
-    <div className="mx-auto max-w-[1680px] px-3.5 py-3 md:px-7 md:py-4 space-y-4">
-      {/* Status & Snapshot Line */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-muted">
+    <div className="mx-auto max-w-[1680px] px-4 py-4 md:px-8 md:py-5 space-y-6">
+      {/* Broadsheet Edition Dateline */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5 text-[12px] text-muted">
         <div className="flex flex-wrap items-center gap-3">
           <span>
-            <b className="font-semibold text-ink">{m?.date || '加载中…'}</b>
-            {m?.date ? ' · 已收盘' : ''}
+            <b className="font-display text-[13.5px] font-bold text-ink">{m?.date || '加载中…'}</b>
+            {m?.date ? ' · 收盘简报' : ''}
           </span>
           {m?.generated_at && (
-            <span className="border-l border-line pl-3">快照生成 {m.generated_at}</span>
+            <span className="border-l border-line pl-3">快照 {m.generated_at}</span>
           )}
         </div>
         {m?.health && (() => {
@@ -388,12 +388,12 @@ export function MarketPage({
             Boolean(m.health.issues && m.health.issues.length > 0);
           const healthText =
             m.health.summary ||
-            (isDegraded ? m.health.issues?.[0] || '数据受限，仅供回看' : '快照完整');
+            (isDegraded ? m.health.issues?.[0] || '数据受限，仅供回看' : '快照核验完整');
           return (
-            <details className="rounded-full border border-line bg-panel px-3 py-1 text-[11.5px] text-metric">
+            <details className="text-[11.5px] text-metric">
               <summary className="flex cursor-pointer list-none items-center gap-2 font-medium">
                 <span
-                  className="h-2 w-2 rounded-full"
+                  className="h-1.5 w-1.5 rounded-full"
                   style={{ background: isDegraded ? 'var(--warn)' : 'var(--down)' }}
                 />
                 {healthText}
@@ -410,21 +410,21 @@ export function MarketPage({
         })()}
       </div>
 
-      {/* Major Indices Section */}
+      {/* Major Indices Broadsheet Strip */}
       <div>
-        <div className="mb-3 flex flex-wrap items-center gap-3">
-          <h2 className="font-display text-[16.5px] font-bold tracking-[-0.025em] text-ink">
-            主要指数
+        <div className="mb-3 flex flex-wrap items-baseline gap-3">
+          <h2 className="font-display text-[18px] font-bold tracking-[-0.015em] text-ink">
+            核心指数行情
           </h2>
           {posSummary && (
-            <div className="flex flex-wrap items-center gap-2 border-l border-line pl-3 text-[12.5px] text-muted">
+            <div className="flex flex-wrap items-baseline gap-2 border-l border-line pl-3 text-[12.5px] text-muted">
               {posSummary.degraded ? (
                 <span>{posSummary.text}</span>
               ) : (
                 <>
-                  <span>综合建议仓位</span>
+                  <span>综合仓位参考</span>
                   <strong
-                    className="font-display text-[15px] font-bold"
+                    className="font-display text-[16px] font-bold"
                     style={{ color: `var(--s${posSummary.advice.stage})` }}
                   >
                     {posSummary.advice.pct}
@@ -446,23 +446,23 @@ export function MarketPage({
                 // ignore
               }
             }}
-            className="ml-auto rounded-lg border border-line bg-panel px-2.5 py-1 text-[12px] font-medium text-muted hover:text-ink"
+            className="editorial-btn ml-auto border border-line px-2.5 py-1 text-[11.5px] font-medium text-muted hover:border-ink hover:text-ink"
           >
             {showMetrics ? '收起指标' : '展开指标'}
           </button>
         </div>
 
         {marketQ.isLoading ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-1 border-t-2 border-b border-line sm:grid-cols-2 xl:grid-cols-4 sm:divide-x divide-line" style={{ borderTopColor: 'var(--line-strong)' }}>
             {[0, 1, 2, 3].map((k) => (
-              <div key={k} className="desk-card h-[168px] animate-pulse bg-panel2/60" />
+              <div key={k} className="h-[156px] animate-pulse bg-panel2/40" />
             ))}
           </div>
         ) : marketQ.isError ? (
           <Panel>
             <div className="flex flex-wrap items-center justify-between gap-3 py-2">
               <div>
-                <div className="text-[14px] font-semibold text-ink">无法加载大盘快照</div>
+                <div className="font-display text-[15px] font-bold text-ink">无法加载大盘快照</div>
                 <div className="mt-0.5 text-[12.5px] text-muted">
                   {marketQ.error instanceof Error ? marketQ.error.message : '请检查后端服务状态或登录凭据'}
                 </div>
@@ -470,14 +470,17 @@ export function MarketPage({
               <button
                 type="button"
                 onClick={() => void marketQ.refetch()}
-                className="h-8 rounded-lg bg-action px-3.5 text-[12.5px] font-semibold text-action-ink"
+                className="editorial-btn h-8 bg-action px-3.5 text-[12px] font-semibold text-action-ink"
               >
                 重新加载
               </button>
             </div>
           </Panel>
         ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div
+            className="grid grid-cols-1 border-t-2 border-b border-line divide-y sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 xl:divide-x divide-line"
+            style={{ borderTopColor: 'var(--line-strong)' }}
+          >
             {indices.map((idx: MarketIndex, i: number) => {
               const chg = idx.chg ?? 0;
               const dir = chg > 0 ? 'up' : chg < 0 ? 'down' : 'flat';
@@ -489,25 +492,13 @@ export function MarketPage({
               return (
                 <article
                   key={idx.code}
-                  className={`desk-card relative overflow-hidden p-4 transition-all hover:-translate-y-0.5 ${
+                  className={`relative px-4 py-4 transition-colors ${
                     dir === 'up' ? 'desk-card-up' : dir === 'down' ? 'desk-card-down' : ''
                   }`}
                 >
-                  <div
-                    className="absolute inset-x-0 top-0 h-[2.5px]"
-                    style={{
-                      background:
-                        dir === 'up'
-                          ? 'linear-gradient(90deg, var(--up), color-mix(in srgb, var(--up) 20%, transparent))'
-                          : dir === 'down'
-                            ? 'linear-gradient(90deg, var(--down), color-mix(in srgb, var(--down) 20%, transparent))'
-                            : 'var(--line)',
-                    }}
-                  />
-
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="truncate text-[13.5px] font-semibold text-ink">{idx.name}</span>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="truncate font-display text-[15px] font-bold text-ink">{idx.name}</span>
                       {!idx.no_data ? (
                         <StageBadge stage={idx.stage} sub={idx.sub} confirmed={idx.sub_confirmed} />
                       ) : (
@@ -516,11 +507,8 @@ export function MarketPage({
                     </div>
                     {!idx.no_data && (
                       <span
-                        className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold"
-                        style={{
-                          color: `var(--s${pos.stage})`,
-                          background: `color-mix(in srgb, var(--s${pos.stage}) 12%, transparent)`,
-                        }}
+                        className="shrink-0 text-[11px] font-semibold"
+                        style={{ color: `var(--s${pos.stage})` }}
                         title={`S${pos.stage} ${pos.act}`}
                       >
                         {pos.pct}
@@ -530,7 +518,7 @@ export function MarketPage({
 
                   <div className="mt-3 grid grid-cols-[max-content_minmax(0,1fr)] items-end gap-3.5">
                     <div>
-                      <div className="font-display text-[28px] font-bold leading-none tracking-[-0.04em] text-ink">
+                      <div className="font-display text-[30px] font-bold leading-none tracking-[-0.03em] text-ink">
                         {fmtNum(idx.price, 2)}
                       </div>
                       <div className="mt-2">
@@ -546,7 +534,7 @@ export function MarketPage({
                   </div>
 
                   {showMetrics && !idx.no_data && (
-                    <div className="-mx-4 -mb-4 mt-3.5 grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-tdline bg-panel2/80 px-4 py-2.5 text-[11.5px] text-muted">
+                    <div className="mt-3.5 grid grid-cols-2 gap-x-4 gap-y-1 border-t border-tdline pt-2.5 text-[11.5px] text-muted">
                       <div className="flex items-center justify-between gap-1">
                         <span>距年线</span>
                         <b className={`font-semibold ${dirClass(idx.dev250)}`}>{fmtPct(idx.dev250)}</b>
@@ -572,9 +560,9 @@ export function MarketPage({
         )}
       </div>
 
-      {/* Middle 2-Column Row: Breadth + Stage Distribution | Watchlist */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.35fr)] items-start">
-        <div className="space-y-4">
+      {/* Middle 2-Column Broadsheet Spread: Breadth + Stage Distribution | Watchlist */}
+      <div className="grid grid-cols-1 gap-7 xl:grid-cols-[minmax(0,0.78fr)_minmax(0,1.38fr)] items-start">
+        <div className="space-y-6">
           {/* Market Sentiment */}
           <Panel>
             <PanelHeader
@@ -591,20 +579,20 @@ export function MarketPage({
               <div>
                 <div className="flex items-baseline justify-between gap-2 text-[12.5px]">
                   <span className="text-up font-medium">
-                    上涨 <b className="font-display text-[23px] font-bold tracking-[-0.03em] ml-1">{fmtLocale(s.up, 0)}</b>
+                    上涨 <b className="font-display text-[25px] font-bold tracking-[-0.02em] ml-1">{fmtLocale(s.up, 0)}</b>
                   </span>
                   <span className="text-muted">
-                    平盘 <b className="text-[15px] font-semibold text-metric ml-1">{fmtLocale(s.flat, 0)}</b>
+                    平盘 <b className="font-display text-[16px] font-semibold text-metric ml-1">{fmtLocale(s.flat, 0)}</b>
                   </span>
                   <span className="text-down font-medium">
-                    下跌 <b className="font-display text-[23px] font-bold tracking-[-0.03em] ml-1">{fmtLocale(s.down, 0)}</b>
+                    下跌 <b className="font-display text-[25px] font-bold tracking-[-0.02em] ml-1">{fmtLocale(s.down, 0)}</b>
                   </span>
                 </div>
 
-                <div className="my-2.5 flex h-[10px] gap-1 overflow-hidden rounded-full bg-panel2 p-[1px]">
-                  {s.up ? <i className="rounded-full bg-up" style={{ flex: s.up }} /> : null}
-                  {s.flat ? <i className="rounded-full bg-slate-400" style={{ flex: s.flat }} /> : null}
-                  {s.down ? <i className="rounded-full bg-down" style={{ flex: s.down }} /> : null}
+                <div className="my-3 flex h-[6px] gap-[2px] overflow-hidden bg-panel2">
+                  {s.up ? <i className="bg-up" style={{ flex: s.up }} /> : null}
+                  {s.flat ? <i className="bg-muted/50" style={{ flex: s.flat }} /> : null}
+                  {s.down ? <i className="bg-down" style={{ flex: s.down }} /> : null}
                 </div>
 
                 <div className="flex items-center justify-between text-[11.5px] text-muted">
@@ -613,24 +601,24 @@ export function MarketPage({
                   <span>占比 {fmtNum(s.down_ratio, 2)}%</span>
                 </div>
 
-                <div className="mt-3.5 grid grid-cols-3 gap-2">
-                  <div className="rounded-[10px] border border-tdline bg-panel2 px-3 py-2.5">
-                    <div className="text-[11.5px] text-muted">涨停 / 跌停</div>
-                    <div className="mt-1 font-display text-[17px] font-bold">
+                <div className="mt-4 grid grid-cols-3 divide-x divide-line border-y border-tdline py-2.5">
+                  <div className="pr-3">
+                    <div className="text-[11px] text-muted">涨停 / 跌停</div>
+                    <div className="mt-1 font-display text-[18px] font-bold">
                       <span className="text-up">{fmtLocale(s.limit_up, 0)}</span>
-                      <span className="mx-1 text-muted">/</span>
+                      <span className="mx-1 text-muted font-normal">/</span>
                       <span className="text-down">{fmtLocale(s.limit_down, 0)}</span>
                     </div>
                   </div>
-                  <div className="rounded-[10px] border border-tdline bg-panel2 px-3 py-2.5">
-                    <div className="text-[11.5px] text-muted">涨跌家数比</div>
-                    <div className="mt-1 font-display text-[17px] font-bold text-ink">
+                  <div className="px-3">
+                    <div className="text-[11px] text-muted">涨跌家数比</div>
+                    <div className="mt-1 font-display text-[18px] font-bold text-ink">
                       {fmtNum(s.updown_ratio, 2)}
                     </div>
                   </div>
-                  <div className="rounded-[10px] border border-tdline bg-panel2 px-3 py-2.5">
-                    <div className="text-[11.5px] text-muted">涨跌停比</div>
-                    <div className="mt-1 font-display text-[17px] font-bold text-ink">
+                  <div className="pl-3">
+                    <div className="text-[11px] text-muted">涨跌停比</div>
+                    <div className="mt-1 font-display text-[18px] font-bold text-ink">
                       {s.limit_down && s.limit_up != null ? fmtNum(s.limit_up / s.limit_down, 2) : '—'}
                     </div>
                   </div>
@@ -651,11 +639,11 @@ export function MarketPage({
               {(m?.distribution || []).map((d) => {
                 const pctW = sectorTotal ? (d.count / sectorTotal) * 100 : 0;
                 return (
-                  <div key={d.stage} className="grid grid-cols-[64px_1fr_44px] items-center gap-3 text-[12.5px]">
-                    <span className="font-medium text-metric">{d.name}</span>
-                    <div className="h-2 overflow-hidden rounded-full bg-panel2">
+                  <div key={d.stage} className="grid grid-cols-[92px_1fr_46px] items-center gap-3 text-[12.5px]">
+                    <span className="whitespace-nowrap font-medium text-metric">{d.name}</span>
+                    <div className="h-[5px] overflow-hidden bg-panel2">
                       <div
-                        className="h-full rounded-full transition-[width] duration-300"
+                        className="h-full transition-[width] duration-300"
                         style={{ width: `${pctW}%`, background: `var(--s${d.stage})` }}
                       />
                     </div>
@@ -665,7 +653,7 @@ export function MarketPage({
               })}
             </div>
             {m?.s2_list && (
-              <p className="mt-3.5 border-t border-tdline pt-3 text-[12px] leading-relaxed text-muted">
+              <p className="mt-4 border-t border-tdline pt-3 text-[12px] leading-relaxed text-muted">
                 <b className="font-semibold text-ink">Stage 2 名单（{m.s2_list.length}）</b>：
                 {m.s2_list.length ? m.s2_list.join(' · ') : '暂无'}
               </p>
@@ -674,14 +662,14 @@ export function MarketPage({
         </div>
 
         {/* Watchlist Panel */}
-        <Panel className="flex flex-col">
+        <Panel className="flex flex-col xl:border-l xl:border-line xl:pl-7">
           <PanelHeader
-            title="自选股"
-            hint="含持仓 · 点击进入关键点图"
+            title="自选与持仓快览"
+            hint="点击直达关键点 K 线"
             actions={
               <div className="flex items-center gap-2">
                 <div className="relative">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+                  <Search className="pointer-events-none absolute left-1 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
                   <input
                     type="text"
                     value={addInput}
@@ -694,8 +682,8 @@ export function MarketPage({
                         setSugOpen(false);
                       }
                     }}
-                    placeholder="股票名称或代码"
-                    className="h-8 w-[168px] rounded-[9px] border border-line bg-panel2 pl-8 pr-6 text-[12px] text-ink outline-none focus:border-ink"
+                    placeholder="添加股票名称或代码"
+                    className="h-7 w-[164px] border-0 border-b border-line bg-transparent pl-6 pr-5 text-[12px] text-ink outline-none focus:border-ink"
                   />
                   {addInput && (
                     <button
@@ -704,7 +692,7 @@ export function MarketPage({
                         setAddInput('');
                         setSugOpen(false);
                       }}
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
+                      className="absolute right-0.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
                       aria-label="清空"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -720,7 +708,7 @@ export function MarketPage({
                             e.preventDefault();
                             handleAddWatch(it.code, it.name || '');
                           }}
-                          className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] hover:bg-panel2"
+                          className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[12.5px] hover:bg-panel2"
                         >
                           <span className="truncate font-semibold text-ink">{it.name || it.code}</span>
                           <span className="text-[11px] text-muted">{it.code}</span>
@@ -734,16 +722,16 @@ export function MarketPage({
                   type="button"
                   onClick={handleAddSubmit}
                   disabled={addWatchMut.isPending}
-                  className="inline-flex h-8 items-center gap-1 rounded-[9px] bg-action px-3 text-[12px] font-semibold text-action-ink hover:opacity-90 disabled:opacity-50"
+                  className="editorial-btn inline-flex h-7 items-center gap-1 border border-ink px-2.5 text-[12px] font-semibold text-ink hover:bg-action hover:text-action-ink disabled:opacity-50"
                 >
-                  <Plus className="h-3.5 w-3.5" />
+                  <Plus className="h-3 w-3" />
                   添加
                 </button>
               </div>
             }
           />
 
-          <div className="mb-2.5 flex items-center gap-2 rounded-[9px] border border-line bg-panel2 px-3 py-1.5">
+          <div className="mb-2.5 flex items-center gap-2 border-b border-tdline pb-1.5">
             <Search className="h-3.5 w-3.5 text-muted" />
             <input
               type="text"
@@ -752,17 +740,17 @@ export function MarketPage({
               placeholder="筛选自选股名称 / 代码…"
               className="flex-1 bg-transparent text-[12.5px] text-ink outline-none placeholder:text-muted"
             />
-            <span className="text-[11.5px] text-muted">{watchRows.length} 条</span>
+            <span className="text-[11.5px] text-muted">{watchRows.length} 只</span>
           </div>
 
-          <div className="overflow-x-auto max-h-[385px] overflow-y-auto">
+          <div className="overflow-x-auto max-h-[410px] overflow-y-auto">
             {watchRows.length === 0 ? (
               <EmptyState title="暂无自选股" description="在右上角输入股票名称或代码添加观察标的。" />
             ) : (
               <table className="w-full border-collapse text-[12.5px]">
-                <thead className="sticky top-0 z-10 bg-panel2 text-[11.5px] font-semibold text-muted">
+                <thead className="sticky top-0 z-10 border-b border-line bg-canvas text-[11px] font-semibold text-muted">
                   <tr>
-                    <th className="rounded-l-lg px-2 py-2 text-center">操作</th>
+                    <th className="px-1.5 py-2 text-center">删</th>
                     <th className="px-2 py-2 text-left">代码</th>
                     <th className="px-2 py-2 text-left">名称</th>
                     <th className="px-2 py-2 text-left">来源</th>
@@ -772,7 +760,7 @@ export function MarketPage({
                     <th className="px-2 py-2 text-right">距52周高</th>
                     <th className="px-2 py-2 text-right">RS60</th>
                     <th className="px-2 py-2 text-right">关键点</th>
-                    <th className="rounded-r-lg px-2 py-2 text-left">最近信号</th>
+                    <th className="px-2 py-2 text-left">最近信号</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -782,9 +770,9 @@ export function MarketPage({
                       <tr
                         key={r.code}
                         onClick={() => onOpenStock(r.code)}
-                        className="cursor-pointer border-b border-tdline transition-colors hover:bg-panel2"
+                        className="cursor-pointer border-b border-tdline transition-colors hover:bg-panel2/60"
                       >
-                        <td className="px-2 py-2.5 text-center">
+                        <td className="px-1.5 py-2 text-center">
                           {r._src === '自选' ? (
                             <button
                               type="button"
@@ -795,7 +783,7 @@ export function MarketPage({
                                   delWatchMut.mutate(r.code);
                                 }
                               }}
-                              className="inline-grid h-5 w-5 place-items-center rounded text-muted hover:bg-up/10 hover:text-up"
+                              className="inline-grid h-5 w-5 place-items-center text-muted hover:text-up"
                             >
                               ×
                             </button>
@@ -803,51 +791,40 @@ export function MarketPage({
                             <span className="text-muted">—</span>
                           )}
                         </td>
-                        <td className="px-2 py-2.5 text-[12px] text-muted">{r.code}</td>
-                        <td className="px-2 py-2.5 font-semibold text-ink whitespace-nowrap">
+                        <td className="px-2 py-2 text-[11.5px] text-muted">{r.code}</td>
+                        <td className="px-2 py-2 font-semibold text-ink whitespace-nowrap">
                           {r.name || r.code}
                         </td>
-                        <td className="px-2 py-2.5">
-                          <span
-                            className="inline-flex rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
-                            style={
-                              r._src === '持仓'
-                                ? { color: 'var(--up)', background: 'var(--up-bg)' }
-                                : { color: 'var(--accent)', background: 'var(--tint)' }
-                            }
-                          >
+                        <td className="px-2 py-2 text-[11px] font-medium">
+                          <span style={{ color: r._src === '持仓' ? 'var(--up)' : 'var(--accent)' }}>
                             {r._src}
                           </span>
                         </td>
-                        <td className={`px-2 py-2.5 text-right font-semibold ${dirClass(r.chg)}`}>
+                        <td className={`px-2 py-2 text-right font-semibold ${dirClass(r.chg)}`}>
                           {fmtNum(r.price, 2)}
                         </td>
-                        <td className={`px-2 py-2.5 text-right font-semibold ${dirClass(r.chg)}`}>
+                        <td className={`px-2 py-2 text-right font-semibold ${dirClass(r.chg)}`}>
                           {fmtPct(r.chg)}
                         </td>
-                        <td className="px-2 py-2.5">
+                        <td className="px-2 py-2">
                           {r.sub ? (
                             <StageBadge stage={r.stage} sub={r.sub} confirmed={r.sub_confirmed} />
                           ) : (
                             <span className="text-[11px] text-muted">待快照</span>
                           )}
                         </td>
-                        <td className="px-2 py-2.5 text-right text-down">{fmtPct(r.dist52)}</td>
-                        <td className={`px-2 py-2.5 text-right font-semibold ${dirClass(r.rs60)}`}>
+                        <td className="px-2 py-2 text-right text-down">{fmtPct(r.dist52)}</td>
+                        <td className={`px-2 py-2 text-right font-semibold ${dirClass(r.rs60)}`}>
                           {fmtNum(r.rs60, 1)}
                         </td>
-                        <td className="px-2 py-2.5 text-right text-metric">
+                        <td className="px-2 py-2 text-right text-metric">
                           {fmtNum(r.pivot ?? sig?.pivot, 2)}
                         </td>
-                        <td className="px-2 py-2.5 whitespace-nowrap">
+                        <td className="px-2 py-2 whitespace-nowrap text-[11px]">
                           {sig ? (
                             <span
-                              className="inline-flex rounded px-1.5 py-0.5 text-[11px] font-semibold"
-                              style={
-                                sig.type === 'buy'
-                                  ? { color: 'var(--up)', background: 'var(--up-bg)' }
-                                  : { color: 'var(--down)', background: 'var(--down-bg)' }
-                              }
+                              className="font-semibold"
+                              style={{ color: sig.type === 'buy' ? 'var(--up)' : 'var(--down)' }}
                             >
                               {sig.type === 'buy' ? '买点' : '卖点'} {(sig.date || '').slice(5)}
                             </span>
@@ -865,11 +842,11 @@ export function MarketPage({
         </Panel>
       </div>
 
-      {/* Industry Capital Flow */}
+      {/* Industry Capital Flow Broadsheet Spread */}
       <Panel>
         <PanelHeader
           title="行业资金流向"
-          hint={`主力净流入 = 超大单 + 大单 · 单击看近 30 日对比 · 双击进入行业板块${flowQ.data?.asof ? ` · ${flowQ.data.asof}` : ''}`}
+          hint={`主力净流入 = 超大单 + 大单 · 单击对比历史 · 双击进入行业板块${flowQ.data?.asof ? ` · ${flowQ.data.asof}` : ''}`}
         />
 
         {flowQ.isLoading ? (
@@ -877,13 +854,13 @@ export function MarketPage({
         ) : !validFlowRows.length ? (
           <EmptyState title="暂无资金流数据" description="上游接口暂不可用或尚未更新当日主力资金快照。" />
         ) : (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-[1fr_1fr_1.35fr]">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 xl:grid-cols-[1fr_1fr_1.35fr] xl:gap-0 xl:divide-x divide-line">
             {[
-              { title: '流入 TOP10', rows: topInflow, tone: 'text-up' },
-              { title: '流出 TOP10', rows: topOutflow, tone: 'text-down' },
-            ].map((col) => (
-              <div key={col.title} className="rounded-xl border border-tdline bg-panel2 p-3">
-                <div className={`mb-2 font-display text-[13px] font-bold ${col.tone}`}>{col.title}</div>
+              { title: '主力净流入前十', rows: topInflow, tone: 'text-up' },
+              { title: '主力净流出前十', rows: topOutflow, tone: 'text-down' },
+            ].map((col, ci) => (
+              <div key={col.title} className={ci === 0 ? 'xl:pr-5' : 'xl:px-5'}>
+                <div className={`mb-2 font-display text-[14px] font-bold ${col.tone}`}>{col.title}</div>
                 <div className="grid grid-cols-[18px_minmax(82px,1fr)_52px_66px_46px] gap-1 border-b border-line pb-1.5 text-[11px] text-muted">
                   <span>#</span>
                   <span>行业</span>
@@ -891,7 +868,7 @@ export function MarketPage({
                   <span className="text-right">主力净额</span>
                   <span className="text-right">净占比</span>
                 </div>
-                <div className="mt-1 space-y-0.5">
+                <div className="divide-y divide-tdline">
                   {col.rows.map((r, i) => {
                     const selected = activeFlowRow?.bk === r.bk;
                     return (
@@ -900,17 +877,15 @@ export function MarketPage({
                         type="button"
                         onClick={() => setSelectedFlowBk(r.bk)}
                         onDoubleClick={() => r.code && onOpenSector(r.code)}
-                        className={`grid w-full grid-cols-[18px_minmax(82px,1fr)_52px_66px_46px] items-center gap-1 rounded-lg px-1.5 py-1.5 text-left text-[12.5px] transition-colors ${
-                          selected
-                            ? 'bg-panel font-semibold shadow-sm ring-1 ring-accent/35'
-                            : 'hover:bg-panel/80'
+                        className={`grid w-full grid-cols-[18px_minmax(82px,1fr)_52px_66px_46px] items-center gap-1 px-1 py-1.5 text-left text-[12.5px] transition-colors ${
+                          selected ? 'bg-panel2 font-semibold' : 'hover:bg-panel2/50'
                         }`}
                       >
                         <span className="text-[11px] text-muted">{i + 1}</span>
                         <span className="flex items-center gap-1.5 truncate font-medium text-ink">
                           <span className="truncate">{r.name}</span>
                           {r.stage != null && (
-                            <span className="shrink-0 rounded bg-panel px-1 text-[10px] text-accent">
+                            <span className="shrink-0 text-[10px] font-semibold text-accent">
                               {r.approx ? `≈S${r.stage}` : `S${r.stage}`}
                             </span>
                           )}
@@ -929,11 +904,11 @@ export function MarketPage({
               </div>
             ))}
 
-            {/* 30-day Bar Chart */}
-            <div className="flex flex-col justify-between rounded-xl border border-tdline bg-panel p-3.5 lg:col-span-2 xl:col-span-1">
+            {/* Historical Flow Bar Chart */}
+            <div className="flex flex-col justify-between lg:col-span-2 xl:col-span-1 xl:pl-6">
               <div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-display text-[13.5px] font-bold text-ink">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <div className="font-display text-[15px] font-bold text-ink">
                     {activeFlowRow
                       ? `${activeFlowRow.name} · ${flowSummary?.isBucket ? '阶段累计主力资金' : '近 30 日主力资金'}`
                       : '选择行业查看趋势'}
@@ -942,7 +917,7 @@ export function MarketPage({
                     <button
                       type="button"
                       onClick={() => onOpenSector(activeFlowRow.code!)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-line bg-panel2 px-2.5 py-1 text-[11.5px] font-medium text-metric hover:text-ink"
+                      className="inline-flex items-center gap-1 text-[11.5px] font-medium text-accent hover:underline"
                     >
                       进入板块
                       <ArrowRight className="h-3 w-3" />
@@ -967,16 +942,16 @@ export function MarketPage({
                 )}
               </div>
 
-              <div className="mt-2 h-[230px]">
+              <div className="mt-2 h-[240px]">
                 {flowHistQ.isLoading ? (
                   <div className="flex h-full items-center justify-center text-[12px] text-muted">
-                    加载 30 日资金流…
+                    加载资金流历史…
                   </div>
                 ) : flowChartOption ? (
                   <EChart option={flowChartOption} className="h-full" />
                 ) : (
                   <div className="flex h-full items-center justify-center text-[12px] text-muted">
-                    点击左侧行业查看近 30 日主力资金柱图
+                    点击左侧行业查看主力资金柱图
                   </div>
                 )}
               </div>
@@ -985,8 +960,8 @@ export function MarketPage({
         )}
       </Panel>
 
-      <footer className="pb-2 text-[11.5px] leading-relaxed text-muted">
-        数据源：腾讯与东财公开行情接口（日K / 市场概览） · 引擎：温斯坦日线 9 细分态判定树 + 利弗莫尔关键点 · 本页仅为研究工具，不构成任何买卖建议。
+      <footer className="border-t border-line pt-3 pb-2 text-[11.5px] leading-relaxed text-muted">
+        数据源：腾讯与东财公开行情接口（日K / 市场概览） · 引擎：温斯坦日线 9 细分态判定树 + 利弗莫尔关键点 · 仅作投研记录，不构成投资建议。
       </footer>
     </div>
   );

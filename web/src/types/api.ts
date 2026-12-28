@@ -185,6 +185,7 @@ export interface SearchItem {
 
 /* ---------- Industry Watch ---------- */
 export interface IndustryTopic {
+  initializing?: boolean;
   id: number;
   key: string;
   name: string;
@@ -203,6 +204,8 @@ export interface IndustryTopic {
 }
 
 export interface IndustryEvidence {
+  grade?: 'A' | 'B' | 'C' | '风险';
+  source?: string;
   id: number;
   key: string;
   topic: string;
@@ -251,6 +254,9 @@ export interface IndustryPending {
 }
 
 export interface IndustryRun {
+  checked?: number;
+  discovered?: number;
+  changes?: number;
   key: string;
   seen: string;
   source: string;
@@ -280,6 +286,7 @@ export interface IndustryReportTopic {
 }
 
 export interface IndustryWatchPayload {
+  schedule?: { enabled: boolean; message: string; next_run_at?: string };
   now: string;
   started: boolean;
   stages: string[];

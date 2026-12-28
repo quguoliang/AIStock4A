@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   BarChart3,
+  BookOpen,
   Briefcase,
   FlaskConical,
   Flame,
@@ -18,7 +19,6 @@ import {
   Radar,
   Settings,
   ShieldAlert,
-  Sparkles,
   Star,
   Sun,
   User,
@@ -180,44 +180,48 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
-      {/* Desktop Adaptive Rail */}
+      {/* Desktop Broadsheet Index Rail */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 hidden md:flex flex-col border-r transition-[width] duration-150 ${
-          collapsed ? 'w-[68px]' : 'w-[204px]'
+          collapsed ? 'w-[60px]' : 'w-[196px]'
         }`}
         style={{ background: 'var(--rail-bg)', borderColor: 'var(--rail-line)' }}
       >
         <button
           type="button"
           onClick={() => onSelectTab('market')}
-          className={`flex h-[62px] shrink-0 items-center gap-2.5 border-b text-left ${
-            collapsed ? 'justify-center px-0' : 'px-[18px]'
+          className={`flex h-[60px] shrink-0 flex-col justify-center border-b text-left ${
+            collapsed ? 'items-center px-0' : 'px-5'
           }`}
-          style={{ borderColor: 'var(--rail-line)' }}
+          style={{ borderColor: 'var(--line-strong)' }}
           aria-label="AIStock4A 大盘"
         >
-          <span
-            className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[8px] border border-white/15"
-            style={{ background: theme === 'dark' ? '#1c2230' : '#111827' }}
-          >
-            <svg viewBox="0 0 34 34" className="h-[22px] w-[22px]" aria-hidden="true">
-              <path d="M7 24l9-16 10 16h-5l-5-8-4 8z" fill="#ffffff" />
-              <circle cx="25.5" cy="9.5" r="2.8" fill="var(--up)" />
-            </svg>
-          </span>
-          {!collapsed && (
-            <span className="font-display text-[18px] font-bold tracking-[-0.035em] text-ink">
-              AIStock<span className="text-up">4A</span>
+          {collapsed ? (
+            <span className="font-display text-[17px] font-bold tracking-[-0.03em] text-ink">
+              A<span className="text-up">4</span>
             </span>
+          ) : (
+            <>
+              <span className="font-display text-[20px] font-bold leading-none tracking-[-0.02em] text-ink">
+                AIStock<span className="text-up">4A</span>
+              </span>
+              <span className="mt-1 text-[10px] tracking-[0.06em]" style={{ color: 'var(--rail-muted)' }}>
+                量化投研简报
+              </span>
+            </>
           )}
         </button>
 
-        <nav className="flex-1 overflow-y-auto px-2.5 py-3" aria-label="功能导航">
+        <nav className="flex-1 overflow-y-auto px-2.5 py-3.5" aria-label="功能导航">
           {NAV_GROUPS.map((group, gi) => (
-            <div key={group} className={gi > 0 ? 'mt-4' : ''}>
+            <div
+              key={group}
+              className={gi > 0 ? 'mt-4 border-t pt-3.5' : ''}
+              style={gi > 0 ? { borderColor: 'var(--rail-line)' } : undefined}
+            >
               {!collapsed && (
                 <div
-                  className="mb-1.5 px-3 text-[11px] font-semibold tracking-[0.04em]"
+                  className="mb-1.5 px-2.5 text-[11px] font-medium tracking-[0.04em]"
                   style={{ color: 'var(--rail-muted)' }}
                 >
                   {group}
@@ -234,30 +238,29 @@ export function AppShell({
                       title={item.pageTitle}
                       aria-current={active ? 'page' : undefined}
                       onClick={() => onSelectTab(item.id)}
-                      className={`group relative flex h-[38px] w-full items-center rounded-[10px] border text-[13.5px] ${
-                        collapsed ? 'justify-center px-0' : 'gap-2.5 px-3'
+                      className={`group relative flex h-[34px] w-full items-center rounded-[2px] text-[13px] transition-colors ${
+                        collapsed ? 'justify-center px-0' : 'gap-2.5 px-2.5'
                       } ${
                         active
-                          ? 'border-line font-semibold'
-                          : 'border-transparent font-medium hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
+                          ? 'font-semibold'
+                          : 'font-normal hover:bg-black/[0.035] dark:hover:bg-white/[0.04]'
                       }`}
                       style={
                         active
                           ? {
                               background: 'var(--rail-active-bg)',
                               color: 'var(--rail-active-text)',
-                              boxShadow: 'var(--rail-active-shadow)',
                             }
                           : { color: 'var(--rail-text)' }
                       }
                     >
                       {active && (
                         <span
-                          className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r"
+                          className="absolute left-0 top-1 bottom-1 w-[2.5px]"
                           style={{ background: 'var(--rail-active-bar)' }}
                         />
                       )}
-                      <Icon className="h-[17px] w-[17px] shrink-0" strokeWidth={active ? 2.1 : 1.75} />
+                      <Icon className="h-[15px] w-[15px] shrink-0 opacity-80" strokeWidth={active ? 2 : 1.6} />
                       {!collapsed && <span className="truncate">{item.label}</span>}
                     </button>
                   );
@@ -270,7 +273,7 @@ export function AppShell({
         <button
           type="button"
           onClick={toggleFold}
-          className={`flex h-[48px] shrink-0 items-center border-t text-[12.5px] text-muted transition-colors hover:text-ink ${
+          className={`flex h-[44px] shrink-0 items-center border-t text-[12px] text-muted transition-colors hover:text-ink ${
             collapsed ? 'justify-center px-0' : 'gap-2.5 px-5'
           }`}
           style={{ borderColor: 'var(--rail-line)' }}
@@ -278,57 +281,57 @@ export function AppShell({
           title={collapsed ? '展开导航' : '收起导航'}
         >
           {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
-          {!collapsed && <span>收起导航</span>}
+          {!collapsed && <span>收起目录</span>}
         </button>
       </aside>
 
       {/* Main Column */}
       <div
         className={`flex min-h-screen flex-col pb-16 md:pb-0 transition-[padding] duration-150 ${
-          collapsed ? 'md:pl-[68px]' : 'md:pl-[204px]'
+          collapsed ? 'md:pl-[60px]' : 'md:pl-[196px]'
         }`}
       >
-        {/* Frosted Sticky Topbar */}
+        {/* Archival Editorial Topbar */}
         <header
-          className="sticky top-0 z-40 flex h-[62px] items-center gap-2.5 border-b border-line px-3.5 md:px-7 backdrop-blur-md"
-          style={{ background: 'var(--topbar-glass)' }}
+          className="sticky top-0 z-40 flex h-[60px] items-center gap-3 border-b bg-canvas px-4 md:px-8"
+          style={{ borderColor: 'var(--line-strong)' }}
         >
           <button
             type="button"
             onClick={() => setMobileDrawer(true)}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] text-metric hover:bg-panel2 md:hidden"
+            className="grid h-8 w-8 shrink-0 place-items-center text-metric hover:text-ink md:hidden"
             aria-label="全部功能"
           >
             <Menu className="h-5 w-5" />
           </button>
 
-          <h1 className="font-display shrink-0 text-[18px] md:text-[20px] font-bold tracking-[-0.03em] text-ink">
+          <h1 className="font-display shrink-0 text-[21px] md:text-[23px] font-bold tracking-[-0.02em] text-ink">
             {currentItem.pageTitle}
           </h1>
 
-          <div className="ml-auto flex flex-1 items-center justify-end gap-2 min-w-0">
-            <div className="hidden sm:flex flex-1 justify-end max-w-[320px]">
+          <div className="ml-auto flex flex-1 items-center justify-end gap-3 min-w-0">
+            <div className="hidden sm:flex flex-1 justify-end max-w-[290px]">
               <GlobalSearch onSelectStock={onSelectStock} onSelectSector={onSelectSector} />
             </div>
 
             <button
               type="button"
               onClick={onOpenAI}
-              title="打开 AI 解读与对话"
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] bg-action px-3 text-[12.5px] font-semibold text-action-ink shadow-sm transition-transform hover:-translate-y-[1px]"
+              title="打开 AI 研判与多轮追问"
+              className="editorial-btn inline-flex h-8 shrink-0 items-center gap-1.5 border border-ink px-3 text-[12px] font-semibold text-ink hover:bg-action hover:text-action-ink"
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">AI 解读</span>
+              <BookOpen className="h-3.5 w-3.5" strokeWidth={1.8} />
+              <span className="hidden lg:inline">AI 研判</span>
             </button>
 
             <button
               type="button"
               onClick={toggleTheme}
-              title="切换深浅主题"
-              aria-label="切换深浅主题"
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] border border-line bg-panel text-metric transition-colors hover:bg-panel2 hover:text-ink"
+              title="切换深浅纸色"
+              aria-label="切换深浅纸色"
+              className="editorial-btn grid h-8 w-8 shrink-0 place-items-center border border-line text-metric hover:border-ink hover:text-ink"
             >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
             </button>
 
             {authEnabled && (
@@ -336,7 +339,7 @@ export function AppShell({
                 <button
                   type="button"
                   onClick={() => (isLoggedIn && user ? setUserMenuOpen((o) => !o) : openLoginModal())}
-                  className="inline-flex h-9 max-w-[120px] items-center gap-1.5 rounded-[10px] border border-line bg-panel px-2.5 text-[12.5px] font-semibold text-ink transition-colors hover:bg-panel2"
+                  className="editorial-btn inline-flex h-8 max-w-[120px] items-center gap-1.5 border border-line px-2.5 text-[12px] font-medium text-ink hover:border-ink"
                 >
                   <User className="h-3.5 w-3.5 shrink-0 text-muted" />
                   <span className="truncate">{user?.username || '登录'}</span>
@@ -352,7 +355,7 @@ export function AppShell({
                         setUserMenuOpen(false);
                         openLoginModal();
                       }}
-                      className="mt-1 flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-[12.5px] text-ink hover:bg-panel2"
+                      className="mt-1 flex w-full items-center gap-2 px-2.5 py-2 text-[12.5px] text-ink hover:bg-panel2"
                     >
                       <User className="h-3.5 w-3.5 text-muted" />
                       切换账号
@@ -363,7 +366,7 @@ export function AppShell({
                         setUserMenuOpen(false);
                         void logout();
                       }}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-[12.5px] text-up hover:bg-panel2"
+                      className="flex w-full items-center gap-2 px-2.5 py-2 text-[12.5px] text-up hover:bg-panel2"
                     >
                       <LogOut className="h-3.5 w-3.5" />
                       退出登录
@@ -379,9 +382,9 @@ export function AppShell({
                 onClick={() => setCfgOpen((o) => !o)}
                 title="配置与运维"
                 aria-label="配置与运维"
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] border border-line bg-panel text-metric transition-colors hover:bg-panel2 hover:text-ink"
+                className="editorial-btn grid h-8 w-8 shrink-0 place-items-center border border-line text-metric hover:border-ink hover:text-ink"
               >
-                <Settings className="h-4 w-4" />
+                <Settings className="h-3.5 w-3.5" />
               </button>
 
               {cfgOpen && (

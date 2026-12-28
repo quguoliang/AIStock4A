@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  BookOpen,
   Eye,
   EyeOff,
   Pencil,
   Plus,
   ShieldAlert,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -29,9 +29,9 @@ const STOP_RULE_NAME: Record<string, string> = {
 };
 
 const STOP_RULE_COLOR: Record<string, string> = {
-  cost: '#64748b',
-  trail: '#2563eb',
-  pivot: '#d97706',
+  cost: '#6f695d',
+  trail: '#1d4e63',
+  pivot: '#9a5b13',
 };
 
 function readPrivacy(): boolean {
@@ -319,7 +319,7 @@ export function HoldingsPage({
         lines.push({
           price: val,
           label: `${live ? '生效止损' : STOP_RULE_NAME[k]} ${val.toFixed(2)}`,
-          color: live ? '#dc2626' : STOP_RULE_COLOR[k] || '#64748b',
+          color: live ? '#b42318' : STOP_RULE_COLOR[k] || '#6f695d',
           dashed: !live,
         });
       });
@@ -355,9 +355,12 @@ export function HoldingsPage({
     calDays.find((d) => d.date === selectedCalDay) || calDays[calDays.length - 1] || null;
 
   return (
-    <div className="mx-auto max-w-[1680px] space-y-4 px-3.5 py-4 md:px-7">
-      {/* Top KPI Cards */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <div className="mx-auto max-w-[1680px] space-y-5 px-4 py-4 md:px-8 md:py-5">
+      {/* Top Broadsheet KPI Strip */}
+      <div
+        className="grid grid-cols-1 border-t-2 border-b border-line divide-y sm:grid-cols-3 sm:divide-y-0 sm:divide-x divide-line"
+        style={{ borderTopColor: 'var(--line-strong)' }}
+      >
         {[
           {
             label: '今日盈亏',
@@ -383,13 +386,16 @@ export function HoldingsPage({
             sub: `共 ${holdings.length} 只持仓`,
             cls: 'text-ink',
           },
-        ].map((card) => (
-          <div key={card.label} className="desk-card px-5 py-4">
-            <div className="text-[12px] text-muted">{card.label}</div>
-            <div className={`mt-1 font-display text-[26px] font-bold tracking-[-0.03em] ${card.cls}`}>
+        ].map((card, ci) => (
+          <div
+            key={card.label}
+            className={`py-4 ${ci === 0 ? 'sm:pr-6' : ci === 1 ? 'sm:px-6' : 'sm:pl-6'}`}
+          >
+            <div className="text-[11.5px] font-medium text-muted">{card.label}</div>
+            <div className={`mt-1.5 font-display text-[30px] font-bold leading-none tracking-[-0.025em] ${card.cls}`}>
               {card.val}
             </div>
-            <div className="mt-0.5 text-[12px] text-muted">{card.sub}</div>
+            <div className="mt-1.5 text-[12px] text-muted">{card.sub}</div>
           </div>
         ))}
       </div>
@@ -410,10 +416,10 @@ export function HoldingsPage({
           <button
             type="button"
             onClick={togglePrivacy}
-            className={`inline-flex h-9 items-center gap-1.5 rounded-[10px] border px-3 text-[12px] font-medium ${
+            className={`editorial-btn inline-flex h-8 items-center gap-1.5 border px-3 text-[12px] font-medium ${
               privacy
-                ? 'border-warn/40 bg-warn/10 text-warn'
-                : 'border-line bg-panel text-metric hover:text-ink'
+                ? 'border-warn/50 bg-warn/10 text-warn'
+                : 'border-line text-metric hover:border-ink hover:text-ink'
             }`}
           >
             {privacy ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
@@ -425,9 +431,9 @@ export function HoldingsPage({
               setEditingRow(null);
               setModalMode('add');
             }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-action px-3.5 text-[12.5px] font-semibold text-action-ink"
+            className="editorial-btn inline-flex h-8 items-center gap-1.5 bg-action px-3.5 text-[12px] font-semibold text-action-ink hover:opacity-90"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-3.5 w-3.5" />
             加入持仓
           </button>
         </div>
@@ -605,10 +611,10 @@ export function HoldingsPage({
                       <button
                         type="button"
                         onClick={() => onOpenAI({ code: activeHolding.code, name: displayName(activeHolding) })}
-                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-action px-2.5 text-[12px] font-semibold text-action-ink"
+                        className="editorial-btn inline-flex h-8 items-center gap-1 border border-ink px-2.5 text-[12px] font-semibold text-ink hover:bg-action hover:text-action-ink"
                       >
-                        <Sparkles className="h-3.5 w-3.5" />
-                        AI 解读
+                        <BookOpen className="h-3.5 w-3.5" />
+                        AI 研判
                       </button>
                       <button
                         type="button"

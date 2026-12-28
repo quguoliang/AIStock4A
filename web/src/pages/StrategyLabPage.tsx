@@ -373,32 +373,32 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
     const isDark = theme === 'dark';
     const colors: Record<BookKey, string> = isDark
       ? {
-          core: '#60a5fa',
-          early_one: '#c084fc',
-          follow: '#34d399',
-          filtered: '#fbbf24',
-          tail_guard: '#fb7185',
-          profit_guard: '#38bdf8',
+          core: '#7fb2c7',
+          early_one: '#b692d4',
+          follow: '#3da377',
+          filtered: '#d89a3c',
+          tail_guard: '#df5b48',
+          profit_guard: '#67a7bd',
         }
       : {
-          core: '#2563eb',
-          early_one: '#7c3aed',
-          follow: '#059669',
-          filtered: '#b45309',
-          tail_guard: '#be123c',
-          profit_guard: '#0284c7',
+          core: '#1d4e63',
+          early_one: '#6b468c',
+          follow: '#126b48',
+          filtered: '#9a5b13',
+          tail_guard: '#b42318',
+          profit_guard: '#2b6e82',
         };
-    const muted = isDark ? '#8b95a7' : '#64748b';
-    const line = isDark ? 'rgba(255,255,255,0.08)' : '#e2e6ee';
+    const muted = isDark ? '#8b8476' : '#6f695d';
+    const line = isDark ? '#2c2923' : '#dad4c6';
 
     return {
       animation: false,
       grid: { top: 44, left: 16, right: 20, bottom: 28, containLabel: true },
       tooltip: {
         trigger: 'axis',
-        backgroundColor: isDark ? 'rgba(14,16,22,0.96)' : 'rgba(255,255,255,0.98)',
+        backgroundColor: isDark ? '#161613' : '#faf8f2',
         borderColor: line,
-        textStyle: { color: isDark ? '#f8fafc' : '#0f172a', fontSize: 12 },
+        textStyle: { color: isDark ? '#eee9de' : '#161512', fontSize: 12 },
       },
       legend: { type: 'scroll', top: 4, textStyle: { color: muted, fontSize: 11.5 } },
       xAxis: {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, ExternalLink, RefreshCw, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, BookOpen, ExternalLink, RefreshCw, X } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { dirClass, fmtNum, fmtPct, safeExternalUrl } from '../lib/format';
 import { useTheme } from '../context/ThemeContext';
@@ -129,11 +129,11 @@ export function RadarPage({
     const days = flowHistQ.data?.days || [];
     if (!days.length) return null;
     const isDark = theme === 'dark';
-    const upColor = isDark ? '#f43f5e' : '#dc2626';
-    const downColor = isDark ? '#10b981' : '#059669';
-    const axisColor = isDark ? '#8b95a7' : '#64748b';
-    const splitColor = isDark ? 'rgba(255,255,255,0.06)' : '#eef0f5';
-    const lineColor = isDark ? 'rgba(255,255,255,0.10)' : '#e2e6ee';
+    const upColor = isDark ? '#df5b48' : '#b42318';
+    const downColor = isDark ? '#3da377' : '#126b48';
+    const axisColor = isDark ? '#8b8476' : '#6f695d';
+    const splitColor = isDark ? 'rgba(238,233,222,0.06)' : '#e7e2d6';
+    const lineColor = isDark ? '#2c2923' : '#dad4c6';
 
     return {
       animation: false,
@@ -523,10 +523,10 @@ export function RadarPage({
                             <button
                               type="button"
                               onClick={() => onOpenAI({ code: selectedLeader.code, name: selectedLeader.name })}
-                              className="inline-flex items-center gap-1 rounded-lg bg-action px-2.5 py-1 text-[11.5px] font-semibold text-action-ink"
+                              className="editorial-btn inline-flex items-center gap-1 border border-ink px-2.5 py-1 text-[11.5px] font-semibold text-ink hover:bg-action hover:text-action-ink"
                             >
-                              <Sparkles className="h-3 w-3" />
-                              AI 解读
+                              <BookOpen className="h-3 w-3" />
+                              AI 研判
                             </button>
                           )}
                           <button

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { RefreshCw, RotateCcw, ShieldAlert, Sparkles, Trash2 } from 'lucide-react';
+import { BookOpen, RefreshCw, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { dirClass, fmtNum, fmtPct } from '../lib/format';
 import { EmptyState, Panel, PanelHeader, SegmentedControl, StageBadge, useToast } from '../components/ui';
@@ -505,10 +505,10 @@ export function DragonPage({
                     <button
                       type="button"
                       onClick={() => onOpenAI({ code: activeDragon.code, name: activeDragon.name })}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-action px-2.5 text-[12px] font-semibold text-action-ink"
+                      className="editorial-btn inline-flex h-8 items-center gap-1 border border-ink px-2.5 text-[12px] font-semibold text-ink hover:bg-action hover:text-action-ink"
                     >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      AI 解读
+                      <BookOpen className="h-3.5 w-3.5" />
+                      AI 研判
                     </button>
                     <button
                       type="button"
@@ -680,10 +680,10 @@ export function DragonPage({
                   <button
                     type="button"
                     onClick={() => onOpenAI({ code: activeTw.code, name: activeTw.name })}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-action px-2.5 text-[12px] font-semibold text-action-ink"
+                    className="editorial-btn inline-flex h-8 items-center gap-1 border border-ink px-2.5 text-[12px] font-semibold text-ink hover:bg-action hover:text-action-ink"
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    AI 解读
+                    <BookOpen className="h-3.5 w-3.5" />
+                    AI 研判
                   </button>
                 </div>
 
