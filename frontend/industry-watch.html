@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>行业追踪 · AIStock4A</title>
+<script>try{if(localStorage.getItem('astock_theme')==='dark')document.documentElement.dataset.theme='dark'}catch{}</script>
+<link rel="stylesheet" href="/static/workspace.css?v=1">
+<link rel="stylesheet" href="/static/industry-watch.css?v=1">
+<script src="/static/auth.js"></script>
+<script defer src="/static/industry-watch.js?v=1"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <a href="/" class="back">← 首页</a><h1>行业追踪</h1>
+  <div class="tools"><button data-action="sync">整理本地资讯</button>
+    <button class="primary" data-action="daily">飞书日报预览</button></div>
+</div></header>
+<main class="wrap">
+  <p role="status" id="notice">正在读取研究档案…</p>
+  <div id="workspace" hidden>
+    <nav id="themes" aria-label="追踪主题"></nav>
+    <section id="map" class="panel" aria-label="产业链"></section>
+    <div class="columns">
+      <section class="panel library" aria-label="公司与线索">
+        <div id="modes" class="row"></div>
+        <div id="list"></div>
+        <div id="foot"></div>
+      </section>
+      <section id="detail" class="panel" tabindex="-1" aria-label="研究详情"></section>
+    </div>
+    <details class="panel ledger"><summary>采集状态与订阅记录</summary><div id="history"></div></details>
+    <footer>独立研究档案 · 人工核实前仅作线索 · 气泡内数字按环节去重，同一家公司可跨环节出现</footer>
+  </div>
+</main>
+<dialog id="modal" aria-labelledby="heading">
+  <div class="bar"><h2 id="heading"></h2><button data-action="close" aria-label="关闭">关闭</button></div>
+  <div id="inner"></div>
+  <p role="alert" id="error" hidden></p>
+</dialog>
+</body>
+</html>

@@ -2684,6 +2684,10 @@ if (os.getenv("AUTH_ENABLED") or "1").strip().lower() not in ("0", "false", "no"
         print(f"[auth] 挂载失败，服务照常运行：{type(_ae).__name__}: {_ae}")
 
 
+# 只读预览及独立研究档案，不注册任何调度任务。
+from industry_watch.api import router as industry_watch_router
+app.include_router(industry_watch_router)
+
 # ---------------------------------------------------------------- Key 自助配置
 # 只有 POST 端点：影子差分按 openapi 的 GET 路由集合比对（见 tools/diff_apis.py），
 # 纯 POST 不进那份清单，所以默认开启也不打破 32:32。未开启 AUTH_REQUIRED=1 且 HOST 非本机时

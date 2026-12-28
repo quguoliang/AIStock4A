@@ -1168,6 +1168,7 @@ async function renderMore(){
   const host = $('#p-more');
   const u = window.AStockAuth ? AStockAuth.user() : null;
   host.innerHTML = '<div class="m-card"><h3>功能入口</h3><div class="m-menu"><div>持仓 <small>需登录 · 收益与追踪</small></div><button data-more="holdings">进入 ›</button></div>'
+    + '<div class="m-menu"><div>行业追踪 <small>产业链证据、次日观察与日报预览</small></div><button data-more="industry">打开 ›</button></div>'
     + '<div class="m-menu"><div>个股风险评测 <small>五维风险打分与分歧/炸板红警</small></div><button data-more="risk">打开 ›</button></div>'
     + '<div class="m-menu"><div>策略实验室 <small>组合追踪、10w 仓位估算与过滤对比</small></div><button data-more="lab">打开 ›</button></div>'
     + '<div class="m-menu"><div>擒龙 <small>明日关注与阶段池</small></div><button data-more="dragon">进入 ›</button></div>'
@@ -1184,6 +1185,8 @@ async function renderMore(){
     else if (k === 'desktop') {
       cookie('astock_view', 'desktop', 30);
       location.href = '/';
+    } else if (k === 'industry') {
+      location.href = '/static/industry-watch.html';
     } else if (k === 'risk') {
       location.href = '/static/risk-review.html';
     } else if (k === 'lab') {
