@@ -94,20 +94,37 @@ def stream(cache,bench,start):
 
 def extend_cache(cache,day):
     """每新增五个交易日把核对过的增量追加到独立全量缓存，保留旧行和完整校验。"""
-    import duckdb
-    from scheduler.calendar import next_trading_day
     root = cache/"raw/market_dumps"
     full,inc = (root/(k+".parquet") for k in ("daily-k","daily-k-10d"))
-    temp = root/"daily-k.next.parquet"
+    with TemporaryDirectory(dir=root,prefix="merge-") as work:
+        temp = Path(work)/full.name
+        if not _merge_cache(full,inc,temp,day):
+            return False
+        temp.replace(full)
+    return True
+
+
+def _merge_cache(full,inc,temp,day):
+    import duckdb
+    from scheduler.calendar import next_trading_day
     with duckdb.connect(config={"threads":1,"memory_limit":"128MB"}) as con:
+        # 上游单个行组可达数百万行。禁用整组预取，流式读取并按小行组写出。
+        con.execute("SET disable_parquet_prefetching = true")
+        con.execute("SET temp_directory = ?",[str(temp.parent/"spill")])
+
         def stats(path):
             return con.execute("SELECT count(*),max(date_ms) FROM read_parquet(?)",[str(path)]).fetchone()
-        n,last = stats(full)
+
         def date_of(stamp):
             return con.execute("SELECT strftime(epoch_ms(?::bigint)+interval '8 hour','%Y-%m-%d')",
                                [stamp]).fetchone()[0]
-        more = con.execute("""SELECT date_ms,count(*),count(DISTINCT thscode) FROM read_parquet(?)
-                            WHERE date_ms>? GROUP BY date_ms ORDER BY date_ms""",[str(inc),last]).fetchall()
+
+        def delta(path,last):
+            return con.execute("""SELECT date_ms,count(*),count(DISTINCT thscode) FROM read_parquet(?)
+                                WHERE date_ms>? GROUP BY date_ms ORDER BY date_ms""",[str(path),last]).fetchall()
+
+        n,last = stats(full)
+        more = delta(inc,last)
         if len(more)<5:
             return False
         prev = date_of(last)
@@ -118,10 +135,16 @@ def extend_cache(cache,day):
             prev = d
         if prev!=day:
             raise ValueError("增量日期不符")
-        con.execute("""COPY (SELECT * FROM read_parquet(?) UNION ALL BY NAME
-                    SELECT * FROM read_parquet(?) WHERE date_ms>?) TO ? (FORMAT PARQUET)""",
-                    [str(full),str(inc),last,str(temp)])
-        if stats(temp)!=(n+sum(x[1] for x in more),more[-1][0]):
-            raise ValueError("增量合并后行数不符")
-    temp.replace(full)
+        # 单个扫描按文件顺序处理，避免两个 UNION 分支的末批数据交错。
+        con.execute("""COPY (SELECT * EXCLUDE (filename)
+                    FROM read_parquet(?, union_by_name=true, filename=true)
+                    WHERE filename=? OR date_ms>?)
+                    TO ? (FORMAT PARQUET, ROW_GROUP_SIZE 8192, COMPRESSION ZSTD)""",
+                    [[str(full),str(inc)],str(full),last,str(temp)])
+        if stats(temp)!=(n+sum(x[1] for x in more),more[-1][0]) or delta(temp,last)!=more:
+            raise ValueError("增量合并后日期、行数或代码数不符")
+        first = con.execute("""SELECT min(file_row_number) FROM read_parquet(?,file_row_number=true)
+                             WHERE date_ms>?""",[str(temp),last]).fetchone()[0]
+        if first!=n:
+            raise ValueError("增量未按顺序追加到历史之后")
     return True

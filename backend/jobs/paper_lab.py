@@ -124,11 +124,12 @@ def build(folder, rows, now, names, snapshots):
             prior = read(opened)["book"]
             if any(prior[k] != compact["follow"][k] for k in ("fills","orders")):
                 d["revised"] = True
-    status = folder/"status.json"
+    path = folder/"status.json"
+    status = read(path) if path.exists() else {}
     return dict(updated=now.isoformat(), closed=days[-1]["day"], next=days[-1]["next"],
                 capitals=dict(core=CAPITAL, early_one=CAPITAL, follow=follow.CAPITAL),
                 start=follow.START, current=current, days=days, phase=phase, opened=stamp,
-                failed=status.exists() and read(status).get("ok") is False,
+                failed=status.get("accounting",status).get("ok") is False,
                 names={k:names[k] for k in sorted(symbols) if k in names})
 
 

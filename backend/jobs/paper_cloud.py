@@ -145,10 +145,6 @@ def configure():
     credentials = Path(os.environ["CREDENTIALS_DIRECTORY"])
     os.environ["ASTOCK_CALENDAR"] = str(credentials/"calendar")
     os.environ["HITHINK_FINANCE_API_KEY"] = (credentials/"market").read_text().strip()
-    notify.SECRET_FILE = str(credentials/"notify")
-    cfg = notify.load_config()["feishu"]
-    if not notify.validate_url("feishu",cfg["webhook"]):
-        raise ValueError("未找到可用飞书通道")
 
 
 def action_plan(row,names,*,combo_orders=None,tail_risks=None,follow_equity=None):
@@ -271,42 +267,93 @@ def audit(data,day,records):
     print("audit matched",day,fresh["coverage"],len(fresh["events"]),flush=True)
 
 
-def run(data,now,audit_only=False):
-    import fcntl
+def deliver(data,day,last):
+    credentials = Path(os.environ["CREDENTIALS_DIRECTORY"])
+    notify.SECRET_FILE = str(credentials/"notify")
+    cfg = notify.load_config()["feishu"]
+    if not notify.validate_url("feishu",cfg["webhook"]):
+        raise ValueError("未找到可用飞书通道")
+    folder = data/"paper7"
+    names = {}
+    names_file = credentials/"names"
+    if names_file.exists():
+        names = {x["code"]:x["name"] for x in read(names_file)["items"]}
+    cand_codes = {x["code"] for b in last["books"].values() for x in b["candidates"]
+                  if not x["block"] and x["ceiling"] > 0}
+    tail_risks = cache_tail_risks(data/"cache/paper7", day, cand_codes) if cand_codes else {}
+    follow_files = sorted((folder/"follow").glob("*.json")) if (folder/"follow").is_dir() else []
+    follow_eq = None
+    if follow_files:
+        try:
+            follow_eq = read(follow_files[-1])["book"]["equity"]
+        except Exception:
+            follow_eq = None
+    return dispatch(folder,last,datetime.now(CN_TZ),notify.send,names,
+                    tail_risks=tail_risks,follow_equity=follow_eq)
+
+
+def _status(data,now,audit_only):
     folder = data/"paper7"
     day = now.date().isoformat()
-    with (folder/"job.lock").open("a+b") as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    status = dict(ok=True,as_of=now.isoformat(),day=day)
+    if not audit_only:
+        for stage in ("accounting","delivery","cache"):
+            status[stage] = dict(ok=None,state="skipped")
+    try:
         configure()
         if not is_trading_day(day):
-            return "holiday"
+            return dict(status,state="holiday")
         if not 16<=now.hour<=23:
             raise ValueError("未到收盘确认时间")
         if audit_only:
             audit(data,day,journal(folder,version()))
-            return "audit_only"
+            return dict(status,state="audit_only")
+        existing = (folder/"sessions"/(day+".json")).exists()
         close(data,now,market_reader=stream)
         # 只消费冻结记录，不能从可修改的日报、预览或历史补记发送。
-        records = journal(folder,version())
-        names = {}
-        names_file = Path(os.environ["CREDENTIALS_DIRECTORY"])/"names"
-        if names_file.exists():
-            names = {x["code"]:x["name"] for x in read(names_file)["items"]}
-        last = records[-1]
-        cand_codes = {x["code"] for b in last["books"].values() for x in b["candidates"]
-                      if not x["block"] and x["ceiling"] > 0}
-        tail_risks = cache_tail_risks(data/"cache/paper7", day, cand_codes) if cand_codes else {}
-        follow_files = sorted((folder/"follow").glob("*.json")) if (folder/"follow").is_dir() else []
-        follow_eq = None
-        if follow_files:
-            try:
-                follow_eq = read(follow_files[-1])["book"]["equity"]
-            except Exception:
-                follow_eq = None
-        state = dispatch(folder,last,datetime.now(CN_TZ),notify.send,names,
-                         tail_risks=tail_risks,follow_equity=follow_eq)
-        extend_cache(data/"cache/paper7",day)
-        return state
+        last = journal(folder,version())[-1]
+        if last["input"]["day"]!=day:
+            raise ValueError("未核实当日收盘记录")
+        status["accounting"] = dict(ok=True,state="verified" if existing else "recorded")
+    except Exception as exc:
+        failure = dict(ok=False,state="failed",error=type(exc).__name__)
+        if not audit_only:
+            status["accounting"] = failure
+        return dict(status,**failure)
+
+    try:
+        state = deliver(data,day,last)
+        status["delivery"] = dict(ok=True,state=state)
+        status["state"] = state
+    except Exception as exc:
+        failure = dict(ok=False,state="failed",error=type(exc).__name__)
+        status.update(failure)
+        status["delivery"] = failure
+        try:
+            receipt = read(folder/"delivery"/(day+"-feishu.json"))
+            if receipt["state"] in ("attempted","unconfirmed"):
+                failure["state"] = receipt["state"]
+        except (OSError,ValueError,KeyError,TypeError):
+            pass
+
+    # 缓存维护不改变已经核实的收盘与投递结果，也不触发任何重试。
+    try:
+        merged = extend_cache(data/"cache/paper7",day)
+        status["cache"] = dict(ok=True,state="merged" if merged else "not_due")
+    except Exception as exc:
+        status["cache"] = dict(ok=False,state="failed",error=type(exc).__name__)
+    return status
+
+
+def run(data,now,audit_only=False):
+    import fcntl
+    folder = data/"paper7"
+    with (folder/"job.lock").open("a+b") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        status = _status(data,now,audit_only)
+        # status.json 会触发下游报表，持锁期间只发布一次完整结果。
+        atomic(folder/("audit.json" if audit_only else "status.json"),status)
+        return status
 
 
 def main():
@@ -318,15 +365,20 @@ def main():
     if DATA_PATH.resolve()!=Path("/var/lib/aistock4a-paper7"):
         raise SystemExit("云端任务只能写入指定模拟目录")
     now = datetime.now(CN_TZ)
-    path = DATA_PATH/"paper7"/("audit.json" if args.audit else "status.json")
     try:
-        state = run(DATA_PATH,now,args.audit)
+        status = run(DATA_PATH,now,args.audit)
     except Exception as exc:
-        atomic(path,dict(ok=False,as_of=now.isoformat(),error=type(exc).__name__))
-        # 日志不得携带 HTTP 异常中可能包含的令牌和签名。
+        # 锁冲突或写入失败时保留原状态。日志不得携带 HTTP 令牌和签名。
         raise SystemExit("模拟任务未完成 "+type(exc).__name__) from None
-    atomic(path,dict(ok=True,as_of=now.isoformat(),state=state))
-    print("paper7",now.date(),state)
+    if not args.audit:
+        print("paper7",now.date(),*(k+"="+status[k]["state"] for k in ("accounting","delivery","cache")),
+              flush=True)
+        if status["cache"]["ok"] is False:
+            print("paper7 缓存维护告警",status["cache"]["error"],flush=True)
+    if not status["ok"]:
+        raise SystemExit("模拟任务未完成 "+status["error"])
+    if args.audit:
+        print("paper7",now.date(),status["state"])
 
 
 if __name__=="__main__":

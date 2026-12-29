@@ -50,6 +50,18 @@ class LabTests(unittest.TestCase):
         for private in ["webhook","quotes","payload","rule","credentials","feishu"]:
             self.assertNotIn(private,path.read_text())
 
+    def test_close_warning_uses_accounting_status_with_legacy_fallback(self):
+        path = self.folder/"status.json"
+        for status,failed in [
+            ({"ok":False},True),
+            ({"ok":True},False),
+            ({"ok":False,"accounting":{"ok":False}},True),
+            ({"ok":False,"accounting":{"ok":True},"delivery":{"ok":False}},False),
+            ({"ok":True,"accounting":{"ok":True},"cache":{"ok":False}},False),
+        ]:
+            path.write_text(json.dumps(status))
+            self.assertIs(self.build(0)["failed"],failed)
+
     def test_receipt_pending_and_open_once_reconciled(self):
         r = self.add(session(1,[(X,"early")]))
         self.assertEqual(dispatch(self.folder,r,when(1),self.send),"duplicate")

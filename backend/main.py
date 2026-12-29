@@ -22,11 +22,12 @@ import ops_config
 ops_config.write_snapshot()
 
 import json
+import math
 import os
 import re
 import threading
 import time as _time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time as dtime, timedelta, timezone
 from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
@@ -1109,13 +1110,14 @@ def framework_scan(source: str = "all", date: str = "", codes: str = "", limit: 
 
 @app.get("/api/chart/{code}")
 def chart(code: str, response: Response, refresh: int = 0, period: str = "day",
-          fq: str = "qfq"):
+          fq: str = "qfq", live: int = 0):
     """K 线图数据。
 
     period=day      → 原有日线（快照缓存 / 现场生成，含阶段带、信号、枢轴）
     period=week/month/year → 本地日K聚合的多周期K（见 engines/periods.py）
     fq=qfq/bfq/hfq  → 前复权 / 不复权 / 后复权；阶段与买卖点始终按前复权计算，
                       再按日期与复权比例对齐到当前口径，只改价格与均线。
+    live=1          → 仅交易时段/午休在内存叠加当日实时日K柱（不写盘、不改阶段/信号）。
 
     快照里已有的标的直接读文件；行业下钻点到的成分股没有预生成文件，
     这里改用公开行情接口现场抓 K 线并计算（约 0.3 秒），结果落盘缓存。
@@ -1139,7 +1141,7 @@ def chart(code: str, response: Response, refresh: int = 0, period: str = "day",
                 d = integrity.read(p, {})
                 if (d.get("code") == code and d.get("dates") and d["dates"][-1] == sector["as_of"]
                         and d["close"][-1] == sector["price"]):
-                    return {"code": 0, "data": d, "meta": _meta()}
+                    return {"code": 0, "data": _chart_with_meta(d), "meta": _meta()}
                 raise ValueError("收盘序列日期或收盘价不一致")
             p = os.path.join(CHARTS, f"{safe_slug(code)}.json")
             if os.path.exists(p):
@@ -1151,14 +1153,14 @@ def chart(code: str, response: Response, refresh: int = 0, period: str = "day",
                     name = d.get("name")
                     if not name or name == code:
                         d["name"] = _name_of(code) or name or code
-                    return {"code": 0, "data": d, "meta": _meta()}
+                    return {"code": 0, "data": _chart_with_meta(d), "meta": _meta()}
         except Exception:
             pass
         empty = dict(code=code, name=_name_of(code) or code,
                      dates=[], bars=[], volumes=[], pivot_line=[],
                      ma30=[], ma60=[], ma120=[], ma250=[], bands=[],
                      pivots=[], signals=[], last=None)
-        return {"code": 0, "data": empty, "meta": _meta()}
+        return {"code": 0, "data": _chart_with_meta(empty), "meta": _meta()}
     if period != "day":
         from engines.periods import build as build_period
         d = build_period(code, period, name=_resolve_name(code) or code, fq=fq)
@@ -1169,7 +1171,7 @@ def chart(code: str, response: Response, refresh: int = 0, period: str = "day",
                 "在线补历史也未成功。请先在日K视图打开一次该标的（会自动缓存），再切周期；"
                 "若是新上市标的，则历史交易日确实不足。"
             ))
-        return {"code": 0, "data": d, "meta": _meta()}
+        return {"code": 0, "data": _chart_with_meta(d), "meta": _meta()}
     d = _chart_data(code, refresh=bool(refresh), fq=fq)
     if not d:
         raise HTTPException(404, f"无 {code} 的图表数据（该标的尚未抓取历史K线，接口也未能取到）")
@@ -1178,7 +1180,7 @@ def chart(code: str, response: Response, refresh: int = 0, period: str = "day",
         if resolved and resolved != code:
             d["name"] = resolved
             _write_chart(code, d, fq)
-    return {"code": 0, "data": d, "meta": _meta()}
+    return {"code": 0, "data": _overlay_chart_live_bar(code, d, fq=fq, live=bool(live)), "meta": _meta()}
 
 
 # ---------------------------------------------------------------- 成分股下钻
@@ -1408,6 +1410,182 @@ def _fetch_live_quotes(codes: list[str]) -> dict[str, dict]:
         else:
             _LIVE_QUOTE_FAIL_UNTIL = stamp + 10.0
     return result
+
+
+def _cn_now(now: datetime | None = None) -> datetime:
+    n = now if now is not None else datetime.now(_CN_TZ)
+    return n.replace(tzinfo=_CN_TZ) if n.tzinfo is None else n.astimezone(_CN_TZ)
+
+
+def _can_overlay_chart_live(now: datetime | None = None, session: str | None = None) -> bool:
+    from scheduler.calendar import session_state
+    now_cn = _cn_now(now)
+    st = session if session is not None else session_state(now_cn)
+    return st in ("盘中", "午休") and now_cn.hour < 15
+
+
+def _parse_quote_tick(quote: dict, now: datetime) -> datetime | None:
+    if not isinstance(quote, dict):
+        return None
+    try:
+        raw = quote.get("quote_time")
+        if raw:
+            if not isinstance(raw, str) or len(raw) != 14 or not raw.isdigit():
+                return None
+            tick = datetime.strptime(raw, "%Y%m%d%H%M%S").replace(tzinfo=_CN_TZ)
+        elif quote.get("timestamp") is not None:
+            tick = datetime.fromtimestamp(float(quote["timestamp"]) / 1000, _CN_TZ)
+        else:
+            return None
+        now_cn = _cn_now(now)
+        if tick.date() != now_cn.date():
+            return None
+        return tick
+    except (AttributeError, KeyError, ValueError, TypeError, OSError, OverflowError):
+        return None
+
+
+def _pad_series(seq: Any, target_len: int, fill: Any) -> list[Any]:
+    lst = list(seq) if isinstance(seq, list) else []
+    if len(lst) < target_len:
+        lst.extend([fill] * (target_len - len(lst)))
+    elif len(lst) > target_len:
+        lst = lst[:target_len]
+    return lst
+
+
+def _chart_with_meta(d: dict, now: datetime | None = None) -> dict:
+    from scheduler.calendar import session_state
+    now_cn = _cn_now(now)
+    session = session_state(now_cn)
+    return {
+        **d,
+        "is_live": False,
+        "live_bar": None,
+        "session_state": session,
+        "trading_hours": (session == "盘中" and now_cn.hour < 15),
+    }
+
+
+def _overlay_chart_live_bar(code: str, d: dict, *, fq: str = "qfq",
+                            live: bool = False, now: datetime | None = None) -> dict:
+    """在内存浅拷贝上叠加当日盘中实时日 K 柱；绝不落盘、不改阶段与买卖点。"""
+    from scheduler.calendar import session_state
+    now_cn = _cn_now(now)
+    session = session_state(now_cn)
+    trading_hours = (session == "盘中" and now_cn.hour < 15)
+    base = {
+        **d,
+        "is_live": False,
+        "live_bar": None,
+        "session_state": session,
+        "trading_hours": trading_hours,
+    }
+    if not live or fq == "hfq" or str(code).lower().startswith("pt"):
+        return base
+    if not _can_overlay_chart_live(now_cn, session=session):
+        return base
+    today = now_cn.date().isoformat()
+    dates = d.get("dates") or []
+    bars = d.get("bars") or []
+    if not dates or len(dates) != len(bars) or dates[-1] >= today:
+        return base
+    try:
+        quotes = _fetch_live_quotes([code]) or {}
+    except Exception:
+        return base
+    sym = str(code).lower()
+    q = quotes.get(sym) or quotes.get(code)
+    if not isinstance(q, dict):
+        return base
+    if session == "盘中":
+        q = integrity.fresh_quotes({sym: q}, now_cn).get(sym)
+        if not q:
+            return base
+        tick = _parse_quote_tick(q, now_cn)
+        if tick is None:
+            return base
+    else:
+        if q.get("quote_date") != today or not integrity.positive(q.get("price")):
+            return base
+        tick = _parse_quote_tick(q, now_cn)
+        if tick is None or tick.date() != now_cn.date():
+            return base
+        if tick.time() < dtime(11, 25) or (now_cn - tick).total_seconds() < -5:
+            return base
+    op, close, low, high = q.get("open"), q.get("price"), q.get("low"), q.get("high")
+    if not all(integrity.positive(v) for v in (op, close, low, high)):
+        return base
+    op_f, close_f, low_f, high_f = float(op), float(close), float(low), float(high)
+    if not (low_f <= min(op_f, close_f) <= max(op_f, close_f) <= high_f):
+        return base
+    raw_vol = q.get("volume")
+    vol = (round(float(raw_vol), 2)
+           if (type(raw_vol) in (int, float) and math.isfinite(raw_vol) and raw_vol >= 0)
+           else 0)
+    raw_tr = q.get("turnover")
+    turnover_val = (round(float(raw_tr), 2)
+                    if (type(raw_tr) in (int, float) and math.isfinite(raw_tr) and raw_tr >= 0)
+                    else None)
+    raw_prev = q.get("prev")
+    if integrity.positive(raw_prev):
+        prev_close = round(float(raw_prev), 2)
+    elif bars:
+        prev_close = bars[-1][1]
+    else:
+        prev_close = None
+    raw_chg = q.get("chg")
+    if type(raw_chg) in (int, float) and math.isfinite(raw_chg):
+        chg = round(float(raw_chg), 2)
+    elif prev_close and prev_close > 0:
+        chg = round((close_f / prev_close - 1.0) * 100.0, 2)
+    else:
+        chg = None
+    raw_qt = q.get("quote_time")
+    if isinstance(raw_qt, str) and len(raw_qt) == 14 and raw_qt.isdigit():
+        quote_time = raw_qt
+    else:
+        quote_time = tick.strftime("%Y%m%d%H%M%S")
+    source = q.get("source") or "tencent"
+
+    op_r, close_r, low_r, high_r = round(op_f, 2), round(close_f, 2), round(low_f, 2), round(high_f, 2)
+    base_len = len(dates)
+    new_dates = [*dates, today]
+    new_bars = [*bars, [op_r, close_r, low_r, high_r]]
+    new_volumes = [*_pad_series(d.get("volumes"), base_len, 0), vol]
+    new_turnover = [*_pad_series(d.get("turnover"), base_len, None), turnover_val]
+    closes = [float(b[1]) for b in new_bars]
+    new_pivot_val = round(max(closes[-61:-1]), 2) if len(closes) > 60 else None
+    new_pivot_line = [*_pad_series(d.get("pivot_line"), base_len, None), new_pivot_val]
+    ma_updates: dict[str, list[Any]] = {}
+    for key, window in (("ma30", 30), ("ma60", 60), ("ma120", 120), ("ma250", 250)):
+        ma_val = round(sum(closes[-window:]) / window, 2) if len(closes) >= window else None
+        ma_updates[key] = [*_pad_series(d.get(key), base_len, None), ma_val]
+
+    live_bar = {
+        "date": today,
+        "open": op_r,
+        "close": close_r,
+        "low": low_r,
+        "high": high_r,
+        "volume": vol,
+        "turnover": turnover_val,
+        "prev_close": prev_close,
+        "chg": chg,
+        "quote_time": quote_time,
+        "source": source,
+    }
+    return {
+        **base,
+        "dates": new_dates,
+        "bars": new_bars,
+        "volumes": new_volumes,
+        "turnover": new_turnover,
+        "pivot_line": new_pivot_line,
+        **ma_updates,
+        "is_live": True,
+        "live_bar": live_bar,
+    }
 
 
 def _overlay_live_quotes(rows: list[dict], *, is_holding: bool) -> None:

@@ -1,0 +1,38 @@
+[Unit]
+Description=Independent divergence and profit protection simulation
+After=aistock4a-filter.service network-online.target
+
+[Service]
+Type=oneshot
+User=aistockpaper
+Group=aistockpaper
+SupplementaryGroups=www-data
+WorkingDirectory=/opt/aistock4a-profit/backend
+Environment=PYTHONPATH=/opt/aistock4a-filter/backend:/opt/aistock4a-paper7/backend
+Environment=ASTOCK_DATA_DIR=/var/lib/aistock4a-profit/private
+Environment=TZ=Asia/Shanghai
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=HITHINK_RPM=50
+LoadCredential=market:/etc/aistock4a-paper7/market
+LoadCredential=names:/opt/aistock4a/backend/data/snapshot/stock_names.json
+LoadCredential=calendar:/opt/aistock4a/backend/data/calendar/holidays.json
+ExecStart=/opt/aistock4a-paper7/venv/bin/python -B -m filter_lab.profit_guard
+UMask=0077
+TimeoutStartSec=5min
+Nice=15
+CPUQuota=40%
+MemoryMax=300M
+TasksMax=32
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+InaccessiblePaths=/opt/aistock4a /etc/aistock4a-paper7 /var/lib/aistock4a-lab /var/lib/aistock4a-risk/private
+ReadOnlyPaths=/var/lib/aistock4a-paper7 /var/lib/aistock4a-filter /var/lib/aistock4a-risk/public /opt/aistock4a-paper7 /opt/aistock4a-filter
+ReadWritePaths=/var/lib/aistock4a-profit/private /var/lib/aistock4a-profit/public

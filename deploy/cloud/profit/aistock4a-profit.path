@@ -1,0 +1,9 @@
+[Unit]
+Description=Reconcile profit protection after the divergence report
+
+[Path]
+PathChanged=/var/lib/aistock4a-filter/public/comparison.json
+Unit=aistock4a-profit.service
+
+[Install]
+WantedBy=multi-user.target

@@ -80,7 +80,7 @@ class FilterDiary(paper.Diary):
         return amount, why
 
 
-def account(sessions, decisions, next_day):
+def account(sessions, decisions, next_day, *, exit_policy=EXITS["d20_trim"]):
     if not sessions or len(sessions) != len(decisions):
         raise ValueError("逐日评测和交易日不一致")
     bench, ctx, core, picks = paper.restore(sessions)
@@ -91,7 +91,7 @@ def account(sessions, decisions, next_day):
                    for r in checks if r["veto"]}
     trace = RiskTrace()
     stats, curve, trades = simulate(Plan("early_one","break",capital=CAPITAL,resize=True,budget=.75),
-            ctx.tapes,ctrl.stream,bench,ctx.days[0],trace=trace,sizing=ctrl,exit_policy=EXITS["d20_trim"])
+            ctx.tapes,ctrl.stream,bench,ctx.days[0],trace=trace,sizing=ctrl,exit_policy=exit_policy)
     held = ctrl.held
     if (abs(sum(r["pnl"] for r in trades+stats["open"])+CAPITAL-ctrl.equity)
             > .01*(len(trades)+len(held)+1)):
