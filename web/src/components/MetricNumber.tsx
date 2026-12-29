@@ -59,8 +59,8 @@ export function MetricNumber({
     return (
       <span
         data-metric-number="true"
-        className={cn('inline-block align-baseline tabular-nums', className)}
-        style={style}
+        className={cn('inline-block align-baseline font-sans tabular-nums', className)}
+        style={{ fontVariantNumeric: 'tabular-nums lining-nums', ...style }}
       >
         {maskText}
       </span>
@@ -71,8 +71,8 @@ export function MetricNumber({
     return (
       <span
         data-metric-number="true"
-        className={cn('inline-block align-baseline tabular-nums', className)}
-        style={style}
+        className={cn('inline-block align-baseline font-sans tabular-nums', className)}
+        style={{ fontVariantNumeric: 'tabular-nums lining-nums', ...style }}
       >
         {fallback}
       </span>
@@ -150,8 +150,8 @@ export function MetricNumber({
   return (
     <span
       data-metric-number="true"
-      className={cn('inline-block align-baseline tabular-nums', className)}
-      style={style}
+      className={cn('inline-block align-baseline font-sans tabular-nums', className)}
+      style={{ fontVariantNumeric: 'tabular-nums lining-nums', ...style }}
     >
       <NumberFlow
         value={displayValue}

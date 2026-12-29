@@ -9,8 +9,8 @@ html.theme-switching *::after {
 
 @theme {
   --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  /* Latin & tabular numerals use warm editorial serif; CJK falls back cleanly to crisp PingFang SC / Hiragino Sans (avoiding wispy Songti SC strokes at small dark-mode sizes) */
-  --font-display: "Iowan Old Style", "New York", Georgia, "Times New Roman", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  /* Crisp modern sans-serif display & tabular numerals (unified with Chinese labels, no book-serif digits) */
+  --font-display: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
   --color-canvas: var(--bg);
   --color-rail: var(--rail-bg);
   --color-panel: var(--panel);
@@ -171,7 +171,8 @@ html[data-theme="dark"] {
     font-family: var(--font-sans);
     font-size: 13px;
     line-height: 1.55;
-    font-variant-numeric: tabular-nums;
+    font-variant-numeric: tabular-nums lining-nums;
+    font-feature-settings: "tnum" 1, "lnum" 1;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }

@@ -648,16 +648,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         nativeLoadingRuleLayer?.backgroundColor = ruleColor.cgColor
 
         if let brand = nativeLoadingBrandLabel {
-            let serif = NSFont(name: "Iowan Old Style Bold", size: 22)
-                ?? NSFont(name: "Georgia-Bold", size: 22)
-                ?? NSFont.systemFont(ofSize: 22, weight: .bold)
+            let displayFont = NSFont.systemFont(ofSize: 22, weight: .bold)
             let attr = NSMutableAttributedString(
                 string: "AIStock",
-                attributes: [.font: serif, .foregroundColor: inkColor]
+                attributes: [.font: displayFont, .foregroundColor: inkColor]
             )
             attr.append(NSAttributedString(
                 string: "4A",
-                attributes: [.font: serif, .foregroundColor: upColor]
+                attributes: [.font: displayFont, .foregroundColor: upColor]
             ))
             brand.attributedStringValue = attr
         }
@@ -912,7 +910,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         .hex-bg{position:fixed;inset:0;pointer-events:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='90' viewBox='0 0 52 90'%3E%3Cpath d='M26 0L52 15V45L26 60L0 45V15Z M26 90L52 75V45 M0 45V75L26 90' fill='none' stroke='%238a8272' stroke-opacity='0.2' stroke-width='0.9'/%3E%3C/svg%3E");background-size:52px 90px;-webkit-mask-image:radial-gradient(circle at 50% 45%,rgba(0,0,0,.85) 0%,rgba(0,0,0,.22) 45%,transparent 75%)}
         .wrap{position:relative;z-index:1;width:100%;max-width:340px;display:flex;flex-direction:column;align-items:center}
         .eyebrow{font-size:10.5px;letter-spacing:.22em;color:var(--muted);margin-bottom:6px}
-        .brand{font-family:"Iowan Old Style","New York",Georgia,"PingFang SC",serif;font-size:24px;font-weight:700;letter-spacing:-.025em;line-height:1;margin-bottom:14px}
+        .brand{font-family:"SF Pro Display",-apple-system,BlinkMacSystemFont,"Helvetica Neue","PingFang SC",sans-serif;font-size:24px;font-weight:700;letter-spacing:-.025em;line-height:1;margin-bottom:14px}
         .brand span{color:var(--up)}
         .candles{display:flex;align-items:flex-end;gap:5px;height:32px;margin:4px 0 14px}
         .c{position:relative;display:flex;align-items:center;justify-content:center;width:4.5px}
@@ -920,7 +918,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         .c i{position:relative;display:block;width:100%;border-radius:1px;background:currentColor;transform-origin:center center;animation:cp 1.2s cubic-bezier(.45,.05,.55,.95) infinite}
         .c.up{color:var(--up)}.c.dn{color:var(--down)}
         @keyframes cp{0%,100%{transform:scaleY(.36);opacity:.42}45%{transform:scaleY(1);opacity:1}}
-        h2{font-family:"Iowan Old Style",Georgia,"PingFang SC",serif;font-size:16px;font-weight:700;letter-spacing:-.01em;margin-bottom:6px}
+        h2{font-family:"SF Pro Display",-apple-system,BlinkMacSystemFont,"Helvetica Neue","PingFang SC",sans-serif;font-size:16px;font-weight:700;letter-spacing:-.01em;margin-bottom:6px}
         p{font-size:12px;color:var(--muted);line-height:1.58;max-width:320px}
         pre{margin-top:12px;width:100%;max-height:164px;overflow:auto;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:2px;padding:9px;font-size:10.5px;line-height:1.48;color:var(--muted);white-space:pre-wrap;word-break:break-all;font-family:ui-monospace,Menlo,monospace}
         .form{width:100%;max-width:300px;margin-top:14px;text-align:left;display:flex;flex-direction:column;gap:10px}
