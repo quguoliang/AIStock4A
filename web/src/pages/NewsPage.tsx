@@ -3,7 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { safeExternalUrl } from '../lib/format';
-import { EmptyState, LoadingBlock, Panel, PanelHeader, useToast } from '../components/ui';
+import { ShuffleText } from '../components/reactbits/Shuffle';
+import { EmptyState, ErrorState, FilterBar, KpiRibbon, LoadingBlock, Panel, PanelHeader, useToast } from '../components/ui';
 import type { NewsDailyResponse, NewsIndexResponse, NewsItem, NewsSourceRef } from '../types/api';
 
 const NEWS_CATS = [
@@ -93,6 +94,7 @@ export function NewsPage({
     queryFn: () => apiFetch<NewsDailyResponse>(`/api/news?date=${encodeURIComponent(activeDay)}`),
     enabled: Boolean(activeDay),
     staleTime: 60_000,
+    placeholderData: (prev) => prev,
   });
 
   const { refetch: refetchDaily } = dailyQ;
@@ -145,14 +147,19 @@ export function NewsPage({
   const watchHits = d?.watch_hits || [];
   const maxHits = Math.max(1, ...watchHits.map((x) => x.count));
 
+  const isRefreshing = idxQ.isFetching || dailyQ.isFetching;
+
   return (
-    <div className="mx-auto max-w-[1640px] space-y-4 px-3.5 py-4 md:px-7">
+    <div className="page-frame space-y-5">
       {/* Top Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-[12.5px] text-muted">
           {d ? (
             <>
-              数据日 <b className="text-ink">{d.date}</b>
+              数据日{' '}
+              <b className="text-ink">
+                <ShuffleText text={d.date} triggerKey={activeDay} duration={0.28} stagger={0.02} />
+              </b>
               {d.window ? ` · ${d.window}` : ''}
               {d.generated_at ? ` · 生成 ${d.generated_at.replace('T', ' ').slice(0, 16)}` : ''}
             </>
@@ -168,7 +175,7 @@ export function NewsPage({
             value={activeDay}
             disabled={!dates.length}
             onChange={(e) => setSelectedDate(e.target.value)}
-            className="h-9 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-ink"
+            className="editorial-select font-medium"
           >
             {dates.length ? (
               dates.map((day) => (
@@ -182,28 +189,33 @@ export function NewsPage({
           </select>
           <button
             type="button"
+            disabled={isRefreshing}
             onClick={() => {
               void idxQ.refetch();
               if (activeDay) void dailyQ.refetch();
               toast('正在重新读取消息文件…');
             }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-metric hover:bg-panel2 hover:text-ink"
+            className="editorial-btn inline-flex h-8 items-center gap-1.5 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink disabled:opacity-60"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${idxQ.isFetching || dailyQ.isFetching ? 'animate-spin' : ''}`} />
-            刷新
+            <RefreshCw className="h-3.5 w-3.5" />
+            {isRefreshing ? '读取中…' : '刷新'}
           </button>
         </div>
       </div>
 
       {idxQ.isError || dailyQ.isError ? (
         <Panel>
-          <EmptyState
-            title="消息简报加载失败"
-            description={
+          <ErrorState
+            title="消息简报读取异常"
+            message={
               (idxQ.error || dailyQ.error) instanceof Error
                 ? (idxQ.error || dailyQ.error)!.message
-                : '请稍后重试'
+                : '暂时无法读取市场消息简报'
             }
+            onRetry={() => {
+              void idxQ.refetch();
+              if (activeDay) void dailyQ.refetch();
+            }}
           />
         </Panel>
       ) : idxQ.isLoading || (Boolean(activeDay) && dailyQ.isLoading && !d) ? (
@@ -213,8 +225,8 @@ export function NewsPage({
       ) : !activeDay ? (
         <Panel>
           <EmptyState
-            title="还没有任何资讯简报"
-            description="自动化任务每 30 分钟检索一次最近的重要资讯（美股 / 美联储 / 美国政府 / 国内政策）并做影响分析；首次运行后本页即有内容，仅保留最近 30 天。"
+            title="暂无市场资讯简报"
+            description="系统每 30 分钟增量检索美股、美联储及国内政策要闻并评估市场影响；首次生成后将在此呈现，保留最近 30 天记录。"
           />
         </Panel>
       ) : (
@@ -222,35 +234,30 @@ export function NewsPage({
           {/* Broadsheet Lead Summary + 5-Column Hairline KPI Ribbon */}
           {d && (
             <Panel>
-              {d.summary && (
-                <div className="mb-4 border-l-2 border-up/75 pl-4 py-1 text-[14px] leading-relaxed text-ink">
-                  <span className="mr-2 font-display text-[12px] font-bold tracking-[0.04em] text-up">
-                    本期结论
-                  </span>
-                  {d.summary}
-                </div>
-              )}
-              <div className="grid grid-cols-2 divide-y sm:grid-cols-5 sm:divide-y-0 sm:divide-x divide-line border-t border-tdline pt-3">
-                {[
-                  { k: '资讯条数', v: items.length, cls: 'text-ink' },
-                  { k: '利多', v: d.counts?.['利多'] || 0, cls: 'text-up' },
-                  { k: '利空', v: d.counts?.['利空'] || 0, cls: 'text-down' },
-                  { k: '命中板块', v: (d.sector_heat || []).length, cls: 'text-ink' },
-                  { k: '命中我的池子', v: watchHits.length, cls: 'text-accent' },
-                ].map((box, bi) => (
-                  <div key={box.k} className={`py-1.5 ${bi === 0 ? 'sm:pr-4' : 'sm:px-4'}`}>
-                    <div className="text-[11px] text-muted">{box.k}</div>
-                    <div className={`mt-0.5 font-display text-[24px] font-bold leading-tight ${box.cls}`}>
-                      {box.v}
-                    </div>
+              <div className="space-y-4">
+                {d.summary && (
+                  <div className="editorial-notice editorial-notice-up text-[14px] text-ink">
+                    <span className="mr-2 font-display text-[12px] font-bold tracking-[0.04em] text-up">
+                      <ShuffleText text="本期结论" triggerKey={activeDay} duration={0.28} stagger={0.02} />
+                    </span>
+                    {d.summary}
                   </div>
-                ))}
+                )}
+                <KpiRibbon
+                  items={[
+                    { label: '资讯条数', value: items.length },
+                    { label: '利多', value: d.counts?.['利多'] || 0, tone: 'up' },
+                    { label: '利空', value: d.counts?.['利空'] || 0, tone: 'down' },
+                    { label: '命中板块', value: (d.sector_heat || []).length },
+                    { label: '命中我的池子', value: watchHits.length, tone: 'accent' },
+                  ]}
+                />
               </div>
             </Panel>
           )}
 
           {/* Main 2-Column Workspace */}
-          <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,0.85fr)]">
+          <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,0.85fr)]">
             {/* Left Feed */}
             <Panel>
               <PanelHeader
@@ -258,68 +265,46 @@ export function NewsPage({
                 hint={`共 ${items.length} 条 · 当前显示 ${shown.length} 条${enCount ? ` · 含英文原文 ${enCount} 条` : ''}`}
               />
 
-              {/* Filters */}
-              <div className="mb-4 space-y-2 border-b border-line pb-3">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="mr-1 text-[11.5px] font-medium text-muted">类别</span>
-                  {availableCats.map(([k, label]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setCat(k)}
-                      className={`rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors ${
-                        cat === k
-                          ? 'border-action bg-action text-action-ink'
-                          : 'border-line bg-panel2 text-metric hover:text-ink'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="mr-1 text-[11.5px] font-medium text-muted">影响</span>
+              {/* Compact Broadsheet Filter Strip */}
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 border-b border-line pb-3">
+                <FilterBar
+                  label="类别"
+                  value={cat}
+                  onChange={setCat}
+                  options={availableCats.map(([k, label]) => ({ value: k, label }))}
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="影响方向"
+                    value={impact}
+                    onChange={(e) => setImpact(e.target.value)}
+                    className="editorial-select !h-7 text-[12px]"
+                  >
                     {NEWS_IMPACTS.map(([k, label]) => (
-                      <button
-                        key={k}
-                        type="button"
-                        onClick={() => setImpact(k)}
-                        className={`rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors ${
-                          impact === k
-                            ? 'border-action bg-action text-action-ink'
-                            : 'border-line bg-panel2 text-metric hover:text-ink'
-                        }`}
-                      >
-                        {label}
-                      </button>
+                      <option key={k} value={k}>
+                        影响：{label}
+                      </option>
                     ))}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="mr-1 text-[11.5px] font-medium text-muted">原文</span>
+                  </select>
+                  <select
+                    aria-label="原文语言"
+                    value={lang}
+                    onChange={(e) => setLang(e.target.value)}
+                    className="editorial-select !h-7 text-[12px]"
+                  >
                     {NEWS_LANGS.map(([k, label]) => (
-                      <button
-                        key={k}
-                        type="button"
-                        onClick={() => setLang(k)}
-                        className={`rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors ${
-                          lang === k
-                            ? 'border-action bg-action text-action-ink'
-                            : 'border-line bg-panel2 text-metric hover:text-ink'
-                        }`}
-                      >
-                        {label}
-                        {k === 'en' ? ` ${enCount}` : ''}
-                      </button>
+                      <option key={k} value={k}>
+                        {k === 'en' ? `${label} (${enCount})` : `语言：${label}`}
+                      </option>
                     ))}
-                  </div>
+                  </select>
                 </div>
               </div>
 
               {dailyQ.isLoading ? (
                 <LoadingBlock variant="feed" label="正在加载当日要闻…" />
               ) : shown.length === 0 ? (
-                <EmptyState title="当前筛选下没有资讯" description="换个类别或影响方向试试。" />
+                <EmptyState title="当前筛选下没有资讯" description="可调整类别或影响方向继续查看。" />
               ) : (
                 <div className="divide-y divide-line">
                   {shown.map((it, idx) => {
@@ -332,7 +317,7 @@ export function NewsPage({
                         className="relative py-4 pl-4 first:pt-1"
                       >
                         <span
-                          className="absolute bottom-4 left-0 top-4 w-[2.5px] first:top-1"
+                          className="absolute bottom-4 left-0 top-4 w-[2px] first:top-1"
                           style={{ background: tone.bar }}
                         />
                         <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
@@ -341,14 +326,14 @@ export function NewsPage({
                           </span>
                           {enSrcs.length > 0 && (
                             <span
-                              className="rounded-[2px] px-1.5 py-0.5 text-[10.5px] font-semibold"
+                              className="rounded-[2px] px-1.5 py-[2px] text-[10.5px] font-semibold leading-none"
                               style={{ color: 'var(--accent)', background: 'var(--tint)' }}
                             >
                               EN 原文
                             </span>
                           )}
                           <span
-                            className="rounded-[2px] px-1.5 py-0.5 text-[10.5px] font-semibold"
+                            className="rounded-[2px] px-1.5 py-[2px] text-[10.5px] font-semibold leading-none"
                             style={{ color: tone.color, background: tone.bg }}
                           >
                             {it.impact || '中性'}
@@ -388,15 +373,15 @@ export function NewsPage({
                         )}
 
                         {it.logic && (
-                          <div className="mt-2.5 rounded-lg bg-panel2 px-3 py-2 text-[12.5px] leading-relaxed text-metric">
+                          <div className="editorial-notice mt-2.5 text-[12.5px]">
                             <b className="mr-2 font-semibold text-ink">传导逻辑</b>
                             {it.logic}
                           </div>
                         )}
 
                         {enSrcs.length > 0 && (
-                          <div className="mt-2.5 rounded-lg border border-tdline bg-panel2/60 p-3">
-                            <div className="flex items-center justify-between text-[11px] font-semibold text-muted">
+                          <div className="mt-2.5 border-l-2 border-accent bg-panel2/30 py-2 pl-3 pr-2">
+                            <div className="flex items-center justify-between text-[11.5px] font-semibold text-muted">
                               <span>EN 原文</span>
                               <span>{it.us_rss_source || enSrcs[0].title || ''}</span>
                             </div>
@@ -424,8 +409,8 @@ export function NewsPage({
                                     if (clickable && s.code) onOpenSector(s.code);
                                     else toast('该板块不在本地申万二级清单，暂不能定位', true);
                                   }}
-                                  className={`inline-flex items-center gap-1 rounded-md border border-line bg-panel2 px-2 py-0.5 text-[11.5px] font-medium ${
-                                    clickable ? 'text-ink hover:border-accent' : 'text-muted opacity-75'
+                                  className={`editorial-btn inline-flex items-center gap-1 border border-line bg-panel2/40 px-2 py-0.5 text-[11.5px] font-medium ${
+                                    clickable ? 'text-ink hover:border-ink' : 'text-muted opacity-75'
                                   }`}
                                 >
                                   <span>{s.name}</span>
@@ -445,7 +430,7 @@ export function NewsPage({
                                   type="button"
                                   title={s.note || ''}
                                   onClick={() => s.code && onOpenStock(s.code)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-accent/25 bg-panel px-2 py-0.5 text-[11.5px] font-medium text-accent hover:bg-panel2"
+                                  className="editorial-btn inline-flex items-center gap-1 border border-accent/35 bg-transparent px-2 py-0.5 text-[11.5px] font-medium text-accent hover:border-accent"
                                 >
                                   <span>{s.name || s.code}</span>
                                   {s.dir && (
@@ -466,13 +451,13 @@ export function NewsPage({
             </Panel>
 
             {/* Right Impact Map */}
-            <div className="space-y-4">
+            <div className="space-y-5">
               <Panel>
                 <PanelHeader title="板块影响热度" hint="净影响 = 利多条数 − 利空条数" />
                 {heat.length === 0 ? (
                   <p className="text-[12.5px] text-muted">本期未标注影响板块</p>
                 ) : (
-                  <div className="space-y-2">
+                  <div className="divide-y divide-tdline">
                     {heat.map((x) => {
                       const col =
                         x.net > 0 ? 'var(--up)' : x.net < 0 ? 'var(--down)' : 'var(--muted)';
@@ -484,12 +469,12 @@ export function NewsPage({
                             if (x.code && (x as { linked?: boolean }).linked !== false) onOpenSector(x.code);
                             else toast('该板块没有本地代码，暂不能定位', true);
                           }}
-                          className="grid w-full grid-cols-[minmax(76px,104px)_1fr_40px_34px] items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] transition-colors hover:bg-panel2"
+                          className="grid w-full grid-cols-[minmax(76px,104px)_1fr_40px_34px] items-center gap-2.5 px-1 py-2 text-left text-[12.5px] transition-colors hover:bg-panel2/60"
                         >
                           <span className="truncate font-medium text-ink">{x.name}</span>
-                          <span className="h-2 overflow-hidden rounded-full bg-panel2">
+                          <span className="h-1 overflow-hidden rounded-[1px] bg-panel2">
                             <span
-                              className="block h-full rounded-full"
+                              className="block h-full rounded-[1px]"
                               style={{
                                 width: `${Math.max(8, (x.count / maxHeat) * 100)}%`,
                                 background: col,
@@ -512,7 +497,7 @@ export function NewsPage({
                 {watchHits.length === 0 ? (
                   <p className="text-[12.5px] text-muted">本期没有命中自选 / 持仓个股</p>
                 ) : (
-                  <div className="space-y-2">
+                  <div className="divide-y divide-tdline">
                     {watchHits.map((x) => {
                       const col =
                         x.net > 0 ? 'var(--up)' : x.net < 0 ? 'var(--down)' : 'var(--muted)';
@@ -522,12 +507,12 @@ export function NewsPage({
                           type="button"
                           title={(x.titles || []).join(' / ')}
                           onClick={() => x.code && onOpenStock(x.code)}
-                          className="grid w-full grid-cols-[minmax(76px,104px)_1fr_40px_34px] items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] transition-colors hover:bg-panel2"
+                          className="grid w-full grid-cols-[minmax(76px,104px)_1fr_40px_34px] items-center gap-2.5 px-1 py-2 text-left text-[12.5px] transition-colors hover:bg-panel2/60"
                         >
                           <span className="truncate font-semibold text-ink">{x.name}</span>
-                          <span className="h-2 overflow-hidden rounded-full bg-panel2">
+                          <span className="h-1 overflow-hidden rounded-[1px] bg-panel2">
                             <span
-                              className="block h-full rounded-full"
+                              className="block h-full rounded-[1px]"
                               style={{
                                 width: `${Math.max(8, (x.count / maxHits) * 100)}%`,
                                 background: col,

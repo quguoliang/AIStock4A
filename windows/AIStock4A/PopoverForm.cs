@@ -24,7 +24,12 @@ internal sealed class PopoverForm : Form
     private readonly Action _updateTrayCallback;
 
     private readonly Panel _borderHost;
+    private readonly Panel _loadingOverlay;
+    private readonly Label _loadingEyebrow;
+    private readonly Label _loadingBrand;
+    private readonly Label _loadingStatus;
     private readonly WebView2 _webView;
+    private readonly System.Windows.Forms.Timer _readyTimeoutTimer;
     private bool _webViewReady;
     private bool _webLoadedRemote;
     private bool _webReady;
@@ -55,22 +60,90 @@ internal sealed class PopoverForm : Form
         TopMost = true;
         KeyPreview = true;
         AutoScaleMode = AutoScaleMode.Dpi;
-        BackColor = Color.FromArgb(28, 29, 33);
+        BackColor = Color.FromArgb(18, 18, 16);
 
         _borderHost = new Panel
         {
             Dock = DockStyle.Fill,
             Padding = new Padding(1),
-            BackColor = Color.FromArgb(48, 52, 62)
+            BackColor = Color.FromArgb(37, 35, 30)
         };
 
         _webView = new WebView2
         {
             Dock = DockStyle.Fill,
-            DefaultBackgroundColor = Color.FromArgb(28, 29, 33)
+            DefaultBackgroundColor = Color.FromArgb(18, 18, 16)
         };
 
+        _loadingOverlay = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(18, 18, 16)
+        };
+        var centerBox = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 5
+        };
+        centerBox.RowStyles.Add(new RowStyle(SizeType.Percent, 44f));
+        centerBox.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        centerBox.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        centerBox.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        centerBox.RowStyles.Add(new RowStyle(SizeType.Percent, 56f));
+
+        _loadingEyebrow = new Label
+        {
+            Text = "量 化 投 研 简 报",
+            AutoSize = false,
+            Height = 20,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Font = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Regular),
+            ForeColor = Color.FromArgb(168, 160, 144)
+        };
+        _loadingBrand = new Label
+        {
+            Text = "AIStock4A",
+            AutoSize = false,
+            Height = 36,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Font = new Font("Georgia", 18f, FontStyle.Bold),
+            ForeColor = Color.FromArgb(243, 239, 230)
+        };
+        _loadingStatus = new Label
+        {
+            Text = "正在载入盘面简报…",
+            AutoSize = false,
+            Height = 24,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Regular),
+            ForeColor = Color.FromArgb(168, 160, 144)
+        };
+        centerBox.Controls.Add(_loadingEyebrow, 0, 1);
+        centerBox.Controls.Add(_loadingBrand, 0, 2);
+        centerBox.Controls.Add(_loadingStatus, 0, 3);
+        _loadingOverlay.Controls.Add(centerBox);
+
+        _readyTimeoutTimer = new System.Windows.Forms.Timer { Interval = 6000 };
+        _readyTimeoutTimer.Tick += (_, _) =>
+        {
+            _readyTimeoutTimer.Stop();
+            if (_webLoadedRemote && !_webReady)
+            {
+                _webLoadedRemote = false;
+                _webReady = false;
+                _lastFallbackSignature = null;
+                RenderFallbackPage();
+            }
+        };
+        FormClosed += (_, _) => _readyTimeoutTimer.Dispose();
+
         _borderHost.Controls.Add(_webView);
+        _borderHost.Controls.Add(_loadingOverlay);
+        _loadingOverlay.BringToFront();
         Controls.Add(_borderHost);
 
         ApplyScaledSize();
@@ -214,8 +287,9 @@ internal sealed class PopoverForm : Form
             }
             else if (_webReady)
             {
-                PushNativeState();
+                HideLoadingOverlay();
                 EvalJs("window.__onPopoverOpen && window.__onPopoverOpen();");
+                PushNativeState();
                 if (!string.IsNullOrEmpty(_pendingTab))
                 {
                     var tab = _pendingTab;
@@ -365,16 +439,45 @@ internal sealed class PopoverForm : Form
     {
         if (_isDarkTheme)
         {
-            BackColor = Color.FromArgb(28, 29, 33);
-            _borderHost.BackColor = Color.FromArgb(48, 52, 62);
-            _webView.DefaultBackgroundColor = Color.FromArgb(28, 29, 33);
+            var bg = Color.FromArgb(18, 18, 16);
+            var border = Color.FromArgb(37, 35, 30);
+            var ink = Color.FromArgb(243, 239, 230);
+            var muted = Color.FromArgb(168, 160, 144);
+            BackColor = bg;
+            _borderHost.BackColor = border;
+            _webView.DefaultBackgroundColor = bg;
+            _loadingOverlay.BackColor = bg;
+            _loadingBrand.ForeColor = ink;
+            _loadingEyebrow.ForeColor = muted;
+            _loadingStatus.ForeColor = muted;
         }
         else
         {
-            BackColor = Color.FromArgb(244, 242, 238);
-            _borderHost.BackColor = Color.FromArgb(216, 211, 204);
-            _webView.DefaultBackgroundColor = Color.FromArgb(244, 242, 238);
+            var bg = Color.FromArgb(246, 243, 236);
+            var border = Color.FromArgb(221, 215, 201);
+            var ink = Color.FromArgb(22, 21, 18);
+            var muted = Color.FromArgb(93, 87, 76);
+            BackColor = bg;
+            _borderHost.BackColor = border;
+            _webView.DefaultBackgroundColor = bg;
+            _loadingOverlay.BackColor = bg;
+            _loadingBrand.ForeColor = ink;
+            _loadingEyebrow.ForeColor = muted;
+            _loadingStatus.ForeColor = muted;
         }
+    }
+
+    private void ShowLoadingOverlay(string status = "正在载入盘面简报…")
+    {
+        _loadingStatus.Text = status;
+        _loadingOverlay.Visible = true;
+        _loadingOverlay.BringToFront();
+    }
+
+    private void HideLoadingOverlay()
+    {
+        _readyTimeoutTimer.Stop();
+        _loadingOverlay.Visible = false;
     }
 
     private async Task InstallAuthUserScriptAsync()
@@ -412,12 +515,14 @@ internal sealed class PopoverForm : Form
     {
         if (!_webViewReady) return;
         await InstallAuthUserScriptAsync();
-        var token = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        var url = $"{_server.Endpoint.BaseUrl}/static/popover.html?v={token}";
+        var url = $"{_server.Endpoint.BaseUrl}/static/popover.html";
         _showingServerConfig = false;
         _webLoadedRemote = true;
         _webReady = false;
         _lastFallbackSignature = null;
+        ShowLoadingOverlay(_server.IsRemote ? "正在连接远程简报…" : "正在载入盘面简报…");
+        _readyTimeoutTimer.Stop();
+        _readyTimeoutTimer.Start();
         _webView.CoreWebView2.Navigate(url);
     }
 
@@ -460,9 +565,14 @@ internal sealed class PopoverForm : Form
     {
         if (!e.IsSuccess && _webLoadedRemote)
         {
+            _readyTimeoutTimer.Stop();
             _webLoadedRemote = false;
             _webReady = false;
             RenderFallbackPage();
+        }
+        else if (!_webLoadedRemote)
+        {
+            HideLoadingOverlay();
         }
     }
 
@@ -489,6 +599,7 @@ internal sealed class PopoverForm : Form
         {
             case "ready":
                 _webReady = true;
+                HideLoadingOverlay();
                 PushNativeState();
                 if (!string.IsNullOrEmpty(_pendingTab))
                 {
@@ -804,29 +915,50 @@ internal sealed class PopoverForm : Form
     {
         if (!_webViewReady) return;
 
+        var themeAttr = _isDarkTheme ? "dark" : "light";
         const string baseCss = """
             *{box-sizing:border-box;margin:0;padding:0}
-            body{height:100vh;background:#1c1d21;color:#eef0f4;font-family:"Segoe UI","Microsoft YaHei UI",sans-serif;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:28px;text-align:center}
-            .logo{width:46px;height:46px;border-radius:12px;background:#141821;border:1px solid rgba(255,255,255,.12);display:grid;place-items:center;margin-bottom:14px}
-            .spin{width:18px;height:18px;border:2px solid rgba(255,255,255,.16);border-top-color:#6c8cff;border-radius:50%;animation:s .8s linear infinite;margin:0 auto 12px}
-            @keyframes s{to{transform:rotate(360deg)}}
-            h2{font-size:15px;font-weight:600;margin-bottom:6px}
-            p{font-size:12px;color:#8a919e;line-height:1.5;max-width:360px}
-            pre{margin-top:14px;width:100%;max-height:180px;overflow:auto;text-align:left;background:#141519;border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:10px;font-size:10.5px;line-height:1.45;color:#c5cbd6;white-space:pre-wrap;word-break:break-all;font-family:Consolas,monospace}
+            html[data-theme="dark"]{--bg:#121210;--panel:#161613;--panel2:#1f1e19;--line:#25231e;--line-strong:#3d3930;--text:#f3efe6;--muted:#a8a090;--up:#ef6c59;--down:#4ab888;--action:#f3efe6;--action-ink:#121210}
+            html[data-theme="light"]{--bg:#f6f3ec;--panel:#faf8f2;--panel2:#eeeae0;--line:#ddd7c9;--line-strong:#686154;--text:#161512;--muted:#5d574c;--up:#b42318;--down:#126b48;--action:#161512;--action-ink:#faf8f2}
+            body{position:relative;height:100vh;background:var(--bg);color:var(--text);font-family:"Segoe UI","Microsoft YaHei UI",sans-serif;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:28px;text-align:center;overflow:hidden}
+            .hex-bg{position:fixed;inset:0;pointer-events:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='90' viewBox='0 0 52 90'%3E%3Cpath d='M26 0L52 15V45L26 60L0 45V15Z M26 90L52 75V45 M0 45V75L26 90' fill='none' stroke='%238a8272' stroke-opacity='0.2' stroke-width='0.9'/%3E%3C/svg%3E");background-size:52px 90px;mask-image:radial-gradient(circle at 50% 45%,rgba(0,0,0,.85) 0%,rgba(0,0,0,.22) 45%,transparent 75%)}
+            .wrap{position:relative;z-index:1;width:100%;max-width:340px;display:flex;flex-direction:column;align-items:center}
+            .eyebrow{font-size:10.5px;letter-spacing:.22em;color:var(--muted);margin-bottom:6px}
+            .brand{font-family:Georgia,"Microsoft YaHei UI",serif;font-size:24px;font-weight:700;letter-spacing:-.025em;line-height:1;margin-bottom:14px}
+            .brand span{color:var(--up)}
+            .candles{display:flex;align-items:flex-end;gap:5px;height:32px;margin:4px 0 14px}
+            .c{position:relative;display:flex;align-items:center;justify-content:center;width:4.5px}
+            .c::before{content:'';position:absolute;top:0;bottom:0;width:1px;background:currentColor;opacity:.34}
+            .c i{position:relative;display:block;width:100%;border-radius:1px;background:currentColor;transform-origin:center center;animation:cp 1.2s cubic-bezier(.45,.05,.55,.95) infinite}
+            .c.up{color:var(--up)}.c.dn{color:var(--down)}
+            @keyframes cp{0%,100%{transform:scaleY(.36);opacity:.42}45%{transform:scaleY(1);opacity:1}}
+            h2{font-family:Georgia,"Microsoft YaHei UI",serif;font-size:16px;font-weight:700;margin-bottom:6px}
+            p{font-size:12px;color:var(--muted);line-height:1.58;max-width:320px}
+            pre{margin-top:12px;width:100%;max-height:164px;overflow:auto;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:2px;padding:9px;font-size:10.5px;line-height:1.48;color:var(--muted);white-space:pre-wrap;word-break:break-all;font-family:Consolas,monospace}
             .form{width:100%;max-width:300px;margin-top:14px;text-align:left;display:flex;flex-direction:column;gap:9px}
-            label{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:#8a919e}
-            input{height:34px;padding:0 10px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:#141519;color:#eef0f4;font-size:12.5px;outline:none;width:100%}
-            input:focus{border-color:#6c8cff}
-            .err{min-height:16px;font-size:11.5px;color:#f05252;line-height:1.4;text-align:left}
-            .btns{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:14px}
-            button{height:30px;padding:0 12px;border-radius:7px;border:1px solid rgba(255,255,255,.12);background:#262932;color:#eef0f4;font-size:12px;cursor:pointer}
-            button.primary{background:rgba(108,140,255,.22);border-color:rgba(108,140,255,.48);color:#9eb4ff;font-weight:500}
+            label{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:var(--muted)}
+            input{height:34px;padding:0 10px;border-radius:2px;border:1px solid var(--line);background:var(--panel);color:var(--text);font-size:12.5px;outline:none;width:100%}
+            input:focus{border-color:var(--line-strong)}
+            .err{min-height:16px;font-size:11.5px;color:var(--up);line-height:1.4;text-align:left}
+            .btns{display:flex;flex-wrap:wrap;justify-content:center;gap:7px;margin-top:14px}
+            button{height:30px;padding:0 12px;border-radius:2px;border:1px solid var(--line);background:var(--panel);color:var(--text);font-size:12px;cursor:pointer}
+            button:hover{background:var(--panel2);border-color:var(--line-strong)}
+            button.primary{background:var(--action);border-color:var(--action);color:var(--action-ink);font-weight:600}
             button.full{width:100%;height:34px}
-            button:disabled{opacity:.6;cursor:wait}
-            button.danger{color:#f05252}
+            button:disabled{opacity:.55;cursor:wait}
+            button.danger{color:var(--up)}
             """;
 
-        const string logoSvg = "<div class=\"logo\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\"><path d=\"M3 16.5L9 10.5L13 14.5L21 6.5\" stroke=\"#ef4444\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></div>";
+        const string logoSvg = "<div class=\"eyebrow\">量化投研简报</div><div class=\"brand\">AIStock<span>4A</span></div>";
+        const string candleLoader = """
+            <div class="candles" aria-hidden="true">
+              <span class="c dn" style="height:18px"><i style="height:9px;animation-delay:0ms"></i></span>
+              <span class="c up" style="height:22px"><i style="height:12px;animation-delay:110ms"></i></span>
+              <span class="c dn" style="height:17px"><i style="height:8px;animation-delay:220ms"></i></span>
+              <span class="c up" style="height:25px"><i style="height:14px;animation-delay:330ms"></i></span>
+              <span class="c up" style="height:29px"><i style="height:16px;animation-delay:440ms"></i></span>
+            </div>
+            """;
 
         string modeTag;
         string bodyHtml;
@@ -933,7 +1065,7 @@ internal sealed class PopoverForm : Form
 
             bodyHtml = $"""
                 {logoSvg}
-                {(isErr ? string.Empty : "<div class=\"spin\"></div>")}
+                {(isErr ? string.Empty : candleLoader)}
                 <h2>{EscapeHtml(title)}</h2>
                 <p>{EscapeHtml(detail)}</p>
                 {(string.IsNullOrEmpty(tail) ? string.Empty : $"<pre>{EscapeHtml(tail)}</pre>")}
@@ -947,13 +1079,21 @@ internal sealed class PopoverForm : Form
             extraJs = string.Empty;
         }
 
-        if (_lastFallbackSignature == modeTag && !_webLoadedRemote) return;
-        _lastFallbackSignature = modeTag;
+        var fullSig = $"{themeAttr}|{modeTag}";
+        if (_lastFallbackSignature == fullSig && !_webLoadedRemote)
+        {
+            HideLoadingOverlay();
+            return;
+        }
+        _lastFallbackSignature = fullSig;
 
         var html = $$"""
             <!DOCTYPE html>
-            <html lang="zh-CN"><head><meta charset="utf-8"><style>{{baseCss}}</style></head><body>
+            <html lang="zh-CN" data-theme="{{themeAttr}}"><head><meta charset="utf-8"><style>{{baseCss}}</style></head><body>
+            <div class="hex-bg" aria-hidden="true"></div>
+            <div class="wrap">
             {{bodyHtml}}
+            </div>
             <script>
             function send(a,extra){
               var msg=Object.assign({action:a},extra||{});

@@ -3,8 +3,19 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, BookOpen, Search } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { dirClass, fmtNum, fmtPct } from '../lib/format';
-import { EmptyState, LoadingBlock, Panel, PanelHeader, SegmentedControl, StageBadge } from '../components/ui';
+import {
+  EmptyState,
+  ErrorState,
+  FilterBar,
+  LoadingBlock,
+  Panel,
+  PanelHeader,
+  SegmentedControl,
+  StageBadge,
+} from '../components/ui';
 import { KlineChart } from '../components/KlineChart';
+import { ShuffleText } from '../components/reactbits/Shuffle';
+import { MetricNumber, MetricNumberGroup } from '../components/MetricNumber';
 import type {
   MemberIndexEntry,
   SectorMembersResponse,
@@ -150,145 +161,146 @@ export function SectorPage({
   const quoteCount = sectors.filter((s) => s.data_status === 'ok' || s.data_status === 'quote_only').length;
 
   return (
-    <div className="mx-auto max-w-[1680px] space-y-4 px-3.5 py-4 md:px-7">
+    <div className="page-frame space-y-5">
       {/* Stage Transition Highlights */}
       <Panel>
         <PanelHeader
           title="阶段变化重点区"
-          hint="S1/S1末 → S2 系列 = 突破（买点候选） · 点击直达对应行业"
+          hint="S1/S1末 → S2 突破为买点候选 · 点击直达对应行业"
         />
         {transitionsQ.isLoading ? (
           <LoadingBlock compact label="正在加载近期阶段切换…" />
         ) : transitions.length === 0 ? (
           <p className="text-[12.5px] text-muted">最近无阶段切换</p>
         ) : (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            {transitions.map((t) => (
-              <button
-                key={`${t.code}-${t.date}`}
-                type="button"
-                onClick={() => {
-                  setStageFilter('all');
-                  setSubFilter('all');
-                  setSelectedCode(t.code);
-                  setRightMode('chart');
-                }}
-                className={`rounded-xl border p-3 text-left transition-all hover:-translate-y-0.5 ${
-                  t.hl
-                    ? 'border-up/35 bg-up/5 hover:border-up/60'
-                    : 'border-tdline bg-panel2 hover:border-line'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="truncate font-semibold text-[13.5px] text-ink">{t.name}</span>
-                  {t.hl && (
-                    <span
-                      className="rounded px-1.5 py-0.5 text-[10px] font-semibold"
-                      style={{ color: 'var(--up)', background: 'var(--up-bg)' }}
-                    >
-                      突破
+          <div className="border-y border-line">
+            <div className="grid grid-cols-1 gap-px bg-tdline sm:grid-cols-2 lg:grid-cols-4">
+              {transitions.map((t) => (
+                <button
+                  key={`${t.code}-${t.date}`}
+                  type="button"
+                  onClick={() => {
+                    setStageFilter('all');
+                    setSubFilter('all');
+                    setSelectedCode(t.code);
+                    setRightMode('chart');
+                  }}
+                  className={`bg-canvas/75 px-3.5 py-2.5 text-left transition-colors hover:bg-panel2/80 ${
+                    t.hl ? 'border-l-2 border-l-up' : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate font-semibold text-[13.5px] text-ink">{t.name}</span>
+                    {t.hl && (
+                      <span
+                        className="shrink-0 rounded-[2px] px-1.5 py-0.5 text-[10.5px] font-semibold"
+                        style={{ color: 'var(--up)', background: 'var(--up-bg)' }}
+                      >
+                        突破
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-1 text-[12px] font-medium">
+                    <span style={{ color: STAGE_COLORS[t.frm_stage || 1] || 'var(--muted)' }}>
+                      {t.frm || '起点'}
                     </span>
-                  )}
-                </div>
-                <div className="mt-1 text-[12px] font-medium">
-                  <span style={{ color: STAGE_COLORS[t.frm_stage || 1] || 'var(--muted)' }}>
-                    {t.frm || '起点'}
-                  </span>
-                  <span className="mx-1 text-muted">→</span>
-                  <span style={{ color: STAGE_COLORS[t.to_stage || 2] || 'var(--ink)' }}>
-                    {t.to}
-                  </span>
-                </div>
-                <div className="mt-0.5 text-[11px] text-muted">
-                  {t.date} · 收 {fmtNum(t.close, 2)}
-                </div>
-              </button>
-            ))}
+                    <span className="mx-1 text-muted">→</span>
+                    <span style={{ color: STAGE_COLORS[t.to_stage || 2] || 'var(--ink)' }}>
+                      {t.to}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-[11.5px] text-muted tabular-nums">
+                    {t.date} · 收 {fmtNum(t.close, 2)}
+                  </div>
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </Panel>
 
       {/* Main Split Workspace */}
-      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,1.15fr)]">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(485px,1.05fr)_minmax(0,1.15fr)]">
         {/* Left: 124 Industry Table */}
         <Panel>
           <PanelHeader
             title="申万二级行业 · 温斯坦阶段"
-            hint={`共 ${sectors.length} 个 · 同日收盘 ${quoteCount} 个 · 阶段可用 ${okCount} 个`}
+            hint={
+              <MetricNumberGroup>
+                <span className="inline-flex flex-wrap items-center gap-1">
+                  共 <MetricNumber value={sectors.length} mode="int" digits={0} /> 个 · 同日收盘{' '}
+                  <MetricNumber value={quoteCount} mode="int" digits={0} /> 个 · 阶段可用{' '}
+                  <MetricNumber value={okCount} mode="int" digits={0} /> 个
+                </span>
+              </MetricNumberGroup>
+            }
           />
 
-          <div className="mb-3 space-y-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 text-[11.5px] font-medium text-muted">阶段</span>
-              {[
-                ['all', '全部阶段'],
-                ['2', 'Stage 2'],
-                ['1', 'Stage 1'],
-                ['3', 'Stage 3'],
-                ['4', 'Stage 4'],
-              ].map(([k, lbl]) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setStageFilter(k)}
-                  className={`rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors ${
-                    stageFilter === k
-                      ? 'border-action bg-action text-action-ink'
-                      : 'border-line bg-panel2 text-metric hover:text-ink'
-                  }`}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
+          <div className="mb-3 space-y-2.5">
+            <FilterBar
+              label="阶段"
+              value={stageFilter}
+              onChange={setStageFilter}
+              options={[
+                { value: 'all', label: '全部' },
+                { value: '2', label: 'S2' },
+                { value: '1', label: 'S1' },
+                { value: '3', label: 'S3' },
+                { value: '4', label: 'S4' },
+              ]}
+            />
 
-            {subOptions.length > 1 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-[11.5px] font-medium text-muted">细分态</span>
-                {subOptions.map((sub) => (
-                  <button
-                    key={sub}
-                    type="button"
-                    onClick={() => setSubFilter(sub)}
-                    className={`rounded-lg border px-2 py-0.5 text-[11.5px] font-medium transition-colors ${
-                      subFilter === sub
-                        ? 'border-action bg-action text-action-ink'
-                        : 'border-line bg-panel2 text-metric hover:text-ink'
-                    }`}
+            <div className="flex flex-wrap items-center gap-2">
+              {subOptions.length > 1 && (
+                <div className="flex items-center gap-1.5">
+                  <label htmlFor="sector-sub-filter" className="text-[11.5px] font-medium text-muted whitespace-nowrap">
+                    细分态
+                  </label>
+                  <select
+                    id="sector-sub-filter"
+                    value={subFilter}
+                    onChange={(e) => setSubFilter(e.target.value)}
+                    className="editorial-select"
                   >
-                    {sub === 'all' ? '全部' : sub}
-                  </button>
-                ))}
-              </div>
-            )}
+                    {subOptions.map((sub) => (
+                      <option key={sub} value={sub}>
+                        {sub === 'all' ? '全部细分态' : sub}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="搜行业名称 / 代码…"
-                className="h-8 w-full rounded-lg border border-line bg-panel2 pl-8 pr-3 text-[12.5px] text-ink outline-none focus:border-ink"
-              />
+              <div className="relative min-w-[160px] flex-1">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="搜行业名称 / 代码…"
+                  style={{ paddingLeft: 30, paddingRight: 12 }}
+                  className="editorial-input h-8 w-full text-[12.5px]"
+                />
+              </div>
             </div>
           </div>
 
           {sectorsQ.isLoading ? (
             <LoadingBlock variant="table" label="正在加载申万二级行业…" />
           ) : sectorsQ.isError ? (
-            <EmptyState
+            <ErrorState
               title="行业列表加载失败"
-              description={sectorsQ.error instanceof Error ? sectorsQ.error.message : ''}
+              message={sectorsQ.error instanceof Error ? sectorsQ.error.message : '请检查服务状态'}
+              onRetry={() => void sectorsQ.refetch()}
             />
           ) : (
             <div className="overflow-x-auto max-h-[560px]">
-              <table className="w-full min-w-[480px] border-collapse text-[12px]">
-                <thead className="sticky top-0 z-10 bg-panel2 text-[11px] font-semibold text-muted">
+              <table className="w-full min-w-[460px] border-collapse text-[12px] tabular-nums">
+                <thead className="sticky top-0 z-10 border-b border-line bg-canvas text-[11px] font-semibold text-muted">
                   <tr>
                     <th
                       onClick={() => clickSort('name')}
-                      className="cursor-pointer rounded-l-lg px-2 py-2 text-left hover:text-ink whitespace-nowrap"
+                      className="cursor-pointer px-1.5 py-2 text-left hover:text-ink whitespace-nowrap"
                     >
                       行业{sortArrow('name')}
                     </th>
@@ -317,7 +329,7 @@ export function SectorPage({
                     >
                       斜率{sortArrow('slope_5w')}
                     </th>
-                    <th className="rounded-r-lg px-1.5 py-2 text-right whitespace-nowrap">成分股</th>
+                    <th className="px-1.5 py-2 text-right whitespace-nowrap">成分股</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-tdline">
@@ -343,34 +355,38 @@ export function SectorPage({
                             setRightMode('chart');
                           }}
                           className={`cursor-pointer transition-colors ${
-                            active ? 'bg-panel2 ring-1 ring-inset ring-accent/40' : 'hover:bg-panel2/60'
+                            active ? 'bg-panel2/80' : 'hover:bg-panel2/55'
                           }`}
                         >
-                          <td className="px-2.5 py-2 font-semibold text-ink whitespace-nowrap">
+                          <td
+                            className={`px-1.5 py-2 font-semibold text-ink whitespace-nowrap ${
+                              active ? 'border-l-2 border-l-ink pl-2' : ''
+                            }`}
+                          >
                             {s.name}
                           </td>
-                          <td className="px-2 py-2 whitespace-nowrap">
+                          <td className="px-1.5 py-2 whitespace-nowrap">
                             {s.stage ? (
                               <StageBadge stage={s.stage} sub={s.sub} confirmed={s.sub_confirmed} />
                             ) : (
-                              <span className="text-[11px] text-muted">
+                              <span className="text-[11.5px] text-muted">
                                 {s.data_status === 'quote_only' ? '历史不足' : '待快照'}
                               </span>
                             )}
                           </td>
-                          <td className="px-2 py-2 text-right text-[11.5px] text-muted whitespace-nowrap">
+                          <td className="px-1.5 py-2 text-right text-[11.5px] text-muted whitespace-nowrap">
                             {s.changed || '—'}
                           </td>
-                          <td className={`px-2 py-2 text-right font-semibold whitespace-nowrap ${dirClass(s.chg)}`}>
+                          <td className={`px-1.5 py-2 text-right font-semibold whitespace-nowrap ${dirClass(s.chg)}`}>
                             {fmtPct(s.chg)}
                           </td>
-                          <td className={`px-2 py-2 text-right font-semibold whitespace-nowrap ${dirClass(s.rs60)}`}>
+                          <td className={`px-1.5 py-2 text-right font-semibold whitespace-nowrap ${dirClass(s.rs60)}`}>
                             {fmtNum(s.rs60, 1)}
                           </td>
-                          <td className={`px-2 py-2 text-right whitespace-nowrap ${dirClass(s.slope_5w)}`}>
+                          <td className={`px-1.5 py-2 text-right whitespace-nowrap ${dirClass(s.slope_5w)}`}>
                             {fmtPct(s.slope_5w)}
                           </td>
-                          <td className="px-2 py-2 text-right whitespace-nowrap">
+                          <td className="px-1.5 py-2 text-right whitespace-nowrap">
                             <button
                               type="button"
                               onClick={(e) => {
@@ -379,7 +395,7 @@ export function SectorPage({
                                 setRightMode('members');
                                 setMemberStage('all');
                               }}
-                              className="rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] font-medium text-metric hover:border-accent hover:text-ink"
+                              className="editorial-btn inline-flex items-center whitespace-nowrap border border-line bg-transparent px-2 py-0.5 text-[11.5px] font-medium text-metric hover:border-ink hover:text-ink"
                             >
                               {btnText}
                             </button>
@@ -395,16 +411,23 @@ export function SectorPage({
         </Panel>
 
         {/* Right: Sector K-Line & Constituents Panel */}
-        <Panel className="space-y-4 xl:sticky xl:top-[76px]">
+        <Panel className="space-y-4 lg:sticky lg:top-[76px]">
           {sectorsQ.isLoading && !activeSector ? (
             <LoadingBlock variant="chart" label="正在绘制行业 K 线…" />
           ) : !activeSector ? (
-            <EmptyState title="请选择左侧行业" description="点击行业查看趋势 K 线，点击「成分股」下钻查看行业内各股温斯坦阶段。" />
+            <EmptyState ambient title="请选择左侧行业" description="点击行业查看趋势 K 线，点击「成分股」下钻查看行业内各股温斯坦阶段。" />
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-tdline pb-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-display text-[19px] font-bold text-ink">{activeSector.name}</h2>
+                  <ShuffleText
+                    tag="h2"
+                    text={activeSector.name}
+                    triggerKey={activeSector.code}
+                    duration={0.28}
+                    stagger={0.02}
+                    className="font-display text-[19px] font-bold text-ink"
+                  />
                   {activeSector.stage && (
                     <StageBadge
                       stage={activeSector.stage}
@@ -412,10 +435,13 @@ export function SectorPage({
                       confirmed={activeSector.sub_confirmed}
                     />
                   )}
-                  <span className="text-[12px] text-muted">
-                    RS60 {fmtNum(activeSector.rs60, 1)} · 距年线 {fmtPct(activeSector.dev250)} · 斜率{' '}
-                    {fmtPct(activeSector.slope_5w)}
-                  </span>
+                  <MetricNumberGroup>
+                    <span className="text-[12px] text-muted tabular-nums">
+                      RS60 <MetricNumber value={activeSector.rs60} mode="number" digits={1} /> · 距年线{' '}
+                      <MetricNumber value={activeSector.dev250} mode="pct" digits={2} /> · 斜率{' '}
+                      <MetricNumber value={activeSector.slope_5w} mode="pct" digits={2} />
+                    </span>
+                  </MetricNumberGroup>
                 </div>
                 <SegmentedControl
                   value={rightMode}
@@ -438,54 +464,44 @@ export function SectorPage({
               ) : membersQ.isLoading ? (
                 <LoadingBlock variant="table" label={`正在加载「${activeSector.name}」成分股…`} />
               ) : membersQ.isError ? (
-                <EmptyState
+                <ErrorState
                   title="成分股加载失败"
-                  description={membersQ.error instanceof Error ? membersQ.error.message : ''}
+                  message={membersQ.error instanceof Error ? membersQ.error.message : '请稍后重试'}
+                  onRetry={() => void membersQ.refetch()}
                 />
               ) : (
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {[
-                        ['all', `全部 ${membersQ.data?.members?.length || 0}`],
-                        ['2', `S2 (${membersQ.data?.dist?.['2'] || 0})`],
-                        ['1', `S1 (${membersQ.data?.dist?.['1'] || 0})`],
-                        ['3', `S3 (${membersQ.data?.dist?.['3'] || 0})`],
-                        ['4', `S4 (${membersQ.data?.dist?.['4'] || 0})`],
-                      ].map(([k, lbl]) => (
-                        <button
-                          key={k}
-                          type="button"
-                          onClick={() => setMemberStage(k)}
-                          className={`rounded-lg border px-2 py-0.5 text-[11.5px] font-medium ${
-                            memberStage === k
-                              ? 'border-action bg-action text-action-ink'
-                              : 'border-line bg-panel2 text-metric hover:text-ink'
-                          }`}
-                        >
-                          {lbl}
-                        </button>
-                      ))}
-                    </div>
+                    <FilterBar
+                      value={memberStage}
+                      onChange={setMemberStage}
+                      options={[
+                        { value: 'all', label: `全部 ${membersQ.data?.members?.length || 0}` },
+                        { value: '2', label: `S2 (${membersQ.data?.dist?.['2'] || 0})` },
+                        { value: '1', label: `S1 (${membersQ.data?.dist?.['1'] || 0})` },
+                        { value: '3', label: `S3 (${membersQ.data?.dist?.['3'] || 0})` },
+                        { value: '4', label: `S4 (${membersQ.data?.dist?.['4'] || 0})` },
+                      ]}
+                    />
                     <span className="text-[11.5px] text-muted">
                       数据日 {membersQ.data?.sector_as_of || '—'}
                     </span>
                   </div>
 
                   <div className="overflow-x-auto max-h-[460px]">
-                    <table className="w-full min-w-[500px] border-collapse text-[12.5px]">
-                      <thead className="sticky top-0 bg-panel2 text-[11px] font-semibold text-muted">
+                    <table className="editorial-table min-w-[500px]">
+                      <thead className="sticky top-0 z-10">
                         <tr>
-                          <th className="px-2 py-2 text-left">股票</th>
-                          <th className="px-2 py-2 text-left">阶段</th>
-                          <th className="px-2 py-2 text-right">现价</th>
-                          <th className="px-2 py-2 text-right">涨跌</th>
-                          <th className="px-2 py-2 text-right">RS60</th>
-                          <th className="px-2 py-2 text-right">关键点</th>
-                          <th className="px-2 py-2 text-right">操作</th>
+                          <th>股票</th>
+                          <th>阶段</th>
+                          <th className="text-right">现价</th>
+                          <th className="text-right">涨跌</th>
+                          <th className="text-right">RS60</th>
+                          <th className="text-right">关键点</th>
+                          <th className="text-right">操作</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-tdline">
+                      <tbody>
                         {visibleMembers.length === 0 ? (
                           <tr>
                             <td colSpan={7} className="py-10 text-center text-muted">
@@ -497,39 +513,39 @@ export function SectorPage({
                             <tr
                               key={m.code}
                               onClick={() => onOpenStock(m.code)}
-                              className="cursor-pointer hover:bg-panel2/70"
+                              className="cursor-pointer"
                             >
-                              <td className="px-2 py-2">
+                              <td>
                                 <div className="font-semibold text-ink">{m.name}</div>
-                                <div className="text-[11px] text-muted">{m.code}</div>
+                                <div className="text-[11.5px] text-muted">{m.code}</div>
                               </td>
-                              <td className="px-2 py-2 whitespace-nowrap">
+                              <td className="whitespace-nowrap">
                                 {m.stage ? (
                                   <StageBadge stage={m.stage} sub={m.sub} confirmed={m.sub_confirmed} />
                                 ) : (
                                   '—'
                                 )}
                               </td>
-                              <td className={`px-2 py-2 text-right font-semibold ${dirClass(m.chg)}`}>
+                              <td className={`text-right font-semibold ${dirClass(m.chg)}`}>
                                 {fmtNum(m.price ?? m.close, 2)}
                               </td>
-                              <td className={`px-2 py-2 text-right font-semibold ${dirClass(m.chg)}`}>
+                              <td className={`text-right font-semibold ${dirClass(m.chg)}`}>
                                 {fmtPct(m.chg)}
                               </td>
-                              <td className={`px-2 py-2 text-right ${dirClass(m.rs60)}`}>
+                              <td className={`text-right ${dirClass(m.rs60)}`}>
                                 {fmtNum(m.rs60, 1)}
                               </td>
-                              <td className="px-2 py-2 text-right text-metric">
+                              <td className="text-right text-metric">
                                 {fmtNum(m.pivot, 2)}
                               </td>
-                              <td className="px-2 py-2 text-right whitespace-nowrap">
+                              <td className="text-right whitespace-nowrap">
                                 <button
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     onOpenAI({ code: m.code, name: m.name });
                                   }}
-                                  className="editorial-btn inline-flex items-center gap-1 border border-line px-2 py-0.5 text-[11px] font-medium text-metric hover:border-ink hover:text-ink"
+                                  className="editorial-btn inline-flex items-center gap-1 border border-line px-2 py-0.5 text-[11.5px] font-medium text-metric hover:border-ink hover:text-ink"
                                 >
                                   <BookOpen className="h-3 w-3" />
                                   研判
@@ -540,7 +556,7 @@ export function SectorPage({
                                     e.stopPropagation();
                                     onOpenStock(m.code);
                                   }}
-                                  className="ml-1 inline-flex items-center rounded-md border border-line bg-panel px-1.5 py-0.5 text-[11px] text-metric hover:text-ink"
+                                  className="editorial-btn ml-1 inline-flex items-center border border-line bg-transparent px-1.5 py-0.5 text-[11.5px] text-metric hover:border-ink hover:text-ink"
                                   title="打开深度档案"
                                 >
                                   <ArrowUpRight className="h-3 w-3" />

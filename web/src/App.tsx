@@ -6,6 +6,8 @@ import { LoadingBlock, ToastProvider } from './components/ui';
 import { AppShell, NAV_ITEMS } from './components/AppShell';
 import { AuthModal } from './components/AuthModal';
 import { AiDrawer } from './components/AiDrawer';
+import { HexagonBackground } from './components/animate-ui/HexagonBackground';
+import { ShuffleText } from './components/reactbits/Shuffle';
 import type { NavTabId } from './types/api';
 
 const MarketPage = lazy(() => import('./pages/MarketPage').then((m) => ({ default: m.MarketPage })));
@@ -78,7 +80,7 @@ function parseUrlState(): {
 
 function PageLoader() {
   return (
-    <div className="mx-auto max-w-[1640px] px-4 py-5 md:px-8">
+    <div className="page-frame">
       <div className="desk-card py-5">
         <LoadingBlock variant="split" label="正在载入投研模块…" />
       </div>
@@ -196,6 +198,33 @@ function WorkspaceApp() {
 
   const canRenderWorkspace = authReady && (!authRequired || isLoggedIn);
 
+  useEffect(() => {
+    const dismissSplash = () => {
+      const el = document.getElementById('boot-splash');
+      if (!el || el.dataset.dismissed === '1') return;
+      el.dataset.dismissed = '1';
+      el.classList.add('is-ready');
+      window.setTimeout(() => {
+        el.remove();
+        document.getElementById('boot-splash-style')?.remove();
+      }, 280);
+    };
+
+    if (authReady) {
+      let raf2 = 0;
+      const raf1 = window.requestAnimationFrame(() => {
+        raf2 = window.requestAnimationFrame(dismissSplash);
+      });
+      return () => {
+        window.cancelAnimationFrame(raf1);
+        if (raf2) window.cancelAnimationFrame(raf2);
+      };
+    }
+
+    const fallbackTimer = window.setTimeout(dismissSplash, 1600);
+    return () => window.clearTimeout(fallbackTimer);
+  }, [authReady]);
+
   return (
     <AppShell
       activeTab={activeTab}
@@ -205,21 +234,27 @@ function WorkspaceApp() {
       onOpenAI={openAI}
     >
       {!canRenderWorkspace ? (
-        <div className="mx-auto flex min-h-[60vh] max-w-[460px] flex-col items-center justify-center px-6 text-center">
-          <div className="desk-card w-full p-8">
+        <div className="relative overflow-hidden mx-auto flex min-h-[60vh] w-full flex-col items-center justify-center px-6 text-center">
+          <HexagonBackground tone="subtle" fade="radial" hexagonSize={56} interactive />
+          <div className="desk-card relative z-10 w-full max-w-[460px] bg-panel/90 p-8">
             <h2 className="font-display text-[18px] font-bold text-ink">
-              {authReady ? '请先登录工作台' : '正在核验登录状态…'}
+              <ShuffleText
+                text={authReady ? '需要登录工作台' : '正在核验登录状态'}
+                triggerKey={authReady ? 'ready' : 'checking'}
+                duration={0.3}
+                stagger={0.02}
+              />
             </h2>
             <p className="mt-2 text-[13px] text-muted">
               {authReady
-                ? '当前实例已启用访问鉴权，完成登录后将自动加载行情与研究数据。'
-                : '稍候片刻，正在连接服务接口。'}
+                ? '当前实例已启用访问鉴权，请登录后查看行情与研究数据。'
+                : '正在连接服务端接口，请稍候。'}
             </p>
             {authReady && (
               <button
                 type="button"
                 onClick={openLoginModal}
-                className="mt-5 h-9 rounded-[10px] bg-action px-5 text-[13px] font-semibold text-action-ink"
+                className="editorial-btn mt-5 h-9 bg-action px-5 text-[13px] font-semibold text-action-ink hover:opacity-90"
               >
                 立即登录
               </button>

@@ -10,20 +10,20 @@
 .kl-head strong,.kl-head b,.kl-foot b,.kl-event strong {font-weight:600;color:var(--text)}
 .kl-quote strong,.kl-quote b {font-size:13px}
 .kl-stage {color:var(--accent)}
-.kl-head button,.kl-foot button,.kl-history select {font:inherit;color:inherit;white-space:nowrap;background:transparent;border:0;border-radius:5px;cursor:pointer;padding:4px 9px;min-height:30px}
+.kl-head button,.kl-foot button,.kl-history select {font:inherit;color:inherit;white-space:nowrap;background:transparent;border:0;border-radius:2px;cursor:pointer;padding:4px 9px;min-height:30px}
 .kl-mas {gap:18px;padding-top:2px}
-.kl-mas button {display:flex;align-items:center;gap:6px;color:var(--ink);border-bottom:2px solid var(--ink);border-radius:0;padding:2px 0}
+.kl-mas button {display:flex;align-items:center;gap:6px;color:var(--text);border-bottom:2px solid var(--text);border-radius:0;padding:2px 0}
 .kl-mas button[aria-pressed=false] {border-color:transparent;color:var(--muted);text-decoration:line-through}
 .kl-mas button b {color:inherit}
 .kl-tools {gap:2px;border-top:1px solid var(--line);padding:5px 0 3px}
 .kl-tools button:last-child,.kl-caption button {margin-left:auto}
-.kl-foot button:hover,.kl-tools button[aria-pressed=true],.kl-mas button:hover {background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
+.kl-foot button:hover,.kl-tools button[aria-pressed=true],.kl-mas button:hover {background:var(--tint);color:var(--accent)}
 .kl-tools button[aria-pressed=true] {font-weight:650}
 .kl-risk,.kl-ind,.kl-history,.kl-returns {flex-wrap:wrap;row-gap:4px}
 .kl-risk:not(:empty),.kl-history:not(:empty),.kl-ind:not(:empty) {padding:5px 0}
-.kl-history select,.kl-history button {background:var(--panel);border:1px solid var(--line);color:var(--accent)}
-.kl-details {padding:4px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);max-height:190px;overflow:auto;overflow-wrap:anywhere}
-.kl-event {border-top:1px solid var(--line);padding:7px 0;line-height:1.7}
+.kl-history select,.kl-history button {background:var(--panel);border:1px solid var(--line);border-radius:2px;color:var(--accent)}
+.kl-details {padding:6px 10px;border:1px solid var(--line);border-radius:2px;background:var(--panel);max-height:190px;overflow:auto;overflow-wrap:anywhere}
+.kl-event {border-top:1px solid var(--tdline);padding:7px 0;line-height:1.7}
 .kl-returns {gap:9px}
 html.kl-full,html.kl-full body {overflow:hidden}
 html.kl-full :is(.topbar,.rail,.ai-float-panel,.ai-fab) {display:none!important}

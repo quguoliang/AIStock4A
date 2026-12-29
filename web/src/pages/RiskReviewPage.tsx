@@ -3,7 +3,10 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Lock, RefreshCw, Search } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { shortDate, shortDateTime } from '../lib/format';
-import { EmptyState, LoadingBlock, Panel } from '../components/ui';
+import { EmptyState, ErrorState, LoadingBlock, Panel } from '../components/ui';
+import { HexagonBackground } from '../components/animate-ui/HexagonBackground';
+import { ShuffleText } from '../components/reactbits/Shuffle';
+import { MetricNumber, MetricNumberGroup } from '../components/MetricNumber';
 import type { RiskManifest, RiskReport, RiskRow } from '../types/api';
 
 const LEVELS: Record<RiskRow['level'], { label: string; color: string; bg: string }> = {
@@ -76,6 +79,7 @@ export function RiskReviewPage({
     queryFn: () => apiFetch<RiskReport>(`/api/risk-review/${encodeURIComponent(activeDay)}`, { raw: true }),
     enabled: !locked && Boolean(activeDay),
     staleTime: 60_000,
+    placeholderData: (prev) => prev,
   });
 
   const sortedRows = useMemo(() => {
@@ -124,20 +128,25 @@ export function RiskReviewPage({
 
   if (locked) {
     return (
-      <div className="mx-auto max-w-[960px] px-4 py-12 md:px-7">
-        <Panel className="text-center py-12">
-          <Lock className="mx-auto h-8 w-8 text-muted" />
-          <h2 className="mt-3 font-display text-[18px] font-bold text-ink">已开启持仓隐私保护</h2>
-          <p className="mt-1.5 text-[13px] text-muted">
-            查看个股风险评测会显示持仓名称与代码，请确认当前环境适合展示。
-          </p>
-          <button
-            type="button"
-            onClick={() => setLocked(false)}
-            className="mt-5 h-9 rounded-[10px] bg-action px-5 text-[13px] font-semibold text-action-ink"
-          >
-            仅本次显示持仓与报告
-          </button>
+      <div className="page-frame max-w-[960px] py-12">
+        <Panel className="relative overflow-hidden py-12 text-center">
+          <HexagonBackground hexagonSize={56} fade="radial" interactive />
+          <div className="relative z-10">
+            <Lock className="mx-auto h-8 w-8 text-muted" />
+            <h2 className="mt-3 font-display text-[18px] font-bold text-ink">
+              <ShuffleText text="已开启持仓隐私保护" duration={0.28} stagger={0.02} />
+            </h2>
+            <p className="mt-1.5 text-[13px] text-muted">
+              查看个股风险评测会显示持仓名称与代码，请确认当前环境适合展示。
+            </p>
+            <button
+              type="button"
+              onClick={() => setLocked(false)}
+              className="editorial-btn mt-5 h-9 bg-action px-5 text-[13px] font-semibold text-action-ink"
+            >
+              仅本次显示持仓与报告
+            </button>
+          </div>
         </Panel>
       </div>
     );
@@ -149,9 +158,10 @@ export function RiskReviewPage({
   const midCnt = sortedRows.filter((r) => r.level === 'mid').length;
   const divCnt = sortedRows.filter((r) => r.tail_risk?.hit).length;
   const days = report?.preview ? ['preview'] : manifest?.days || [];
+  const isRefreshing = manifestQ.isFetching || reportQ.isFetching;
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-4 px-3.5 py-4 md:px-7">
+    <div className="page-frame space-y-5">
       {/* Top Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-[13px] text-metric">
@@ -160,12 +170,26 @@ export function RiskReviewPage({
               <b className="font-semibold text-ink">
                 {report.preview ? '首期预览' : '收盘评测'} · {report.day}
               </b>
-              <span className="ml-3 text-muted">
-                {sortedRows.length} 只标的 · <b className="text-up">{highCnt} 高风险</b> ·{' '}
-                <b className="text-warn">{midCnt} 中风险</b>
-                {divCnt > 0 && <b className="ml-1.5 text-up">· {divCnt} 涨停分歧/炸板</b>}
-              </span>
+              <MetricNumberGroup>
+                <span className="ml-3 text-muted">
+                  <MetricNumber value={sortedRows.length} mode="int" digits={0} /> 只标的 ·{' '}
+                  <b className="text-up">
+                    <MetricNumber value={highCnt} mode="int" digits={0} /> 高风险
+                  </b>{' '}
+                  ·{' '}
+                  <b className="text-warn">
+                    <MetricNumber value={midCnt} mode="int" digits={0} /> 中风险
+                  </b>
+                  {divCnt > 0 && (
+                    <b className="ml-1.5 text-up">
+                      · <MetricNumber value={divCnt} mode="int" digits={0} /> 涨停分歧/炸板
+                    </b>
+                  )}
+                </span>
+              </MetricNumberGroup>
             </>
+          ) : manifestQ.isError || reportQ.isError ? (
+            <span className="font-medium text-up">评测数据读取异常</span>
           ) : (
             <span className="text-muted">正在读取评测记录…</span>
           )}
@@ -177,7 +201,7 @@ export function RiskReviewPage({
             value={activeDay}
             disabled={!days.length}
             onChange={(e) => setSelectedDay(e.target.value)}
-            className="h-9 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-ink"
+            className="editorial-select font-medium"
           >
             {days.map((d) => (
               <option key={d} value={d}>
@@ -187,27 +211,32 @@ export function RiskReviewPage({
           </select>
           <button
             type="button"
+            disabled={isRefreshing}
             onClick={() => {
               void manifestQ.refetch();
               void reportQ.refetch();
             }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-metric hover:bg-panel2 hover:text-ink"
+            className="editorial-btn inline-flex h-8 items-center gap-1.5 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink disabled:opacity-60"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${manifestQ.isFetching || reportQ.isFetching ? 'animate-spin' : ''}`} />
-            刷新
+            <RefreshCw className="h-3.5 w-3.5" />
+            {isRefreshing ? '刷新中…' : '刷新'}
           </button>
         </div>
       </div>
 
       {manifestQ.isError || reportQ.isError ? (
         <Panel>
-          <EmptyState
-            title="无法读取个股风险报告"
-            description={
+          <ErrorState
+            title="个股风险报告读取异常"
+            message={
               (manifestQ.error || reportQ.error) instanceof Error
                 ? (manifestQ.error || reportQ.error)!.message
                 : '请使用管理员账号登录后刷新'
             }
+            onRetry={() => {
+              void manifestQ.refetch();
+              void reportQ.refetch();
+            }}
           />
         </Panel>
       ) : manifestQ.isLoading || reportQ.isLoading || !report ? (
@@ -216,7 +245,7 @@ export function RiskReviewPage({
         </Panel>
       ) : (
         <>
-          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(360px,0.85fr)_minmax(0,1.45fr)]">
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(360px,0.85fr)_minmax(0,1.35fr)]">
             {/* Left Stock Risk Library */}
             <section className="desk-card overflow-hidden lg:sticky lg:top-[76px]">
               <nav className="grid grid-cols-4 border-b border-line px-2 pt-1" aria-label="股票来源">
@@ -228,19 +257,19 @@ export function RiskReviewPage({
                       key={g.key}
                       type="button"
                       onClick={() => setGroup(g.key)}
-                      className={`border-b-2 py-2.5 text-[12.5px] transition-colors ${
+                      className={`-mb-px border-b-2 py-2.5 text-[12.5px] transition-colors ${
                         active
-                          ? 'border-action font-semibold text-ink'
+                          ? 'border-ink font-semibold text-ink'
                           : 'border-transparent font-medium text-muted hover:text-ink'
                       }`}
                     >
-                      {g.label} <span className="text-[11px] opacity-75">{cnt}</span>
+                      {g.label} <span className="text-[11.5px] opacity-75">{cnt}</span>
                     </button>
                   );
                 })}
               </nav>
 
-              <div className="flex items-center gap-2 p-3">
+              <div className="flex items-center gap-2 py-3">
                 <div className="relative flex-1">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
                   <input
@@ -248,14 +277,14 @@ export function RiskReviewPage({
                     value={needle}
                     onChange={(e) => setNeedle(e.target.value)}
                     placeholder="搜索股票名称或代码"
-                    className="h-9 w-full rounded-[9px] border border-line bg-panel2 pl-8 pr-2.5 text-[12.5px] text-ink outline-none focus:border-ink"
+                    className="editorial-input w-full pl-8"
                   />
                 </div>
                 <select
                   aria-label="风险筛选"
                   value={filter}
                   onChange={(e) => setFilter(e.target.value)}
-                  className="h-9 rounded-[9px] border border-line bg-panel2 px-2.5 text-[12px] text-ink"
+                  className="editorial-select !h-[34px]"
                 >
                   <option value="">全部状态</option>
                   <option value="hit">中高风险</option>
@@ -266,7 +295,7 @@ export function RiskReviewPage({
                 </select>
               </div>
 
-              <div className="grid grid-cols-[1.55fr_0.75fr_0.75fr_0.95fr] gap-2 bg-panel2 px-4 py-2 text-[11.5px] font-semibold text-muted">
+              <div className="grid grid-cols-[1.55fr_0.75fr_0.75fr_0.95fr] gap-2 border-y border-line px-3 py-2 text-[11.5px] font-semibold text-muted">
                 <span>标的 · {filteredRows.length} 只</span>
                 <span className="text-right">风险分</span>
                 <span className="text-right">完整度</span>
@@ -285,24 +314,24 @@ export function RiskReviewPage({
                         key={r.code}
                         type="button"
                         onClick={() => setSelectedCode(r.code)}
-                        className={`grid w-full grid-cols-[1.55fr_0.75fr_0.75fr_0.95fr] items-center gap-2 border-l-[3px] px-3.5 py-3 text-left transition-colors ${
+                        className={`grid w-full grid-cols-[1.55fr_0.75fr_0.75fr_0.95fr] items-center gap-2 border-l-2 px-3 py-3 text-left transition-colors ${
                           selected
-                            ? 'border-l-action bg-panel2/90'
-                            : 'border-l-transparent hover:bg-panel2/50'
+                            ? 'border-l-ink bg-panel2/80'
+                            : 'border-l-transparent hover:bg-panel2/45'
                         }`}
                       >
                         <div className="min-w-0">
                           <div className="truncate font-semibold text-ink text-[13.5px]">{r.name}</div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11.5px] text-muted">
                             <span>{r.code}</span>
                             {hasGroup(r, 'held') && (
-                              <span className="rounded bg-panel2 px-1 text-[10px] font-semibold text-accent">
+                              <span className="rounded-[2px] border border-tdline bg-panel2/60 px-1 text-[10.5px] font-semibold text-accent">
                                 持仓
                               </span>
                             )}
                             {r.tail_risk?.hit && (
                               <span
-                                className="rounded px-1 text-[10px] font-semibold"
+                                className="rounded-[2px] px-1 text-[10.5px] font-semibold"
                                 style={{ color: 'var(--up)', background: 'var(--up-bg)' }}
                               >
                                 分歧/炸板
@@ -319,7 +348,7 @@ export function RiskReviewPage({
                         <span className="text-right text-[12.5px] text-metric">{r.coverage}%</span>
                         <span className="text-right">
                           <span
-                            className="inline-flex rounded-md px-1.5 py-0.5 text-[11px] font-semibold"
+                            className="inline-flex rounded-[2px] px-1.5 py-[2px] text-[11px] font-semibold leading-none"
                             style={{ color: lv.color, background: lv.bg }}
                           >
                             {lv.label}
@@ -371,7 +400,12 @@ export function RiskReviewPage({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-baseline gap-2.5">
                           <h2 className="font-display text-[22px] font-bold tracking-[-0.025em] text-ink">
-                            {activeRow.name}
+                            <ShuffleText
+                              text={activeRow.name}
+                              triggerKey={activeRow?.code}
+                              duration={0.28}
+                              stagger={0.02}
+                            />
                           </h2>
                           <span className="text-[12.5px] text-muted">{activeRow.code}</span>
                           {activeRow.close != null && (
@@ -380,7 +414,7 @@ export function RiskReviewPage({
                             </span>
                           )}
                           {activeRow.grade && (
-                            <span className="rounded bg-panel2 px-1.5 py-0.5 text-[11px] font-semibold text-ink">
+                            <span className="rounded-[2px] border border-line bg-panel2/50 px-1.5 py-[1px] text-[11px] font-semibold text-ink">
                               {activeRow.grade}档
                             </span>
                           )}
@@ -390,7 +424,7 @@ export function RiskReviewPage({
                           {(activeRow.sources || []).map((src) => (
                             <span
                               key={src}
-                              className="rounded bg-panel2 px-1.5 py-0.5 text-[10.5px] text-metric"
+                              className="rounded-[2px] border border-tdline px-1.5 py-[1px] text-[11px] text-metric"
                             >
                               {src === 'held' ? '持仓' : src === 'focus' ? '关注买点' : src === 'move' ? '异动' : src}
                             </span>
@@ -399,54 +433,52 @@ export function RiskReviewPage({
                         <button
                           type="button"
                           onClick={() => onOpenStock(activeRow.code)}
-                          className="rounded-lg border border-line bg-panel2 px-3 py-1.5 text-[12px] font-medium text-metric hover:text-ink"
+                          className="editorial-btn h-7 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink"
                         >
                           查看 K 线图 →
                         </button>
                       </div>
 
                       {/* Score Strip */}
-                      <div className="flex flex-wrap items-center gap-6 border-y border-line py-4">
-                        <div>
-                          <div className="text-[11.5px] text-muted">已识别风险分</div>
-                          <div className="mt-0.5 flex items-baseline gap-1">
-                            <span
-                              className="font-display text-[32px] font-bold leading-none tracking-[-0.04em]"
-                              style={{ color: lv.color }}
-                            >
-                              {activeRow.score ?? '—'}
-                            </span>
-                            <span className="text-[13px] text-muted">/ 100</span>
+                      <div className="border-y border-line py-4">
+                        <MetricNumberGroup>
+                          <div className="flex flex-wrap items-center gap-6">
+                            <div>
+                              <div className="text-[11.5px] text-muted">已识别风险分</div>
+                              <div className="mt-0.5 flex items-baseline gap-1">
+                                <span
+                                  className="font-display text-[32px] font-bold leading-none tracking-[-0.04em]"
+                                  style={{ color: lv.color }}
+                                >
+                                  <MetricNumber value={activeRow.score} mode="int" digits={0} />
+                                </span>
+                                <span className="text-[13px] text-muted">/ 100</span>
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[11.5px] text-muted">数据完整度</div>
+                              <div className="mt-0.5 font-display text-[32px] font-bold leading-none tracking-[-0.04em] text-ink">
+                                <MetricNumber value={activeRow.coverage} mode="int" digits={0} suffix="%" />
+                              </div>
+                            </div>
+                            <div className="min-w-[180px] flex-1">
+                              <div className="text-[15px] font-bold" style={{ color: lv.color }}>
+                                {lv.label}
+                                {!activeRow.enough && activeRow.level !== 'unknown' ? ' · 资料不全' : ''}
+                              </div>
+                              <p className="mt-0.5 text-[12.5px] text-muted">
+                                {!activeRow.enough
+                                  ? '分数仅含已知信号，缺失资料可能影响判断。'
+                                  : '请结合触发原因与公告原文复核。'}
+                              </p>
+                            </div>
                           </div>
-                        </div>
-                        <div>
-                          <div className="text-[11.5px] text-muted">数据完整度</div>
-                          <div className="mt-0.5 font-display text-[32px] font-bold leading-none tracking-[-0.04em] text-ink">
-                            {activeRow.coverage}%
-                          </div>
-                        </div>
-                        <div className="min-w-[180px] flex-1">
-                          <div className="text-[15px] font-bold" style={{ color: lv.color }}>
-                            {lv.label}
-                            {!activeRow.enough && activeRow.level !== 'unknown' ? ' · 资料不全' : ''}
-                          </div>
-                          <p className="mt-0.5 text-[12.5px] text-muted">
-                            {!activeRow.enough
-                              ? '分数仅含已知信号，缺失资料可能影响判断。'
-                              : '请结合触发原因与公告原文复核。'}
-                          </p>
-                        </div>
+                        </MetricNumberGroup>
                       </div>
 
                       {/* Tail Risk Banner */}
                       {activeRow.tail_risk?.hit && (
-                        <div
-                          className="rounded-xl border p-3.5 space-y-2"
-                          style={{
-                            borderColor: 'color-mix(in srgb, var(--up) 38%, transparent)',
-                            background: 'var(--up-wash)',
-                          }}
-                        >
+                        <div className="editorial-notice editorial-notice-up space-y-2">
                           <div className="flex items-center gap-2 text-[13px] font-bold text-up">
                             <AlertTriangle className="h-4 w-4 shrink-0" />
                             极端尾部风险警示 · 近 3 日涨停后放量分歧 / 炸板
@@ -455,7 +487,7 @@ export function RiskReviewPage({
                             {(activeRow.tail_risk.tags || []).map((t) => (
                               <span
                                 key={t}
-                                className="rounded px-2 py-0.5 text-[11.5px] font-semibold"
+                                className="rounded-[2px] px-2 py-0.5 text-[11.5px] font-semibold"
                                 style={{ color: 'var(--up)', background: 'var(--up-bg)' }}
                               >
                                 {t}
@@ -472,15 +504,15 @@ export function RiskReviewPage({
                       <div>
                         <h3 className="mb-2.5 font-display text-[14.5px] font-bold text-ink">触发原因</h3>
                         {activeRow.reasons.length === 0 ? (
-                          <div className="rounded-xl bg-panel2 px-3.5 py-2.5 text-[12.5px] text-muted">
+                          <div className="editorial-notice text-[12.5px] text-muted">
                             已有资料未触发评分项，请同时核对缺失资料。
                           </div>
                         ) : (
-                          <div className="space-y-2">
+                          <div className="divide-y divide-tdline border-y border-tdline">
                             {[...groupedTriggers.entries()].map(([cat, items]) => (
                               <div
                                 key={cat}
-                                className="grid grid-cols-[72px_1fr] gap-2 rounded-xl bg-panel2 px-3.5 py-2.5 text-[13px]"
+                                className="grid grid-cols-[72px_1fr] gap-2 py-2.5 text-[13px]"
                               >
                                 <strong className="font-semibold text-warn">{cat}</strong>
                                 <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -506,37 +538,43 @@ export function RiskReviewPage({
                           <h3 className="font-display text-[14.5px] font-bold text-ink">五维风险</h3>
                           <span className="text-[11.5px] text-muted">展开查看数据及来源</span>
                         </div>
-                        <div className="divide-y divide-tdline border-t border-tdline">
-                          {activeRow.categories.map((g) => (
-                            <details key={g.label} className="py-3 text-[13px]">
-                              <summary className="grid cursor-pointer list-none grid-cols-[minmax(84px,136px)_1fr_58px_72px] items-center gap-3">
-                                <b className="font-semibold text-ink">{g.label}</b>
-                                <div className="flex h-2 gap-1">
-                                  {[0, 5, 10, 15].map((th) => {
-                                    const bg =
-                                      g.score === null
-                                        ? 'repeating-linear-gradient(120deg, var(--track) 0 3px, var(--panel) 3px 5px)'
-                                        : g.score > th
-                                          ? g.score === 20
-                                            ? 'var(--up)'
-                                            : 'var(--warn)'
-                                          : 'var(--track)';
-                                    return <span key={th} className="flex-1 rounded-[3px]" style={{ background: bg }} />;
-                                  })}
+                        <MetricNumberGroup>
+                          <div className="divide-y divide-tdline border-t border-tdline">
+                            {activeRow.categories.map((g) => (
+                              <details key={g.label} className="py-3 text-[13px]">
+                                <summary className="grid cursor-pointer list-none grid-cols-[minmax(84px,136px)_1fr_58px_72px] items-center gap-3">
+                                  <b className="font-semibold text-ink">{g.label}</b>
+                                  <div className="flex h-1.5 gap-1">
+                                    {[0, 5, 10, 15].map((th) => {
+                                      const bg =
+                                        g.score === null
+                                          ? 'repeating-linear-gradient(120deg, var(--track) 0 3px, var(--panel) 3px 5px)'
+                                          : g.score > th
+                                            ? g.score === 20
+                                              ? 'var(--up)'
+                                              : 'var(--warn)'
+                                            : 'var(--track)';
+                                      return <span key={th} className="flex-1 rounded-[1px]" style={{ background: bg }} />;
+                                    })}
+                                  </div>
+                                  <strong className="text-right text-ink tabular-nums">
+                                    <MetricNumber value={g.score} mode="int" digits={0} /> / 20
+                                  </strong>
+                                  <span className="text-right text-[11.5px] text-muted tabular-nums">
+                                    完整 <MetricNumber value={g.coverage} mode="int" digits={0} suffix="%" />
+                                  </span>
+                                </summary>
+                                <div className="mt-2.5 space-y-1 border-l-2 border-line pl-3 py-1 text-[12.5px] text-metric">
+                                  <div>{g.observations.join('　') || '无异常记录'}</div>
+                                  {g.missing.length > 0 && (
+                                    <div className="text-warn">缺少：{g.missing.join('、')}</div>
+                                  )}
+                                  <div className="text-[11.5px] text-muted">{g.source}</div>
                                 </div>
-                                <strong className="text-right text-ink">{g.score ?? '—'} / 20</strong>
-                                <span className="text-right text-[11.5px] text-muted">完整 {g.coverage}%</span>
-                              </summary>
-                              <div className="mt-2.5 space-y-1 rounded-lg bg-panel2 p-3 text-[12.5px] text-metric">
-                                <div>{g.observations.join('　') || '无异常记录'}</div>
-                                {g.missing.length > 0 && (
-                                  <div className="text-warn">缺少：{g.missing.join('、')}</div>
-                                )}
-                                <div className="text-[11.5px] text-muted">{g.source}</div>
-                              </div>
-                            </details>
-                          ))}
-                        </div>
+                              </details>
+                            ))}
+                          </div>
+                        </MetricNumberGroup>
                       </div>
 
                       {activeRow.context.length > 0 && (
@@ -545,7 +583,7 @@ export function RiskReviewPage({
                             <h3 className="font-display text-[14.5px] font-bold text-ink">定价与资讯背景</h3>
                             <span className="text-[11.5px] text-muted">不计分</span>
                           </div>
-                          <div className="rounded-xl bg-panel2 p-3.5 text-[12.5px] leading-relaxed text-metric space-y-1">
+                          <div className="border-l-2 border-line pl-3 py-1 text-[12.5px] leading-relaxed text-metric space-y-1">
                             {activeRow.context.map((c, i) => (
                               <div key={i}>{c}</div>
                             ))}
@@ -562,11 +600,11 @@ export function RiskReviewPage({
                           <span className="text-[11.5px] text-muted">点击切换历史报告</span>
                         </div>
                         {report.preview ? (
-                          <div className="rounded-xl bg-panel2 p-3 text-[12.5px] text-muted">
+                          <div className="editorial-notice text-[12.5px] text-muted">
                             首期预览不进入正式历史。正式报告从当日盘后开始保存。
                           </div>
                         ) : (
-                          <div className="flex gap-2 overflow-x-auto pb-1">
+                          <div className="flex flex-wrap gap-2">
                             {trendList.map(([d, sc, cov]) => {
                               const active = d === report.day;
                               return (
@@ -574,17 +612,17 @@ export function RiskReviewPage({
                                   key={d}
                                   type="button"
                                   onClick={() => setSelectedDay(d)}
-                                  className={`shrink-0 rounded-xl border px-3.5 py-2 text-left transition-colors ${
+                                  className={`shrink-0 rounded-[2px] px-3 py-2 text-left transition-colors ${
                                     active
-                                      ? 'border-action bg-panel2 font-semibold'
-                                      : 'border-line bg-panel hover:bg-panel2'
+                                      ? 'border-2 border-ink bg-panel2/60 font-semibold'
+                                      : 'border border-line bg-transparent hover:border-ink'
                                   }`}
                                 >
                                   <div className="text-[11.5px] text-muted">{shortDate(d)}</div>
                                   <div className="font-display text-[16px] font-bold text-ink">
                                     {sc ?? '—'} 分
                                   </div>
-                                  <div className="text-[11px] text-muted">完整 {cov}%</div>
+                                  <div className="text-[11.5px] text-muted">完整 {cov}%</div>
                                 </button>
                               );
                             })}
@@ -598,15 +636,15 @@ export function RiskReviewPage({
             </Panel>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <details className="desk-card px-5 py-3.5 text-[12.5px]">
-              <summary className="cursor-pointer font-semibold text-metric">评分口径与数据限制</summary>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <details className="desk-card py-3.5 text-[12.5px]">
+              <summary className="cursor-pointer font-semibold text-metric hover:text-ink">评分口径与数据限制</summary>
               <p className="mt-2.5 leading-relaxed text-muted">
                 筹码、情绪、基本面、事件和位置各最多 20 分。30 分起为中风险，60 分起为高风险。独立尾部风险警示「近 3 日涨停后放量分歧 / 炸板」仅作标红复核提示，不计入原五维风险分。
               </p>
             </details>
-            <details className="desk-card px-5 py-3.5 text-[12.5px]">
-              <summary className="cursor-pointer font-semibold text-metric">
+            <details className="desk-card py-3.5 text-[12.5px]">
+              <summary className="cursor-pointer font-semibold text-metric hover:text-ink">
                 飞书风险摘要 · {manifest?.delivery ? '已启用' : '仅预览'} · 生成于{' '}
                 {shortDateTime(report.generated)}
               </summary>

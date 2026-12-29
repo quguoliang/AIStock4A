@@ -1,9 +1,10 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const titles = { follow:'10 万跟随仓', early_one:'一席埋伏组合', tail_guard:'分歧过滤仓', filtered:'风险过滤仓', core:'趋势基准' };
+  const titles = { follow:'10 万跟随仓', early_one:'一席埋伏组合', tail_guard:'分歧过滤仓', profit_guard:'分歧过滤＋动态止盈仓', filtered:'风险过滤仓', core:'趋势基准' };
   const originalKeys = ['follow','early_one','core'];
-  const extraKeys = new Set(['filtered','tail_guard']);
+  const extraKeys = new Set(['filtered','tail_guard','profit_guard']);
+  const tailRules = k=>k==='tail_guard'||k==='profit_guard';
   let keys = originalKeys;
   const states = { sent:'飞书已送达', quiet:'无操作，未推送', backfill:'历史补记，未推送', missing:'缺少投递回执', unconfirmed:'投递未确认' };
   const reasons = { held:'已持有', cooldown:'处于冷却期', full:'仓位已满', blocked:'缺报价或开盘受限', lot:'不足最低股数',
@@ -17,7 +18,7 @@
   const source = s => s==='early'?'埋伏':'趋势';
   const label = k => esc([data.names[k],k].filter(Boolean).join(' '));
   const reason = v => esc(reasons[v]||v);
-  const reasonFor = (k, v) => k==='tail_guard' && v==='risk' ? '分歧/炸板跳过' : reason(v);
+  const reasonFor = (k, v) => tailRules(k) && v==='risk' ? '分歧/炸板跳过' : reason(v);
   const money = v => '¥'+num(v);
   const date = s => s.slice(5).replace('-','/');
   const timestamp = s => s.slice(5,16).replace('T',' ');
@@ -29,7 +30,7 @@
     const tr = riskByDay.get(day)?.get(code);
     if (!tr || !tr.hit) return '';
     const tags = (tr.tags || []).slice(0, 3).map(esc).join(' / ');
-    return ` <a class="tail-badge" href="/static/risk-review.html#code=${esc(code)}">⚠ 涨停分歧/炸板${tags ? ' · ' + tags : ''}</a>`;
+    return ` <a class="tail-badge" href="/static/risk-review.html#code=${esc(code)}">涨停分歧/炸板${tags ? ' · ' + tags : ''}</a>`;
   }
   function sizingText(x) {
     const e = x.estimate;
@@ -124,13 +125,13 @@
     if (!window.echarts) return;
     chart ||= echarts.init($('chart'));
     const css = key=>getComputedStyle(document.documentElement).getPropertyValue('--'+key).trim();
-    chart.setOption({animation:false,grid:{top:66,left:62,right:28,bottom:36},
-      tooltip:{trigger:'axis',renderMode:'richText',valueFormatter:v=>v==null?'—':pct(v)},
-      legend:{textStyle:{color:css('metric'),fontSize:11},top:8,itemWidth:15,itemHeight:9},
+    chart.setOption({animation:false,grid:{top:48,left:62,right:28,bottom:36},
+      tooltip:{trigger:'axis',renderMode:'richText',backgroundColor:css('panel'),borderColor:css('line'),borderWidth:1,textStyle:{color:css('text'),fontSize:12},valueFormatter:v=>v==null?'—':pct(v)},
+      legend:{type:'scroll',pageIconColor:css('metric'),pageTextStyle:{color:css('metric')},textStyle:{color:css('metric'),fontSize:11},top:8,itemWidth:15,itemHeight:9},
       xAxis:{type:'category',boundaryGap:false,data:data.days.map(d=>d.day),axisLabel:{color:css('muted'),formatter:date}},
       yAxis:{type:'value',axisLabel:{color:css('muted'),formatter:'{value}%'},splitLine:{lineStyle:{color:css('line')}}},
-      series:[...keys].reverse().map((k,i)=>({type:'line',name:titles[k],symbol:['circle','rect','diamond','triangle','roundRect'][i%5],
-        itemStyle:{color:css(k)},lineStyle:{type:['solid','dashed','dotted','solid',[6,3,2,3]][i%5]},showSymbol:data.days.length<16,
+      series:[...keys].reverse().map((k,i)=>({type:'line',name:titles[k],symbol:['circle','rect','diamond','triangle','roundRect','pin'][i%6],
+        itemStyle:{color:css(k)},lineStyle:{type:['solid','dashed','dotted','solid',[6,3,2,3],'dashed'][i%6]},showSymbol:data.days.length<16,
         data:data.days.map(d=>d.books[k]?.total??null)}))},true);
     chart.resize();
   }
@@ -140,6 +141,10 @@
     let title='当日尚未开户', notes=[`${data.start} 起跟随一席埋伏组合，未追溯买入。`];
     if (k==='filtered') notes=[`${esc(data.filter.start)} 起独立模拟，未回填此前交易。`];
     if (k==='tail_guard') notes=[`${esc(data.tailGuard.start)} 起独立模拟，未回填此前交易。`];
+    if (k==='profit_guard') {
+      title='尚未开始结算';
+      notes=[`${esc(data.profitGuard.start)} 起独立结算，初始现金 100 万元，不回填此前交易。`];
+    }
     if (b) {
       const buy=b.candidates.filter(x=>!x.block && x.ceiling>0);
       const sells=b.exits;
@@ -151,10 +156,10 @@
         const check=b.checks?.find(c=>c.code===x.code && c.source===x.source);
         const detail=check?' · '+window.FilterLab.note(check):'';
         const amountText = x.block ? reasonFor(k,x.block) : (k === 'follow' ? sizingText(x) : '上限 ' + money(x.ceiling));
-        const warn = k === 'tail_guard' && check ? '' : tailNote(d.day, x.code);
+        const warn = tailRules(k) && check ? '' : tailNote(d.day, x.code);
         lines.push(`${source(x.source)} ${label(x.code)} · ${amountText}${detail}${warn}`);
       }
-      if (b.late) lines.push(k==='tail_guard'?'事后补记，未使用事后过滤，信号不计入 20 日观察。':'事后补记，未使用事后评分，信号不计入 20 日观察。');
+      if (b.late) lines.push(k==='profit_guard'?'补记日只使用当时已保存的过滤判断。':k==='tail_guard'?'事后补记，未使用事后过滤，信号不计入 20 日观察。':'事后补记，未使用事后评分，信号不计入 20 日观察。');
       if (b.stale.length) lines.push('沿用上次估值 · '+b.stale.map(label).join('、'));
       if (k==='follow'&&d.revised) lines.push('开盘暂记和日线核对存在差异，已按收盘账本更正。');
       title=[sells.length?`待卖 ${sells.length} 只`:'',buy.length?`${k==='follow'?'待买':'候选'} ${buy.length} 只`:''].filter(Boolean).join(' · ')
@@ -185,7 +190,8 @@
     const rows=active().flatMap(k=>Object.entries(data.current[k].holdings).map(([code,h])=>[
       name(k),`${label(code)}<small>${source(h.source)} · ${data.current[k].stale.includes(code)?'沿用上次估值':data.current[k].day}</small>`,
       esc(h.entry),num(h.shares,0),num(h.amount),color(h.pnl),color(h.change,'%'),
-      h.action?`待${esc(h.action)} ${h.qty} 股<small>${esc(h.reason)}</small>`:'持有']));
+      h.action?`待${esc(h.action)} ${h.qty} 股<small>${esc(h.reason)}</small>`:k==='profit_guard'?
+        `持有<small>收盘峰值 ${pct(h.peak)} · ${h.peak>=5?'保护已启动':'待涨至 5%'}</small>`:'持有']));
     return rows.length?table(['账户','股票','建仓日','股数','估值 / 元','含减仓盈亏','价格涨幅','状态'],rows):
       '<div class="empty"><b>当前空仓</b>模拟买入成交后，持仓会自动出现在这里。</div>';
   }
@@ -246,6 +252,49 @@
       comparison(); ledger();
     }
   }
+  async function refreshProfit(requested) {
+    const prev=data, opt=$('account').querySelector('[value="profit_guard"]');
+    const stats=$('profitStats'), detail=$('profitDetail');
+    const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),8000);
+    try {
+      if (!prev.tailGuard) throw Error('alignment');
+      const res=await fetch('/api/strategy-profit',{cache:'no-store',signal:ctrl.signal});
+      if (!res.ok) throw Error('unavailable');
+      const p=await res.json(), b=p.current, a=p.analysis;
+      const dates=prev.days.filter(d=>d.day>=p.start);
+      if (p.rule!=='early-tail-profit-v1'||p.capital!==1000000||prev.closed!==p.closed||
+          (dates.length ? b.initial||b.day!==p.closed : !b.initial||b.day!==p.start)||
+          dates.length!==p.days.length||p.days.some((x,i)=>x.day!==dates[i].day||
+            x.reference!==dates[i].books.tail_guard?.equity)||
+          (dates.length&&p.days.at(-1).book.equity!==b.equity)) throw Error('alignment');
+      const books=new Map(p.days.map(x=>[x.day,x.book]));
+      const box=(label,value,desc)=>`<div><small>${label}</small><strong>${value}</strong><span>${desc}</span></div>`;
+      const point=n=>n==null?'—':signed(n)+' 个百分点';
+      const intro=b.initial?
+        `<b>账户已建立 · ${money(b.cash)}</b><span>${esc(p.start)} 收盘后首次选股，未回填历史交易。</span>`:
+        `<b>${esc(p.start)} 起 · 已结算 ${p.days.length} 日</b><span>待动态止盈 ${num(a.pending,0)} 只</span><small>${esc(p.closed)} 收盘</small>`;
+      stats.innerHTML=(b.initial?'':`<div class="contrast">`+
+        box('累计收益差',point(a.difference),'新仓减分歧过滤仓')+
+        box('最大回撤改善',point(a.saved_dd),'正值表示回撤减小')+
+        box('保护已启动',num(a.armed,0)+' 只','不含等待清仓的持仓')+
+        box('动态止盈成交',num(a.exits,0)+' 笔','仅计新增退出规则')+'</div>')+
+        `<div class="filter-window">${intro}</div><small class="filter-caption">收盘涨幅曾达到 5%，随后浮盈回吐一半时退出余仓。独立结算，不推送。</small>`;
+      data={...prev,profitGuard:p,names:{...p.names,...prev.names},
+        capitals:{...prev.capitals,profit_guard:p.capital},current:{...prev.current,profit_guard:b},
+        days:prev.days.map(d=>books.has(d.day)?{...d,books:{...d.books,profit_guard:books.get(d.day)}}:d)};
+      keys=Object.keys(titles).filter(k=>data.current[k]);
+      opt.disabled=detail.disabled=false;
+      if (requested==='profit_guard' && $('account').value==='all') $('account').value=requested;
+      comparison(); ledger();
+    } catch(err) {
+      data=prev;
+      keys=Object.keys(titles).filter(k=>data.current[k]);
+      opt.disabled=detail.disabled=true;
+      if ($('account').value==='profit_guard') $('account').value='all';
+      stats.textContent=err.message==='alignment'?'等待分歧过滤仓与动态止盈仓对齐后再比较。':'动态止盈账本暂时无法读取，其他账户仍可查看。';
+      comparison(); ledger();
+    } finally { clearTimeout(timer); }
+  }
   async function refresh() {
     if (busy) return;
     busy=true;
@@ -257,6 +306,11 @@
       const selected=dayIndex===data?.days.length-1?null:data?.days[dayIndex]?.day;
       data=next;
       const requested=$('account').value;
+      const profitOption=$('account').querySelector('[value="profit_guard"]');
+      if (profitOption && $('profitPanel')) {
+        profitOption.disabled=$('profitDetail').disabled=true;
+        $('profitStats').textContent='正在核对动态止盈账本…';
+      }
       if(extraKeys.has(requested)) $('account').value='all';
       keys=originalKeys;
       dayIndex=selected?Math.max(0,data.days.findIndex(d=>d.day===selected)):data.days.length-1;
@@ -269,6 +323,7 @@
       await loadRiskDay(data.days[dayIndex]?.day || data.closed);
       ticket(); comparison(); ledger();
       if ($('filterPanel')) await refreshFilter(next,requested);
+      if (profitOption && $('profitPanel')) await refreshProfit(requested);
     } catch(err) {
       $('content').hidden=true;
       $('notice').hidden=false;
@@ -278,6 +333,11 @@
   }
   $('views').onclick=e=>{if(e.target.dataset.view){view=e.target.dataset.view;ledger()}};
   $('account').onchange=ledger;
+  if ($('profitDetail')) $('profitDetail').onclick=()=>{
+    $('account').value='profit_guard';
+    view='decisions'; dayIndex=data.days.length-1;
+    ledger(); $('ledger').scrollIntoView({block:'start'});
+  };
   $('compare').onclick=e=>{
     if(!e.target.dataset.book) return;
     $('account').value=e.target.dataset.book;

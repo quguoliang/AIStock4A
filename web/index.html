@@ -7,7 +7,7 @@
     <title>大盘概览 · AIStock4A</title>
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='2' fill='%23171614'/%3E%3Cpath d='M6 22l6-7 5 4 9-11' fill='none' stroke='%23B42318' stroke-width='2.6' stroke-linecap='square'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='2' fill='%23161512'/%3E%3Cpath d='M6 22l6-7 5 4 9-11' fill='none' stroke='%23B42318' stroke-width='2.6' stroke-linecap='square'/%3E%3C/svg%3E"
     />
     <script>
       try {
@@ -15,8 +15,201 @@
         if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t;
       } catch (e) {}
     </script>
+    <style id="boot-splash-style">
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background-color: #f6f3ec;
+        color: #161512;
+      }
+      html[data-theme='dark'],
+      html[data-theme='dark'] body {
+        background-color: #121210;
+        color: #f3efe6;
+      }
+      #boot-splash {
+        --bs-bg: #f6f3ec;
+        --bs-ink: #161512;
+        --bs-muted: #5d574c;
+        --bs-line: #ddd7c9;
+        --bs-up: #b42318;
+        --bs-down: #126b48;
+        --bs-accent: #1d4e63;
+        --bs-grid: rgba(104, 97, 84, 0.14);
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--bs-bg);
+        color: var(--bs-ink);
+        font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', sans-serif;
+        -webkit-font-smoothing: antialiased;
+        transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1), transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      html[data-theme='dark'] #boot-splash {
+        --bs-bg: #121210;
+        --bs-ink: #f3efe6;
+        --bs-muted: #a8a090;
+        --bs-line: #25231e;
+        --bs-up: #ef6c59;
+        --bs-down: #4ab888;
+        --bs-accent: #8ec2d8;
+        --bs-grid: rgba(243, 239, 230, 0.08);
+      }
+      #boot-splash.is-ready {
+        opacity: 0;
+        transform: scale(1.012);
+        pointer-events: none;
+      }
+      .bs-grid {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='98' viewBox='0 0 56 98'%3E%3Cpath d='M28 0L56 16.33V49L28 65.33L0 49V16.33Z M28 98L56 81.67V49 M0 49V81.67L28 98' fill='none' stroke='%238a8272' stroke-opacity='0.22' stroke-width='0.9'/%3E%3C/svg%3E");
+        background-size: 56px 98px;
+        -webkit-mask-image: radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.25) 42%, transparent 72%);
+        mask-image: radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.25) 42%, transparent 72%);
+      }
+      .bs-card {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        padding: 24px 32px;
+      }
+      .bs-eyebrow {
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.22em;
+        color: var(--bs-muted);
+        margin-bottom: 8px;
+      }
+      .bs-brand {
+        font-family: 'Iowan Old Style', 'New York', Georgia, 'PingFang SC', serif;
+        font-size: 28px;
+        font-weight: 700;
+        line-height: 1;
+        letter-spacing: -0.025em;
+        color: var(--bs-ink);
+      }
+      .bs-brand span {
+        color: var(--bs-up);
+      }
+      .bs-candles {
+        display: flex;
+        align-items: flex-end;
+        gap: 6px;
+        height: 44px;
+        margin-top: 22px;
+        padding: 0 4px;
+      }
+      .bs-c {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 5px;
+      }
+      .bs-c::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 1px;
+        background: currentColor;
+        opacity: 0.34;
+      }
+      .bs-c i {
+        position: relative;
+        display: block;
+        width: 100%;
+        border-radius: 1px;
+        background: currentColor;
+        transform-origin: center center;
+        animation: bs-pulse 1.26s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+      }
+      .bs-c.up {
+        color: var(--bs-up);
+      }
+      .bs-c.dn {
+        color: var(--bs-down);
+      }
+      @keyframes bs-pulse {
+        0%,
+        100% {
+          transform: scaleY(0.36);
+          opacity: 0.42;
+        }
+        45% {
+          transform: scaleY(1);
+          opacity: 1;
+        }
+      }
+      .bs-rail {
+        position: relative;
+        width: 168px;
+        height: 1.5px;
+        margin-top: 18px;
+        background: var(--bs-line);
+        overflow: hidden;
+      }
+      .bs-rail::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        width: 52%;
+        background: linear-gradient(90deg, transparent 0%, var(--bs-up) 52%, transparent 100%);
+        animation: bs-sweep 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+      @keyframes bs-sweep {
+        0% {
+          transform: translateX(-115%);
+        }
+        100% {
+          transform: translateX(220%);
+        }
+      }
+      .bs-status {
+        margin-top: 12px;
+        font-size: 12px;
+        letter-spacing: 0.04em;
+        color: var(--bs-muted);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .bs-c i,
+        .bs-rail::after {
+          animation: none !important;
+        }
+        #boot-splash {
+          transition: none !important;
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="boot-splash" role="status" aria-live="polite" aria-label="正在载入 AIStock4A 投研工作台">
+      <div class="bs-grid" aria-hidden="true"></div>
+      <div class="bs-card">
+        <div class="bs-eyebrow">量化投研简报</div>
+        <div class="bs-brand">AIStock<span>4A</span></div>
+        <div class="bs-candles" aria-hidden="true">
+          <span class="bs-c dn" style="height:22px;transform:translateY(-2px)"><i style="height:11px;animation-delay:0ms"></i></span>
+          <span class="bs-c up" style="height:24px;transform:translateY(-4px)"><i style="height:13px;animation-delay:110ms"></i></span>
+          <span class="bs-c dn" style="height:20px;transform:translateY(-3px)"><i style="height:9px;animation-delay:220ms"></i></span>
+          <span class="bs-c up" style="height:28px;transform:translateY(-7px)"><i style="height:16px;animation-delay:330ms"></i></span>
+          <span class="bs-c up" style="height:32px;transform:translateY(-10px)"><i style="height:18px;animation-delay:440ms"></i></span>
+          <span class="bs-c dn" style="height:24px;transform:translateY(-9px)"><i style="height:10px;animation-delay:550ms"></i></span>
+          <span class="bs-c up" style="height:36px;transform:translateY(-12px)"><i style="height:20px;animation-delay:660ms"></i></span>
+        </div>
+        <div class="bs-rail" aria-hidden="true"></div>
+        <div class="bs-status">正在载入投研工作台…</div>
+      </div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

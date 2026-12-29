@@ -3,7 +3,16 @@ import { useQuery } from '@tanstack/react-query';
 import { Check, Copy, ExternalLink, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { safeExternalUrl } from '../lib/format';
-import { EmptyState, LoadingBlock, Panel, PanelHeader, useToast } from '../components/ui';
+import { ShuffleText } from '../components/reactbits/Shuffle';
+import {
+  EmptyState,
+  ErrorState,
+  KpiRibbon,
+  LoadingBlock,
+  Panel,
+  PanelHeader,
+  useToast,
+} from '../components/ui';
 import type { RumorDigestResponse, RumorIndexResponse, RumorItem } from '../types/api';
 
 const RUMOR_CAT: Record<string, string> = {
@@ -70,13 +79,13 @@ function RumorCard({ item, unverified }: { item: RumorItem; unverified: boolean 
 
       <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11.5px] text-muted">
         {item.category && (
-          <span className="rounded bg-panel2 px-1.5 py-0.5 font-medium text-metric">
+          <span className="rounded-[2px] border border-line bg-panel2/50 px-1.5 py-0.5 font-medium text-metric">
             {RUMOR_CAT[item.category] || item.category}
           </span>
         )}
         {heat && (
           <span
-            className="rounded px-1.5 py-0.5 font-semibold"
+            className="rounded-[2px] px-1.5 py-0.5 font-semibold"
             style={{ color: heat.color, background: heat.bg }}
           >
             {heat.label}
@@ -111,6 +120,7 @@ export function RumorsPage() {
       apiFetch<RumorDigestResponse>(`/api/rumors/digest?date=${encodeURIComponent(activeDay)}`),
     enabled: Boolean(activeDay),
     staleTime: 60_000,
+    placeholderData: (prev) => prev,
   });
 
   const d: RumorDigestResponse = digestQ.data?.data || digestQ.data || {};
@@ -136,14 +146,18 @@ export function RumorsPage() {
     }
   };
 
+  const isRefreshing = idxQ.isFetching || digestQ.isFetching;
+
   return (
-    <div className="mx-auto max-w-[1440px] space-y-4 px-3.5 py-4 md:px-7">
+    <div className="page-frame space-y-5">
       {/* Top Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-[12.5px] text-muted">
           {d.date ? (
             <>
-              <b className="text-ink">{d.date}</b>
+              <b className="text-ink">
+                <ShuffleText text={d.date} triggerKey={activeDay} duration={0.28} stagger={0.02} />
+              </b>
               {d.generated_at ? ` · ${d.generated_at}` : ''}
               {d.rounds != null ? ` · ${d.rounds} 轮采集` : ''}
             </>
@@ -157,7 +171,7 @@ export function RumorsPage() {
             value={activeDay}
             disabled={!dates.length}
             onChange={(e) => setSelectedDate(e.target.value)}
-            className="h-9 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-ink"
+            className="editorial-select font-medium"
           >
             {dates.length ? (
               dates.map((day) => (
@@ -173,7 +187,7 @@ export function RumorsPage() {
             type="button"
             onClick={() => void copyMarkdown()}
             disabled={!markdown}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-metric hover:bg-panel2 hover:text-ink disabled:opacity-50"
+            className="editorial-btn inline-flex h-8 items-center gap-1.5 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink disabled:opacity-50"
           >
             {copied ? <Check className="h-3.5 w-3.5 text-down" /> : <Copy className="h-3.5 w-3.5" />}
             {copied ? '已复制' : '复制早报'}
@@ -189,7 +203,7 @@ export function RumorsPage() {
                 window.open(url, '_blank', 'noopener,noreferrer');
                 window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
               }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-metric hover:bg-panel2 hover:text-ink disabled:opacity-50"
+              className="editorial-btn inline-flex h-8 items-center gap-1.5 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink disabled:opacity-50"
             >
               Markdown 原文
               <ExternalLink className="h-3.5 w-3.5" />
@@ -197,28 +211,33 @@ export function RumorsPage() {
           )}
           <button
             type="button"
+            disabled={isRefreshing}
             onClick={() => {
               void idxQ.refetch();
               if (activeDay) void digestQ.refetch();
               toast('正在重新读取早报…');
             }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-metric hover:bg-panel2 hover:text-ink"
+            className="editorial-btn inline-flex h-8 items-center gap-1.5 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink disabled:opacity-60"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${idxQ.isFetching || digestQ.isFetching ? 'animate-spin' : ''}`} />
-            刷新
+            <RefreshCw className="h-3.5 w-3.5" />
+            {isRefreshing ? '读取中…' : '刷新'}
           </button>
         </div>
       </div>
 
       {idxQ.isError || digestQ.isError ? (
         <Panel>
-          <EmptyState
-            title="早报加载失败"
-            description={
+          <ErrorState
+            title="早报读取异常"
+            message={
               (idxQ.error || digestQ.error) instanceof Error
                 ? (idxQ.error || digestQ.error)!.message
-                : '请稍后重试'
+                : '暂时无法读取传闻早报数据'
             }
+            onRetry={() => {
+              void idxQ.refetch();
+              if (activeDay) void digestQ.refetch();
+            }}
           />
         </Panel>
       ) : idxQ.isLoading || (Boolean(activeDay) && digestQ.isLoading) ? (
@@ -228,97 +247,129 @@ export function RumorsPage() {
       ) : !activeDay ? (
         <Panel>
           <EmptyState
-            title="还没有任何小作文早报"
-            description="每半小时采集一次，每日 8:30 整理前一日传闻；首次产出后本页自动显示。"
+            className="border-y-0"
+            title="暂无市场传闻早报"
+            description="系统每半小时采集一次公开舆情，每日 08:30 汇总前一日早报；首次生成后将在此呈现。"
           />
         </Panel>
       ) : (
         <>
-          {/* KPI Strip */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            {[
-              { k: '原始条目', v: counts.raw, cls: 'text-ink' },
-              { k: '去重后', v: counts.unique, cls: 'text-ink' },
-              { k: '未证实传闻', v: counts.rumors, cls: 'text-up' },
-              { k: '已辟谣', v: counts.debunked, cls: 'text-warn' },
-              { k: '消息面事实', v: counts.facts, cls: 'text-down' },
-            ].map((cell) => (
-              <div key={cell.k} className="desk-card px-4 py-3">
-                <div className="text-[11.5px] text-muted">{cell.k}</div>
-                <div className={`mt-0.5 font-display text-[24px] font-bold ${cell.cls}`}>
-                  {cell.v ?? '—'}
-                </div>
-              </div>
-            ))}
-          </div>
+          {/* Unified Broadsheet KPI Ribbon */}
+          <KpiRibbon
+            items={[
+              {
+                label: '原始条目',
+                value: counts.raw ?? '—',
+                numeric: { value: counts.raw, mode: 'int', digits: 0 },
+              },
+              {
+                label: '去重后',
+                value: counts.unique ?? '—',
+                numeric: { value: counts.unique, mode: 'int', digits: 0 },
+              },
+              {
+                label: '未证实传闻',
+                value: counts.rumors ?? '—',
+                numeric: { value: counts.rumors, mode: 'int', digits: 0 },
+                tone: 'up',
+              },
+              {
+                label: '已辟谣',
+                value: counts.debunked ?? '—',
+                numeric: { value: counts.debunked, mode: 'int', digits: 0 },
+                tone: 'warn',
+              },
+              {
+                label: '消息面事实',
+                value: counts.facts ?? '—',
+                numeric: { value: counts.facts, mode: 'int', digits: 0 },
+                tone: 'down',
+              },
+            ]}
+          />
 
-          {/* TOP 3 Highlight */}
+          {/* Ranked Editorial Top 3 Dispatch */}
           <Panel>
-            <PanelHeader title="热度 TOP 3 传闻" hint="仅反映市场讨论度，不代表事实真实性" />
-            {top3.length === 0 ? (
-              <p className="text-[12.5px] text-muted">今日暂无高热传闻</p>
-            ) : (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                {top3.map((it, i) => {
-                  const heat = RUMOR_HEAT[String(it.heat || 'low')] || RUMOR_HEAT.low;
-                  const extUrl = safeExternalUrl(it.url);
-                  return (
-                    <div
-                      key={`${it.title}-${i}`}
-                      className="rounded-xl border border-tdline bg-panel2 p-4"
-                    >
-                      <div className="flex items-center justify-between text-[11.5px]">
-                        <span className="font-display font-bold text-ink">TOP {i + 1}</span>
-                        <span
-                          className="rounded px-1.5 py-0.5 font-semibold"
-                          style={{ color: heat.color, background: heat.bg }}
-                        >
-                          {heat.label}
-                        </span>
-                      </div>
-                      <h4 className="mt-2 font-display text-[14px] font-bold leading-snug text-ink">
-                        {extUrl ? (
-                          <a
-                            href={extUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="hover:text-accent"
+            <div>
+              <PanelHeader title="市场关注度前三" hint="仅反映讨论热度，不代表事实真伪" />
+              {top3.length === 0 ? (
+                <p className="text-[12.5px] text-muted">本期未收录高热传闻</p>
+              ) : (
+                <div className="grid grid-cols-1 divide-y divide-line border-y border-line md:grid-cols-3 md:divide-y-0 md:divide-x">
+                  {top3.map((it, i) => {
+                    const heat = RUMOR_HEAT[String(it.heat || 'low')] || RUMOR_HEAT.low;
+                    const extUrl = safeExternalUrl(it.url);
+                    const rankNo = String(i + 1).padStart(2, '0');
+                    return (
+                      <div
+                        key={`${it.title}-${i}`}
+                        className={`py-4 ${
+                          i === 0 ? 'md:pr-5' : i === top3.length - 1 ? 'md:pl-5' : 'md:px-5'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-[11.5px]">
+                          <ShuffleText
+                            text={rankNo}
+                            triggerKey={activeDay}
+                            duration={0.28}
+                            stagger={0.02}
+                            shuffleTimes={2}
+                            className="font-display text-[15px] font-bold tracking-tight text-ink"
+                          />
+                          <span
+                            className="rounded-[2px] px-1.5 py-0.5 font-semibold"
+                            style={{ color: heat.color, background: heat.bg }}
                           >
-                            {it.title} ↗
-                          </a>
-                        ) : (
-                          it.title
+                            {heat.label}
+                          </span>
+                        </div>
+                        <h4 className="mt-2 font-display text-[15px] font-bold leading-snug text-ink">
+                          {extUrl ? (
+                            <a
+                              href={extUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-baseline gap-1 hover:text-accent"
+                            >
+                              <span>{it.title}</span>
+                              <ExternalLink className="h-3 w-3 shrink-0 opacity-70" />
+                            </a>
+                          ) : (
+                            it.title
+                          )}
+                        </h4>
+                        {it.heat_evidence && (
+                          <p className="mt-1.5 text-[12.5px] leading-relaxed text-metric">{it.heat_evidence}</p>
                         )}
-                      </h4>
-                      {it.heat_evidence && (
-                        <p className="mt-1.5 text-[12px] text-metric">{it.heat_evidence}</p>
-                      )}
-                      {it.related && (
-                        <p className="mt-1 text-[11.5px] text-muted">关联：{it.related}</p>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                        {it.related && (
+                          <p className="mt-1 text-[11.5px] text-muted">关联：{it.related}</p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </Panel>
 
           {/* Categorized Unverified Rumors */}
           <Panel>
             <PanelHeader title="未证实传闻（按类别）" hint="请务必与公告原文交叉核对" />
             {Object.values(categories).every((arr) => !arr?.length) ? (
-              <p className="text-[12.5px] text-muted">今日未抓到未证实传闻</p>
+              <p className="text-[12.5px] text-muted">本期未收录未证实传闻</p>
             ) : (
-              <div className="space-y-5">
+              <div className="space-y-6">
                 {Object.entries(categories).map(([catKey, arr]) => {
                   if (!arr || !arr.length) return null;
                   return (
                     <div key={catKey}>
-                      <div className="mb-2.5 flex items-center gap-2 text-[13px] font-semibold text-ink">
-                        <span>▸ {RUMOR_CAT[catKey] || catKey}</span>
-                        <span className="text-[11.5px] font-normal text-muted">{arr.length} 条</span>
+                      <div className="mb-2 flex items-baseline justify-between border-b border-line pb-1.5">
+                        <h4 className="font-display text-[14px] font-bold text-ink">
+                          {RUMOR_CAT[catKey] || catKey}
+                        </h4>
+                        <span className="text-[11.5px] text-muted">{arr.length} 条</span>
                       </div>
-                      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-x-6 lg:grid-cols-2">
                         {arr.map((it, i) => (
                           <RumorCard key={`${catKey}-${i}`} item={it} unverified />
                         ))}
@@ -331,13 +382,13 @@ export function RumorsPage() {
           </Panel>
 
           {/* Debunked & Facts */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <Panel>
               <PanelHeader title="已辟谣" hint={`${debunked.length} 条`} />
               {debunked.length === 0 ? (
-                <p className="text-[12.5px] text-muted">无</p>
+                <p className="text-[12.5px] text-muted">本期无辟谣条目</p>
               ) : (
-                <div className="space-y-3">
+                <div>
                   {debunked.map((it, i) => (
                     <RumorCard key={`db-${i}`} item={it} unverified={false} />
                   ))}
@@ -348,9 +399,9 @@ export function RumorsPage() {
             <Panel>
               <PanelHeader title="消息面事实" hint={`${facts.length} 条`} />
               {facts.length === 0 ? (
-                <p className="text-[12.5px] text-muted">无</p>
+                <p className="text-[12.5px] text-muted">本期无消息面事实条目</p>
               ) : (
-                <div className="space-y-3">
+                <div>
                   {facts.map((it, i) => (
                     <RumorCard key={`fc-${i}`} item={it} unverified={false} />
                   ))}
@@ -366,7 +417,7 @@ export function RumorsPage() {
                 <summary className="cursor-pointer font-display text-[14px] font-bold text-ink">
                   展开早报 Markdown 原文
                 </summary>
-                <pre className="mt-3 max-h-[420px] overflow-auto whitespace-pre-wrap rounded-xl border border-tdline bg-panel2 p-4 font-sans text-[12.5px] leading-relaxed text-metric">
+                <pre className="mt-3 max-h-[420px] overflow-auto whitespace-pre-wrap rounded-[2px] border border-line bg-panel2/40 p-4 font-sans text-[12.5px] leading-relaxed text-metric">
                   {markdown}
                 </pre>
               </details>

@@ -15,12 +15,12 @@
   const pct = (v, d = 2) => {
     if (v == null || v === '' || Number.isNaN(Number(v))) return '—';
     const n = Number(v);
-    return `<span style="color:${n > 0 ? '#f06464' : (n < 0 ? '#38b778' : 'var(--muted)')}">${n > 0 ? '+' : ''}${n.toFixed(d)}%</span>`;
+    return `<span style="color:${n > 0 ? 'var(--up)' : (n < 0 ? 'var(--down)' : 'var(--muted)')}">${n > 0 ? '+' : ''}${n.toFixed(d)}%</span>`;
   };
   const yi = v => {
     if (v == null || Number.isNaN(Number(v))) return '—';
     const n = Number(v) / 1e8;
-    return `<span style="color:${n > 0 ? '#f06464' : (n < 0 ? '#38b778' : 'var(--muted)')}">${n > 0 ? '+' : ''}${n.toFixed(2)}亿</span>`;
+    return `<span style="color:${n > 0 ? 'var(--up)' : (n < 0 ? 'var(--down)' : 'var(--muted)')}">${n > 0 ? '+' : ''}${n.toFixed(2)}亿</span>`;
   };
   const wanToYi = v => (v == null || Number.isNaN(Number(v))) ? '—' : (Number(v) / 1e4).toFixed(2) + '亿';
   const thsToCode = ths => {
@@ -105,7 +105,7 @@
     const d = liveData;
     const c = d.counts || {};
     if (meta) {
-      const phaseColor = d.phase === 'confirm' ? '#38b778' : (d.phase === 'alert' ? '#f0b429' : 'var(--muted)');
+      const phaseColor = d.phase === 'confirm' ? 'var(--down)' : (d.phase === 'alert' ? 'var(--warn)' : 'var(--muted)');
       meta.innerHTML = `
         <span class="pill" style="border-color:${phaseColor};color:${phaseColor}">${esc(d.phase_label || d.phase)}</span>
         <span class="hint">单次快照，仅供观察 · 临界池 ${d.watch_count || 0} 只（基准 ${esc(d.watch_date || '无')}）· 已报 ${d.quoted_count || 0} · 放量系数 ×${num(d.vol_scale, 2)} · 源 ${(d.sources || []).map(esc).join('+') || '—'} · ${esc((d.generated_at || '').slice(11))}</span>`;
@@ -113,9 +113,9 @@
     if (stopBox) {
       const alerts = d.stop_alerts || [];
       stopBox.innerHTML = alerts.length
-        ? `<div style="margin:6px 0;padding:8px 10px;border:1px solid rgba(240,100,100,.45);border-radius:8px;background:rgba(240,100,100,.08);font-size:12px">
+        ? `<div style="margin:6px 0;padding:8px 10px;border:1px solid var(--line);border-left:2px solid var(--up);border-radius:2px;background:var(--up-bg);font-size:12px">
             <b>盘中止损预警（${alerts.length}）</b>：` + alerts.map(a =>
-              `<a href="javascript:void(0)" data-ht-code="${esc(a.code)}" data-ht-name="${esc(a.name)}" style="margin-right:10px;color:${a.status === 'exit' ? '#f06464' : '#f0b429'}">${esc(a.name)} ${num(a.price)}（止损 ${num(a.stop)} / ${a.dist_pct != null && a.dist_pct >= 0 ? '+' : ''}${num(a.dist_pct)}%）</a>`
+              `<a href="javascript:void(0)" data-ht-code="${esc(a.code)}" data-ht-name="${esc(a.name)}" style="margin-right:10px;color:${a.status === 'exit' ? 'var(--up)' : 'var(--warn)'}">${esc(a.name)} ${num(a.price)}（止损 ${num(a.stop)} / ${a.dist_pct != null && a.dist_pct >= 0 ? '+' : ''}${num(a.dist_pct)}%）</a>`
             ).join('') + `</div>`
         : '';
     }
@@ -143,8 +143,8 @@
       return;
     }
     tbody.innerHTML = rows.map(r => {
-      const kColor = r.kind === 'triggered' ? '#f06464' : (r.kind === 'breakout_low_vol' ? '#f0b429' : '#6aa6ff');
-      const hot = r.hot_rank ? `<span class="pill" style="margin-left:4px;color:#f0b429">热#${r.hot_rank}</span>` : '';
+      const kColor = r.kind === 'triggered' ? 'var(--up)' : (r.kind === 'breakout_low_vol' ? 'var(--warn)' : 'var(--accent)');
+      const hot = r.hot_rank ? `<span class="pill" style="margin-left:4px;color:var(--warn)">热#${r.hot_rank}</span>` : '';
       const kw = (r.anomaly_keywords || []).slice(0, 2).join(' / ') || (r.anomaly_tag || '');
       const tip = r.anomaly_text ? ` title="${esc(r.anomaly_text)}"` : '';
       return `<tr data-ht-code="${esc(r.code)}" data-ht-name="${esc(r.name)}" style="cursor:pointer"${tip}>
@@ -174,7 +174,7 @@
       renderLiveRadar();
     } catch (e) {
       if (sequence !== liveSequence) return;
-      if (tbody) tbody.innerHTML = `<tr><td colspan="11" style="color:#f06464;padding:16px">扫描失败：${esc(e.message)}</td></tr>`;
+      if (tbody) tbody.innerHTML = `<tr><td colspan="11" style="color:var(--up);padding:16px">扫描失败：${esc(e.message)}</td></tr>`;
     }
   }
 
@@ -252,7 +252,7 @@
       const rb = $('#dgAucRefresh');
       if (rb) rb.addEventListener('click', loadAuction);
     } catch (e) {
-      host.innerHTML = `<div class="empty" style="color:#f06464">竞价加载失败：${esc(e.message)}</div>`;
+      host.innerHTML = `<div class="empty" style="color:var(--up)">竞价加载失败：${esc(e.message)}</div>`;
     }
   }
 
@@ -286,7 +286,7 @@
             <tbody>${mons.length ? mons.map(m => `
               <tr data-ht-code="${esc(m.code)}" data-ht-name="${esc(m.name)}" style="cursor:pointer">
                 <td>${esc(m.code)}</td><td><b>${esc(m.name)}</b></td>
-                <td><span style="color:${m.is_severe ? '#f06464' : '#f0b429'};font-weight:600">${esc(m.monitor_label)}</span></td>
+                <td><span style="color:${m.is_severe ? 'var(--up)' : 'var(--warn)'};font-weight:600">${esc(m.monitor_label)}</span></td>
                 <td>${esc(m.start_date || '?')} ~ ${esc(m.end_date || '待定')}</td>
               </tr>`).join('') : '<tr><td colspan="4" style="color:var(--muted);text-align:center">当前无监控记录</td></tr>'}</tbody>
           </table>
@@ -308,7 +308,7 @@
       const rb = $('#dgLadRefresh');
       if (rb) rb.addEventListener('click', loadLadder);
     } catch (e) {
-      host.innerHTML = `<div class="empty" style="color:#f06464">加载失败：${esc(e.message)}</div>`;
+      host.innerHTML = `<div class="empty" style="color:var(--up)">加载失败：${esc(e.message)}</div>`;
     }
   }
 
@@ -337,7 +337,7 @@
     try {
       const d = await req(`/api/hithink/hot?kind=${htHotKind}&period=${htHotPeriod}&limit=60`);
       if (!d || d.available === false) { left.innerHTML = `<div class="empty">${esc((d && d.reason) || '未配置')}</div>`; return; }
-      if (d.error) { left.innerHTML = `<div class="empty" style="color:#f06464">热榜请求失败：${esc(d.error)}</div>`; return; }
+      if (d.error) { left.innerHTML = `<div class="empty" style="color:var(--up)">热榜请求失败：${esc(d.error)}</div>`; return; }
       const rows = d.items || [];
       left.innerHTML = `
         <div class="chips" style="margin-bottom:8px">
@@ -354,7 +354,7 @@
               <tr data-ht-code="${esc(r.code)}" data-ht-name="${esc(r.name)}" style="cursor:pointer">
                 <td class="num"><b>#${r.rank}</b></td>
                 <td>${esc(r.code)}</td><td><b>${esc(r.name)}</b></td>
-                <td class="num">${r.rank_change != null ? `<span style="color:${r.rank_change > 0 ? '#f06464' : (r.rank_change < 0 ? '#38b778' : 'var(--muted)')}">${r.rank_change > 0 ? '↑' : (r.rank_change < 0 ? '↓' : '')}${Math.abs(r.rank_change)}</span>` : '—'}</td>
+                <td class="num">${r.rank_change != null ? `<span style="color:${r.rank_change > 0 ? 'var(--up)' : (r.rank_change < 0 ? 'var(--down)' : 'var(--muted)')}">${r.rank_change > 0 ? '↑' : (r.rank_change < 0 ? '↓' : '')}${Math.abs(r.rank_change)}</span>` : '—'}</td>
                 <td class="num">${esc(r.heat)}</td>
                 <td style="color:var(--muted);font-size:11px">${esc(r.updated_at || '')}</td>
               </tr>`).join('')}</tbody>
@@ -366,7 +366,7 @@
       $('#htPHour').onclick = () => { htHotPeriod = 'hour'; renderHtHot(); };
       $('#htHotRef').onclick = () => renderHtHot();
     } catch (e) {
-      left.innerHTML = `<div class="empty" style="color:#f06464">${esc(e.message)}</div>`;
+      left.innerHTML = `<div class="empty" style="color:var(--up)">${esc(e.message)}</div>`;
     }
   }
 
@@ -376,7 +376,7 @@
     right.innerHTML = `<div class="empty">加载 ${esc(name)} 机构与营业部明细…</div>`;
     try {
       const d = await req(`/api/hithink/dragon-tiger/stock/${encodeURIComponent(code)}${date ? '?date=' + encodeURIComponent(date) : ''}`);
-      if (d && d.error) { right.innerHTML = `<div class="empty" style="color:#f06464">席位请求失败：${esc(d.error)}</div>`; return; }
+      if (d && d.error) { right.innerHTML = `<div class="empty" style="color:var(--up)">席位请求失败：${esc(d.error)}</div>`; return; }
       const items = (d && d.items) || [];
       if (!items.length) {
         right.innerHTML = `<div class="empty">暂无 ${esc(name)} 的营业部明细 <button class="mini-btn" data-ht-code="${esc(code)}" data-ht-name="${esc(name)}" style="margin-left:8px">看 K 线</button></div>`;
@@ -390,14 +390,14 @@
           ((arr || []).length ? (arr || []).map(x =>
             `<div style="padding:3px 0;font-size:12px"><a href="javascript:void(0)" data-ht-dept="${esc(x.department_id)}" style="color:var(--text)">${esc(x.name || x.department_id)}</a></div>`
           ).join('') : '<div class="hint">—</div>');
-        return `<div style="padding:8px;border:1px solid var(--line);border-radius:8px;margin-bottom:8px">
+        return `<div style="padding:8px;border:1px solid var(--line);border-radius:2px;margin-bottom:8px">
           <div style="font-size:12px"><b>${it.range_days || 1}日榜</b> · 机构 ${it.org_buy_num || 0} 买 / ${it.org_sell_num || 0} 卖 · 机构净额 ${yi(it.org_net_value)}</div>
           ${deps(it.buy_departments, '买入营业部（点选查战绩）')}
           ${deps(it.sell_departments, '卖出营业部（点选查战绩）')}
         </div>`;
       }).join('') + `</div>`;
     } catch (e) {
-      right.innerHTML = `<div class="empty" style="color:#f06464">${esc(e.message)}</div>`;
+      right.innerHTML = `<div class="empty" style="color:var(--up)">${esc(e.message)}</div>`;
     }
   }
 
@@ -412,7 +412,7 @@
       const hist = ((d && d.history) || {}).item || [];
       right.innerHTML = `
         <div style="margin-bottom:8px"><b>${esc(cl.department_name || deptId)}</b></div>
-        ${rec ? `<div style="padding:8px;border:1px solid rgba(240,180,41,.4);border-radius:8px;margin-bottom:8px;font-size:12px">代表战绩：<a href="javascript:void(0)" data-ht-code="${esc(thsToCode(rec.thscode))}" data-ht-name="${esc(rec.name)}">${esc(rec.name)}</a>（${esc(rec.board_pattern)}）</div>` : ''}
+        ${rec ? `<div style="padding:8px;border:1px solid var(--line);border-left:2px solid var(--warn);background:var(--warn-bg);border-radius:2px;margin-bottom:8px;font-size:12px">代表战绩：<a href="javascript:void(0)" data-ht-code="${esc(thsToCode(rec.thscode))}" data-ht-name="${esc(rec.name)}">${esc(rec.name)}</a>（${esc(rec.board_pattern)}）</div>` : ''}
         <div class="hint" style="margin-bottom:4px">近期上榜记录</div>
         <div class="table-wrap">
           <table>
@@ -426,7 +426,7 @@
           </table>
         </div>`;
     } catch (e) {
-      right.innerHTML = `<div class="empty" style="color:#f06464">${esc(e.message)}</div>`;
+      right.innerHTML = `<div class="empty" style="color:var(--up)">${esc(e.message)}</div>`;
     }
   }
 
@@ -438,7 +438,7 @@
     try {
       const d = await req(`/api/hithink/dragon-tiger?board_type=${htDtType}`);
       if (!d || d.available === false) { left.innerHTML = `<div class="empty">${esc((d && d.reason) || '未配置')}</div>`; return; }
-      if (d.error) { left.innerHTML = `<div class="empty" style="color:#f06464">龙虎榜请求失败：${esc(d.error)}</div>`; return; }
+      if (d.error) { left.innerHTML = `<div class="empty" style="color:var(--up)">龙虎榜请求失败：${esc(d.error)}</div>`; return; }
       const td = d.trade_date || '';
       const bar = `<div class="chips" style="margin-bottom:8px">
         <button class="mini-btn ${htDtType === 'all' ? 'active' : ''}" id="htDtAll">全部</button>
@@ -449,7 +449,7 @@
       if (htDtType === 'hot_money') {
         const hms = d.hot_money_items || [];
         left.innerHTML = bar + `<div class="ht-scroll">${hms.length ? hms.map(hm => `
-          <div style="padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:8px">
+          <div style="padding:8px 10px;border:1px solid var(--line);border-radius:2px;margin-bottom:8px">
             <div style="display:flex;justify-content:space-between;margin-bottom:4px"><b>${esc(hm.name)}</b><span>合计净买 ${yi(hm.buying)}</span></div>
             <div style="font-size:12px;line-height:1.8">${(hm.rows || []).map(r =>
               `<a href="javascript:void(0)" data-ht-dtstock="${esc(thsToCode(r.thscode))}" data-ht-name="${esc(r.name)}" data-ht-date="${esc(td)}" style="margin-right:10px;color:var(--text)">${esc(r.name)} ${yi(r.hot_money_item_net_value != null ? r.hot_money_item_net_value : r.net_value)}</a>`
@@ -479,7 +479,7 @@
       $('#htDtOrg').onclick = () => { htDtType = 'org'; renderHtDragonTiger(); };
       $('#htDtHm').onclick = () => { htDtType = 'hot_money'; renderHtDragonTiger(); };
     } catch (e) {
-      left.innerHTML = `<div class="empty" style="color:#f06464">${esc(e.message)}</div>`;
+      left.innerHTML = `<div class="empty" style="color:var(--up)">${esc(e.message)}</div>`;
     }
   }
 
@@ -489,7 +489,7 @@
     right.innerHTML = `<div class="empty">加载「${esc(name)}」成分股…</div>`;
     try {
       const d = await req(`/api/hithink/concepts/${encodeURIComponent(thscode)}/stocks?with_quote=1`);
-      if (d && d.error) { right.innerHTML = `<div class="empty" style="color:#f06464">成分股请求失败：${esc(d.error)}</div>`; return; }
+      if (d && d.error) { right.innerHTML = `<div class="empty" style="color:var(--up)">成分股请求失败：${esc(d.error)}</div>`; return; }
       const rows = (d && d.items) || [];
       right.innerHTML = `<div style="margin-bottom:8px"><b>${esc(name)}</b> <span class="hint">${esc(thscode)} · 共 ${d.total || rows.length} 只（展示前 ${rows.length} 只）</span></div>
         <div class="table-wrap">
@@ -504,7 +504,7 @@
           </table>
         </div>`;
     } catch (e) {
-      right.innerHTML = `<div class="empty" style="color:#f06464">${esc(e.message)}</div>`;
+      right.innerHTML = `<div class="empty" style="color:var(--up)">${esc(e.message)}</div>`;
     }
   }
 
@@ -516,14 +516,14 @@
     try {
       const d = await req(`/api/hithink/concepts?tag=${htConceptTag}&q=${encodeURIComponent(htConceptQ)}&limit=80&with_quote=1`);
       if (!d || d.available === false) { left.innerHTML = `<div class="empty">${esc((d && d.reason) || '未配置')}</div>`; return; }
-      if (d.error) { left.innerHTML = `<div class="empty" style="color:#f06464">概念列表请求失败：${esc(d.error)}</div>`; return; }
+      if (d.error) { left.innerHTML = `<div class="empty" style="color:var(--up)">概念列表请求失败：${esc(d.error)}</div>`; return; }
       const rows = d.items || [];
       left.innerHTML = `
         <div class="chips" style="margin-bottom:8px">
           ${[['cn_concept', '概念'], ['industry', '行业'], ['region', '地域'], ['tszs', '特色']].map(([k, l]) =>
             `<button class="mini-btn ${htConceptTag === k ? 'active' : ''}" data-htctag="${k}">${l}</button>`
           ).join('')}
-          <input id="htConceptInput" value="${esc(htConceptQ)}" placeholder="过滤名称/代码" style="margin-left:auto;padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel2);color:var(--text);font-size:12px"/>
+          <input id="htConceptInput" value="${esc(htConceptQ)}" placeholder="过滤名称/代码" style="margin-left:auto;padding:3px 8px;border:1px solid var(--line);border-radius:2px;background:var(--panel2);color:var(--text);font-size:12px"/>
           <button class="mini-btn" id="htConceptGo">查</button>
         </div>
         <div class="hint" style="margin-bottom:4px">共 ${d.total || 0} 个（对前 ${d.quoted || 0} 个拉取实时涨跌并排序；与申万 124 板块相互独立）</div>
@@ -543,7 +543,7 @@
       $('#htConceptGo').onclick = go;
       $('#htConceptInput').onkeydown = e => { if (e.key === 'Enter') go(); };
     } catch (e) {
-      left.innerHTML = `<div class="empty" style="color:#f06464">${esc(e.message)}</div>`;
+      left.innerHTML = `<div class="empty" style="color:var(--up)">${esc(e.message)}</div>`;
     }
   }
 
@@ -560,12 +560,12 @@
         const items = (tp && tp.items) || [];
         left.innerHTML = `<div class="hint" style="margin-bottom:6px">同花顺热门深度专题（含产业链传导）</div><div class="ht-scroll">` +
           (items.length ? items.map(x => `
-            <div style="padding:10px;border:1px solid var(--line);border-radius:8px;margin-bottom:8px">
+            <div style="padding:10px;border:1px solid var(--line);border-radius:2px;margin-bottom:8px">
               <div style="display:flex;gap:6px;align-items:center">
-                ${x.pin_label ? `<span class="pill" style="color:#f0b429">${esc(x.pin_label)}</span>` : ''}
+                ${x.pin_label ? `<span class="pill" style="color:var(--warn)">${esc(x.pin_label)}</span>` : ''}
                 <a href="${esc(safeUrl(x.url))}" target="_blank" rel="noopener noreferrer" style="color:var(--text);font-weight:600">${esc(x.title)}</a>
               </div>
-              ${x.propagation_chain ? `<div style="margin-top:4px;font-size:12px;color:#6aa6ff">传导：${esc(x.propagation_chain)}</div>` : ''}
+              ${x.propagation_chain ? `<div style="margin-top:4px;font-size:12px;color:var(--accent)">传导：${esc(x.propagation_chain)}</div>` : ''}
               <div style="margin-top:4px;font-size:11px;color:var(--muted)">${esc(x.source_created_at || '')}</div>
             </div>`).join('') : '<div class="empty">暂无专题</div>') + `</div>`;
       }
@@ -573,9 +573,9 @@
         const md = st.market_dump || {};
         const cal = st.calendar || {};
         right.innerHTML = `<div class="ht-scroll">
-          <div style="padding:12px;border:1px solid var(--line);border-radius:8px;font-size:12.5px;line-height:1.9">
+          <div style="padding:12px;border:1px solid var(--line);border-radius:2px;font-size:12.5px;line-height:1.9">
             <div><b>同花顺接口状态</b></div>
-            <div>API Key：${st.configured ? '<span style="color:#38b778">已配置</span>' : '<span style="color:#f06464">未配置</span>'} · 可用：${st.available ? '是' : '否（冷却中）'}</div>
+            <div>API Key：${st.configured ? '<span style="color:var(--down)">已配置</span>' : '<span style="color:var(--up)">未配置</span>'} · 可用：${st.available ? '是' : '否（冷却中）'}</div>
             <div>端点：<code>${esc(st.base_url)}</code></div>
             <div>Market Dumps 引擎：<code>${esc(md.engine || '未安装 duckdb/pyarrow')}</code> · 本地数据：${md.has_data ? '已就绪' : '未下载'}</div>
             <div style="font-size:11px;color:var(--muted)">可选加速：<code>pip install -r requirements-marketdb.txt</code> 后运行 <code>python -m jobs.sync_market_dump</code></div>
@@ -598,7 +598,7 @@
         };
       }
     } catch (e) {
-      if (left) left.innerHTML = `<div class="empty" style="color:#f06464">${esc(e.message)}</div>`;
+      if (left) left.innerHTML = `<div class="empty" style="color:var(--up)">${esc(e.message)}</div>`;
     }
   }
 

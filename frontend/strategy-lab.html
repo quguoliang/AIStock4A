@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>策略实验室 · AIStock4A</title>
 <script>try { if (localStorage.getItem('astock_theme') === 'dark') document.documentElement.dataset.theme = 'dark' } catch {}</script>
-<link rel="stylesheet" href="/static/workspace.css?v=1">
-<link rel="stylesheet" href="/static/strategy-lab.css?v=filter3">
+<link rel="stylesheet" href="/static/workspace.css?v=4">
+<link rel="stylesheet" href="/static/strategy-lab.css?v=profit2">
 <script src="/static/auth.js"></script>
 <script defer src="/static/echarts.min.js"></script>
 <script defer src="/static/strategy-filter.js?v=3"></script>
-<script defer src="/static/strategy-lab.js?v=filter4"></script>
+<script defer src="/static/strategy-lab.js?v=profit1"></script>
 </head>
 <body>
 <header><div class="wrap bar">
@@ -33,6 +33,17 @@
       <div id="compare"></div>
       <div id="chart" hidden aria-label="各账户每日收盘累计收益率曲线"></div>
       <div id="insight"></div>
+    </section>
+    <section class="panel" id="profitPanel" aria-label="动态止盈对照">
+      <div class="heading"><h2>分歧过滤＋动态止盈仓</h2><small>对照分歧过滤仓 · 独立模拟 100 万元</small>
+        <button id="profitDetail" type="button" disabled>查看明细</button>
+      </div>
+      <div id="profitStats" role="status">正在核对动态止盈账本…</div>
+      <details id="profitRules"><summary>止盈触发条件和成交方式</summary>
+        <p>买入后以开盘成交价为基准，记录每日收盘涨幅。最高涨幅达到 5% 后，若收盘涨幅回落到峰值的一半或以下，下一可卖交易日开盘卖出余仓。例如曾收涨 8%，随后收盘涨幅降至 4% 就触发。跳空、停牌和跌停会影响实际成交。</p>
+        <p>沿用分歧过滤仓的买入条件、仓位和费用。原有涨到 10% 减半、峰值超过 8% 后回落 8 个百分点清仓、成本止损与时间退出继续生效。清仓优先，仅统计新增止盈条件实际成交的退出。</p>
+        <p>两个账户独立记账。提前卖出可能改变后续买点和持仓，收益差包含这些变化。新仓不发送飞书消息，不参与 10 万跟随仓。</p>
+      </details>
     </section>
     <section class="panel" id="tailPanel" aria-label="分歧过滤对照">
       <div class="heading"><h2>分歧过滤对照</h2><small>与一席埋伏组合比较 · 涨停分歧 / 炸板排除（post_zt_div）</small>
@@ -64,7 +75,7 @@
         <h2>账户明细</h2>
         <select id="account" aria-label="筛选模拟账户">
           <option value="all">全部账户</option><option value="follow">10 万跟随仓</option>
-          <option value="early_one">一席埋伏组合</option><option value="tail_guard" disabled>分歧过滤仓</option><option value="filtered" disabled>风险过滤仓</option><option value="core">趋势基准</option>
+          <option value="early_one">一席埋伏组合</option><option value="tail_guard" disabled>分歧过滤仓</option><option value="profit_guard" disabled>分歧过滤＋动态止盈仓</option><option value="filtered" disabled>风险过滤仓</option><option value="core">趋势基准</option>
         </select>
       </div>
       <nav id="views" aria-label="账本类型">

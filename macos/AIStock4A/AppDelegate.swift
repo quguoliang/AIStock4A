@@ -23,16 +23,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private var appearanceObservation: NSKeyValueObservation?
     private var panel: FloatingPanel!
     private var panelContainer: NSView!
+    private var nativeLoadingOverlay: NSView!
+    private var nativeLoadingBrandLabel: NSTextField!
+    private var nativeLoadingEyebrowLabel: NSTextField!
+    private var nativeLoadingStatusLabel: NSTextField!
+    private var nativeLoadingRuleLayer: CALayer?
+    private var nativeLoadingCandleLayers: [CALayer] = []
     private var webView: WKWebView?
     private var idleUnloadTimer: Timer?
+    private var webReadyTimeoutTimer: Timer?
     private var globalClickMonitor: Any?
     private var localKeyMonitor: Any?
     private var sigTermSource: DispatchSourceSignal?
     private var sigIntSource: DispatchSourceSignal?
 
     private let panelDefaultSize = NSSize(width: 476, height: 604)
-    private let webViewIdleUnloadDelay: TimeInterval = 30.0
-    private var isDarkTheme = true
+    private let webViewIdleUnloadDelay: TimeInterval = 1800.0
+    private var isDarkTheme: Bool = {
+        let saved = UserDefaults.standard.string(forKey: "astock_theme")
+        if saved == "light" { return false }
+        if saved == "dark" { return true }
+        return true
+    }()
     private var webLoadedRemote = false
     private var webReady = false
     private var showingServerConfig = false
@@ -378,15 +390,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
     @objc private func menuQuit() { NSApp.terminate(nil) }
 
-    // MARK: - Floating Panel & Lazy WebView
+    // MARK: - Floating Panel & Warm WebView
 
     private func setupWebViewAndPopover() {
         let initRect = NSRect(origin: .zero, size: panelDefaultSize)
         panelContainer = NSView(frame: initRect)
         panelContainer.wantsLayer = true
-        panelContainer.layer?.cornerRadius = 12
+        panelContainer.layer?.cornerRadius = 8
         panelContainer.layer?.masksToBounds = true
         panelContainer.layer?.borderWidth = 1
+
+        setupNativeLoadingOverlay(in: initRect)
         applyPanelChrome()
 
         panel = FloatingPanel(
@@ -407,6 +421,145 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         panel.contentView = panelContainer
     }
 
+    private func setupNativeLoadingOverlay(in bounds: NSRect) {
+        let overlay = NSView(frame: bounds)
+        overlay.autoresizingMask = [.width, .height]
+        overlay.wantsLayer = true
+
+        let stack = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 156))
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        overlay.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: overlay.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: overlay.centerYAnchor, constant: -8),
+            stack.widthAnchor.constraint(equalToConstant: 280),
+            stack.heightAnchor.constraint(equalToConstant: 156),
+        ])
+
+        let eyebrow = NSTextField(labelWithString: "量 化 投 研 简 报")
+        eyebrow.alignment = .center
+        eyebrow.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        eyebrow.frame = NSRect(x: 0, y: 132, width: 280, height: 16)
+        stack.addSubview(eyebrow)
+        nativeLoadingEyebrowLabel = eyebrow
+
+        let brand = NSTextField(labelWithString: "")
+        brand.alignment = .center
+        brand.frame = NSRect(x: 0, y: 98, width: 280, height: 30)
+        stack.addSubview(brand)
+        nativeLoadingBrandLabel = brand
+
+        let candlesHost = NSView(frame: NSRect(x: 100, y: 54, width: 80, height: 32))
+        candlesHost.wantsLayer = true
+        stack.addSubview(candlesHost)
+
+        let specs: [(x: CGFloat, y: CGFloat, h: CGFloat, up: Bool, delay: CFTimeInterval)] = [
+            (6, 5, 13, false, 0.0),
+            (20, 8, 15, true, 0.11),
+            (34, 6, 11, false, 0.22),
+            (48, 10, 17, true, 0.33),
+            (62, 13, 18, true, 0.44),
+        ]
+        nativeLoadingCandleLayers = []
+        for spec in specs {
+            let wick = CALayer()
+            wick.frame = CGRect(x: spec.x + 2, y: max(0, spec.y - 4), width: 1, height: spec.h + 8)
+            wick.opacity = 0.32
+            wick.setValue(spec.up, forKey: "aistockUp")
+            candlesHost.layer?.addSublayer(wick)
+            nativeLoadingCandleLayers.append(wick)
+
+            let body = CALayer()
+            body.frame = CGRect(x: spec.x, y: spec.y, width: 5, height: spec.h)
+            body.cornerRadius = 1
+            body.setValue(spec.up, forKey: "aistockUp")
+
+            let scale = CABasicAnimation(keyPath: "transform.scale.y")
+            scale.fromValue = 0.38
+            scale.toValue = 1.0
+            scale.duration = 0.62
+            scale.autoreverses = true
+            scale.repeatCount = .infinity
+            scale.beginTime = CACurrentMediaTime() + spec.delay
+            scale.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0.45
+            fade.toValue = 1.0
+            fade.duration = 0.62
+            fade.autoreverses = true
+            fade.repeatCount = .infinity
+            fade.beginTime = CACurrentMediaTime() + spec.delay
+            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+
+            body.add(scale, forKey: "candleScale")
+            body.add(fade, forKey: "candleOpacity")
+            candlesHost.layer?.addSublayer(body)
+            nativeLoadingCandleLayers.append(body)
+        }
+
+        let ruleHost = NSView(frame: NSRect(x: 68, y: 38, width: 144, height: 1.5))
+        ruleHost.wantsLayer = true
+        stack.addSubview(ruleHost)
+        nativeLoadingRuleLayer = ruleHost.layer
+
+        let status = NSTextField(labelWithString: "正在载入盘面简报…")
+        status.alignment = .center
+        status.font = NSFont.systemFont(ofSize: 11.5, weight: .regular)
+        status.frame = NSRect(x: 0, y: 12, width: 280, height: 18)
+        stack.addSubview(status)
+        nativeLoadingStatusLabel = status
+
+        panelContainer.addSubview(overlay)
+        nativeLoadingOverlay = overlay
+    }
+
+    private func showNativeLoadingOverlay(status: String = "正在载入盘面简报…") {
+        nativeLoadingStatusLabel?.stringValue = status
+        nativeLoadingOverlay?.layer?.speed = 1
+        nativeLoadingOverlay?.isHidden = false
+        nativeLoadingOverlay?.alphaValue = 1
+        if let overlay = nativeLoadingOverlay, overlay.superview === panelContainer {
+            panelContainer.addSubview(overlay, positioned: .above, relativeTo: webView)
+        }
+    }
+
+    private func revealWebViewIfNeeded() {
+        webReadyTimeoutTimer?.invalidate()
+        webReadyTimeoutTimer = nil
+        guard let wv = webView else { return }
+        if wv.alphaValue >= 0.99 && (nativeLoadingOverlay?.isHidden ?? true) { return }
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.16
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            wv.animator().alphaValue = 1
+            nativeLoadingOverlay?.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            if self?.webReady == true || self?.webLoadedRemote == false {
+                self?.nativeLoadingOverlay?.isHidden = true
+                self?.nativeLoadingOverlay?.layer?.speed = 0
+            }
+        })
+    }
+
+    private func scheduleWebReadyTimeout() {
+        webReadyTimeoutTimer?.invalidate()
+        let timer = Timer(timeInterval: 6.0, repeats: false) { [weak self] _ in
+            guard let self = self, self.webLoadedRemote, !self.webReady else { return }
+            self.webLoadedRemote = false
+            self.webReady = false
+            self.lastFallbackSignature = nil
+            if self.panel.isVisible {
+                self.renderFallbackPage()
+            } else {
+                self.nativeLoadingOverlay?.isHidden = true
+                self.nativeLoadingOverlay?.layer?.speed = 0
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        webReadyTimeoutTimer = timer
+    }
+
     @discardableResult
     private func ensureWebView() -> WKWebView {
         if let existing = webView { return existing }
@@ -422,7 +575,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         wv.navigationDelegate = self
         wv.autoresizingMask = [.width, .height]
         wv.setValue(false, forKey: "drawsBackground")
-        panelContainer.addSubview(wv)
+        wv.alphaValue = 0
+        panelContainer.addSubview(wv, positioned: .below, relativeTo: nativeLoadingOverlay)
         webView = wv
         return wv
     }
@@ -441,6 +595,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     private func teardownWebView() {
         idleUnloadTimer?.invalidate()
         idleUnloadTimer = nil
+        webReadyTimeoutTimer?.invalidate()
+        webReadyTimeoutTimer = nil
         guard let wv = webView else { return }
         wv.stopLoading()
         wv.navigationDelegate = nil
@@ -454,13 +610,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     private func applyPanelChrome() {
-        guard let layer = panelContainer?.layer else { return }
+        let bgColor: NSColor
+        let borderColor: NSColor
+        let inkColor: NSColor
+        let mutedColor: NSColor
+        let upColor: NSColor
+        let downColor: NSColor
+        let ruleColor: NSColor
+
         if isDarkTheme {
-            layer.backgroundColor = NSColor(calibratedRed: 0.035, green: 0.039, blue: 0.051, alpha: 1.0).cgColor
-            layer.borderColor = NSColor.white.withAlphaComponent(0.11).cgColor
+            // Broadsheet Charcoal Ink (#121210 / #25231e)
+            bgColor = NSColor(srgbRed: 0.0706, green: 0.0706, blue: 0.0627, alpha: 1.0)
+            borderColor = NSColor(srgbRed: 0.1451, green: 0.1373, blue: 0.1176, alpha: 1.0)
+            inkColor = NSColor(srgbRed: 0.9529, green: 0.9373, blue: 0.9020, alpha: 1.0)
+            mutedColor = NSColor(srgbRed: 0.6588, green: 0.6275, blue: 0.5647, alpha: 1.0)
+            upColor = NSColor(srgbRed: 0.9373, green: 0.4235, blue: 0.3490, alpha: 1.0)
+            downColor = NSColor(srgbRed: 0.2902, green: 0.7216, blue: 0.5333, alpha: 1.0)
+            ruleColor = NSColor(srgbRed: 0.18, green: 0.17, blue: 0.145, alpha: 1.0)
         } else {
-            layer.backgroundColor = NSColor(calibratedRed: 0.945, green: 0.953, blue: 0.965, alpha: 1.0).cgColor
-            layer.borderColor = NSColor.black.withAlphaComponent(0.10).cgColor
+            // Broadsheet Warm Ivory Paper (#f6f3ec / #ddd7c9)
+            bgColor = NSColor(srgbRed: 0.9647, green: 0.9529, blue: 0.9255, alpha: 1.0)
+            borderColor = NSColor(srgbRed: 0.8667, green: 0.8431, blue: 0.7882, alpha: 1.0)
+            inkColor = NSColor(srgbRed: 0.0863, green: 0.0824, blue: 0.0706, alpha: 1.0)
+            mutedColor = NSColor(srgbRed: 0.3647, green: 0.3412, blue: 0.2980, alpha: 1.0)
+            upColor = NSColor(srgbRed: 0.7059, green: 0.1373, blue: 0.0941, alpha: 1.0)
+            downColor = NSColor(srgbRed: 0.0706, green: 0.4196, blue: 0.2824, alpha: 1.0)
+            ruleColor = NSColor(srgbRed: 0.8667, green: 0.8431, blue: 0.7882, alpha: 1.0)
+        }
+
+        if let layer = panelContainer?.layer {
+            layer.backgroundColor = bgColor.cgColor
+            layer.borderColor = borderColor.cgColor
+        }
+        nativeLoadingOverlay?.layer?.backgroundColor = bgColor.cgColor
+        nativeLoadingEyebrowLabel?.textColor = mutedColor
+        nativeLoadingStatusLabel?.textColor = mutedColor
+        nativeLoadingRuleLayer?.backgroundColor = ruleColor.cgColor
+
+        if let brand = nativeLoadingBrandLabel {
+            let serif = NSFont(name: "Iowan Old Style Bold", size: 22)
+                ?? NSFont(name: "Georgia-Bold", size: 22)
+                ?? NSFont.systemFont(ofSize: 22, weight: .bold)
+            let attr = NSMutableAttributedString(
+                string: "AIStock",
+                attributes: [.font: serif, .foregroundColor: inkColor]
+            )
+            attr.append(NSAttributedString(
+                string: "4A",
+                attributes: [.font: serif, .foregroundColor: upColor]
+            ))
+            brand.attributedStringValue = attr
+        }
+
+        for layer in nativeLoadingCandleLayers {
+            let isUp = (layer.value(forKey: "aistockUp") as? Bool) ?? true
+            layer.backgroundColor = (isUp ? upColor : downColor).cgColor
         }
     }
 
@@ -586,14 +790,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             renderFallbackPage()
         } else if server.status == .running {
             if !webLoadedRemote {
+                showNativeLoadingOverlay(status: server.isRemote ? "正在连接远程简报…" : "正在载入盘面简报…")
                 loadRemotePopover()
             } else if webReady {
-                pushNativeState()
+                revealWebViewIfNeeded()
                 evalJS("window.__onPopoverOpen && window.__onPopoverOpen();")
+                pushNativeState()
                 if let tab = pendingTab {
                     pendingTab = nil
                     switchWebTab(tab)
                 }
+            } else {
+                showNativeLoadingOverlay(status: server.isRemote ? "正在连接远程简报…" : "正在载入盘面简报…")
             }
         } else {
             renderFallbackPage()
@@ -678,43 +886,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     private func loadRemotePopover() {
-        let token = Int(Date().timeIntervalSince1970)
-        guard let url = URL(string: "\(server.endpoint.baseURLString)/static/popover.html?v=\(token)") else { return }
+        guard let url = URL(string: "\(server.endpoint.baseURLString)/static/popover.html") else { return }
         let wv = ensureWebView()
         installAuthUserScript()
         showingServerConfig = false
         webLoadedRemote = true
         webReady = false
         lastFallbackSignature = nil
-        let req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 12)
+        wv.alphaValue = 0
+        if panel.isVisible {
+            showNativeLoadingOverlay(status: server.isRemote ? "正在连接远程简报…" : "正在载入盘面简报…")
+        }
+        let req = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 12)
+        scheduleWebReadyTimeout()
         wv.load(req)
     }
 
     private func renderFallbackPage() {
+        let themeAttr = isDarkTheme ? "dark" : "light"
         let baseCSS = """
         *{box-sizing:border-box;margin:0;padding:0}
-        body{height:100vh;background:#090a0d;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:28px;text-align:center;-webkit-font-smoothing:antialiased}
-        .logo{width:48px;height:48px;border-radius:13px;background:linear-gradient(145deg,#1b2436,#0f141e);border:1px solid rgba(255,255,255,.12);box-shadow:0 4px 14px rgba(0,0,0,.35);display:grid;place-items:center;margin-bottom:16px}
-        .spin{width:18px;height:18px;border:2px solid rgba(255,255,255,.14);border-top-color:#60a5fa;border-radius:50%;animation:s .8s linear infinite;margin:0 auto 12px}
-        @keyframes s{to{transform:rotate(360deg)}}
-        h2{font-size:15.5px;font-weight:650;letter-spacing:-.01em;margin-bottom:6px}
-        p{font-size:12.5px;color:#8b98ae;line-height:1.55;max-width:360px}
-        pre{margin-top:14px;width:100%;max-height:180px;overflow:auto;text-align:left;background:#121721;border:1px solid rgba(255,255,255,.085);border-radius:9px;padding:10px;font-size:11px;line-height:1.5;color:#cbd5e1;white-space:pre-wrap;word-break:break-all;font-family:ui-monospace,Menlo,monospace}
-        .form{width:100%;max-width:308px;margin-top:16px;text-align:left;display:flex;flex-direction:column;gap:10px}
-        label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:500;color:#8b98ae}
-        input{height:36px;padding:0 11px;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:#121721;color:#f1f5f9;font-size:13px;outline:none;width:100%;transition:border-color .15s}
-        input:focus{border-color:#60a5fa}
-        .err{min-height:16px;font-size:11.5px;color:#f05252;line-height:1.4;text-align:left}
-        .btns{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:14px}
-        button{height:32px;padding:0 13px;border-radius:8px;border:1px solid rgba(255,255,255,.11);background:#181e2b;color:#f1f5f9;font-size:12.5px;font-weight:500;cursor:pointer;transition:background-color .15s,border-color .15s}
-        button:hover{background:#1e2636;border-color:rgba(96,165,250,.35)}
-        button.primary{background:#3b82f6;border-color:#3b82f6;color:#ffffff;font-weight:600}
-        button.primary:hover{background:#2563eb;border-color:#2563eb}
-        button.full{width:100%;height:36px}
-        button:disabled{opacity:.6;cursor:wait}
-        button.danger{color:#f05252}
+        html[data-theme="dark"]{--bg:#121210;--panel:#161613;--panel2:#1f1e19;--line:#25231e;--line-strong:#3d3930;--text:#f3efe6;--muted:#a8a090;--up:#ef6c59;--down:#4ab888;--accent:#8ec2d8;--action:#f3efe6;--action-ink:#121210}
+        html[data-theme="light"]{--bg:#f6f3ec;--panel:#faf8f2;--panel2:#eeeae0;--line:#ddd7c9;--line-strong:#686154;--text:#161512;--muted:#5d574c;--up:#b42318;--down:#126b48;--accent:#1d4e63;--action:#161512;--action-ink:#faf8f2}
+        body{position:relative;height:100vh;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB",sans-serif;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:28px;text-align:center;-webkit-font-smoothing:antialiased;overflow:hidden}
+        .hex-bg{position:fixed;inset:0;pointer-events:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='90' viewBox='0 0 52 90'%3E%3Cpath d='M26 0L52 15V45L26 60L0 45V15Z M26 90L52 75V45 M0 45V75L26 90' fill='none' stroke='%238a8272' stroke-opacity='0.2' stroke-width='0.9'/%3E%3C/svg%3E");background-size:52px 90px;-webkit-mask-image:radial-gradient(circle at 50% 45%,rgba(0,0,0,.85) 0%,rgba(0,0,0,.22) 45%,transparent 75%)}
+        .wrap{position:relative;z-index:1;width:100%;max-width:340px;display:flex;flex-direction:column;align-items:center}
+        .eyebrow{font-size:10.5px;letter-spacing:.22em;color:var(--muted);margin-bottom:6px}
+        .brand{font-family:"Iowan Old Style","New York",Georgia,"PingFang SC",serif;font-size:24px;font-weight:700;letter-spacing:-.025em;line-height:1;margin-bottom:14px}
+        .brand span{color:var(--up)}
+        .candles{display:flex;align-items:flex-end;gap:5px;height:32px;margin:4px 0 14px}
+        .c{position:relative;display:flex;align-items:center;justify-content:center;width:4.5px}
+        .c::before{content:'';position:absolute;top:0;bottom:0;width:1px;background:currentColor;opacity:.34}
+        .c i{position:relative;display:block;width:100%;border-radius:1px;background:currentColor;transform-origin:center center;animation:cp 1.2s cubic-bezier(.45,.05,.55,.95) infinite}
+        .c.up{color:var(--up)}.c.dn{color:var(--down)}
+        @keyframes cp{0%,100%{transform:scaleY(.36);opacity:.42}45%{transform:scaleY(1);opacity:1}}
+        h2{font-family:"Iowan Old Style",Georgia,"PingFang SC",serif;font-size:16px;font-weight:700;letter-spacing:-.01em;margin-bottom:6px}
+        p{font-size:12px;color:var(--muted);line-height:1.58;max-width:320px}
+        pre{margin-top:12px;width:100%;max-height:164px;overflow:auto;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:2px;padding:9px;font-size:10.5px;line-height:1.48;color:var(--muted);white-space:pre-wrap;word-break:break-all;font-family:ui-monospace,Menlo,monospace}
+        .form{width:100%;max-width:300px;margin-top:14px;text-align:left;display:flex;flex-direction:column;gap:10px}
+        label{display:flex;flex-direction:column;gap:5px;font-size:11.5px;font-weight:500;color:var(--muted)}
+        input{height:34px;padding:0 10px;border-radius:2px;border:1px solid var(--line);background:var(--panel);color:var(--text);font-size:12.5px;outline:none;width:100%;transition:border-color .15s}
+        input:focus{border-color:var(--line-strong)}
+        .err{min-height:16px;font-size:11.5px;color:var(--up);line-height:1.4;text-align:left}
+        .btns{display:flex;flex-wrap:wrap;justify-content:center;gap:7px;margin-top:14px}
+        button{height:30px;padding:0 12px;border-radius:2px;border:1px solid var(--line);background:var(--panel);color:var(--text);font-size:12px;font-weight:500;cursor:pointer;transition:background-color .14s,border-color .14s}
+        button:hover{background:var(--panel2);border-color:var(--line-strong)}
+        button.primary{background:var(--action);border-color:var(--action);color:var(--action-ink);font-weight:600}
+        button.primary:hover{opacity:.9}
+        button.full{width:100%;height:34px}
+        button:disabled{opacity:.55;cursor:wait}
+        button.danger{color:var(--up)}
         """
-        let logoSVG = "<div class=\"logo\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\"><path d=\"M3 16.5L9 10.5L13 14.5L21 6.5\" stroke=\"#ef4444\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></div>"
+        let logoSVG = "<div class=\"eyebrow\">量化投研简报</div><div class=\"brand\">AIStock<span>4A</span></div>"
+        let candleLoader = """
+        <div class="candles" aria-hidden="true">
+          <span class="c dn" style="height:18px"><i style="height:9px;animation-delay:0ms"></i></span>
+          <span class="c up" style="height:22px"><i style="height:12px;animation-delay:110ms"></i></span>
+          <span class="c dn" style="height:17px"><i style="height:8px;animation-delay:220ms"></i></span>
+          <span class="c up" style="height:25px"><i style="height:14px;animation-delay:330ms"></i></span>
+          <span class="c up" style="height:29px"><i style="height:16px;animation-delay:440ms"></i></span>
+        </div>
+        """
 
         let modeTag: String
         let bodyHTML: String
@@ -810,7 +1042,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             let retryLabel = server.isRemote ? "重试连接" : "重试启动"
             bodyHTML = """
             \(logoSVG)
-            \(isErr ? "" : "<div class=\"spin\"></div>")
+            \(isErr ? "" : candleLoader)
             <h2>\(escapeHTML(title))</h2>
             <p>\(escapeHTML(detail))</p>
             \(tail.isEmpty ? "" : "<pre>\(escapeHTML(tail))</pre>")
@@ -824,13 +1056,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             extraJS = ""
         }
 
-        if lastFallbackSignature == modeTag && !webLoadedRemote { return }
-        lastFallbackSignature = modeTag
+        let themeSignature = "\(themeAttr)|\(modeTag)"
+        if lastFallbackSignature == themeSignature && !webLoadedRemote {
+            revealWebViewIfNeeded()
+            return
+        }
+        lastFallbackSignature = themeSignature
 
         let html = """
         <!DOCTYPE html>
-        <html lang="zh-CN"><head><meta charset="utf-8"><style>\(baseCSS)</style></head><body>
+        <html lang="zh-CN" data-theme="\(themeAttr)"><head><meta charset="utf-8"><style>\(baseCSS)</style></head><body>
+        <div class="hex-bg" aria-hidden="true"></div>
+        <div class="wrap">
         \(bodyHTML)
+        </div>
         <script>
         function send(a,extra){
           var msg=Object.assign({action:a},extra||{});
@@ -843,6 +1082,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         wv.loadHTMLString(html, baseURL: nil)
     }
 
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if !webLoadedRemote || webReady {
+            revealWebViewIfNeeded()
+        } else {
+            scheduleWebReadyTimeout()
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code == NSURLErrorCancelled { return }
+        webReadyTimeoutTimer?.invalidate()
+        webReadyTimeoutTimer = nil
+        webLoadedRemote = false
+        webReady = false
+        if panel.isVisible {
+            renderFallbackPage()
+        }
+    }
+
     private func escapeHTML(_ s: String) -> String {
         s.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
@@ -852,6 +1110,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         if (error as NSError).code == NSURLErrorCancelled { return }
+        webReadyTimeoutTimer?.invalidate()
+        webReadyTimeoutTimer = nil
         webLoadedRemote = false
         webReady = false
         if panel.isVisible {
@@ -893,6 +1153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         switch action {
         case "ready":
             webReady = true
+            revealWebViewIfNeeded()
             if panel.isVisible {
                 pushNativeState()
                 if let tab = pendingTab {
@@ -984,6 +1245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         case "setTheme":
             let theme = (body["theme"] as? String) ?? "dark"
             isDarkTheme = (theme != "light")
+            UserDefaults.standard.set(isDarkTheme ? "dark" : "light", forKey: "astock_theme")
             applyPanelChrome()
         case "setPref":
             if let key = body["key"] as? String, let val = body["value"] as? Bool {
@@ -1078,10 +1340,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             }
         }
         server.onServerReady = { [weak self] in
-            guard let self = self, self.panel.isVisible, !self.showingServerConfig else { return }
+            guard let self = self, !self.showingServerConfig else { return }
             if !self.webLoadedRemote {
+                // Pre-warm WKWebView in background as soon as server is ready so first click opens instantaneously.
                 self.loadRemotePopover()
-            } else {
+            } else if self.panel.isVisible {
                 self.pushNativeState()
             }
         }

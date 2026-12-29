@@ -13,8 +13,10 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { fmtPct, safeExternalUrl, shortDateTime } from '../lib/format';
-import { CandlestickPulse, EmptyState, LoadingBlock, Panel, SegmentedControl, useToast } from '../components/ui';
+import { dirClass, fmtPct, safeExternalUrl, shortDateTime } from '../lib/format';
+import { ShuffleText } from '../components/reactbits/Shuffle';
+import { MetricNumber, MetricNumberGroup } from '../components/MetricNumber';
+import { CandlestickPulse, EmptyState, ErrorState, LoadingBlock, ModalShell, Panel, SegmentedControl, useToast } from '../components/ui';
 import type {
   IndustryEvidence,
   IndustryPending,
@@ -45,7 +47,7 @@ function StageChip({ stage }: { stage: string }) {
   const warn = PENDING_STAGES.has(stage) || stage.startsWith('C ·');
   return (
     <span
-      className="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap"
+      className="inline-flex items-center rounded-[2px] px-1.5 py-[2px] text-[11px] font-semibold leading-none whitespace-nowrap"
       style={
         warn
           ? { color: 'var(--warn)', background: 'var(--warn-bg)' }
@@ -292,7 +294,7 @@ export function IndustryWatchPage({
 
   if (watchQ.isLoading) {
     return (
-      <div className="mx-auto max-w-[1440px] px-4 py-6 md:px-7">
+      <div className="page-frame">
         <Panel>
           <LoadingBlock variant="split" label="正在读取行业追踪研究档案…" />
         </Panel>
@@ -302,11 +304,12 @@ export function IndustryWatchPage({
 
   if (watchQ.isError || !model || !activeTopic) {
     return (
-      <div className="mx-auto max-w-[1440px] px-4 py-8 md:px-7">
+      <div className="page-frame">
         <Panel>
-          <EmptyState
-            title="暂时无法读取行业追踪档案"
-            description={watchQ.error instanceof Error ? watchQ.error.message : '请稍后重试或确认已登录'}
+          <ErrorState
+            title="行业追踪档案读取异常"
+            message={watchQ.error instanceof Error ? watchQ.error.message : '暂时无法读取研究档案'}
+            onRetry={() => void watchQ.refetch()}
           />
         </Panel>
       </div>
@@ -319,7 +322,7 @@ export function IndustryWatchPage({
   const busy = actionMut.isPending;
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-4 px-3.5 py-4 md:px-7">
+    <div className="page-frame space-y-5">
       {/* Top Action Strip + Topic Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="追踪主题">
@@ -338,10 +341,10 @@ export function IndustryWatchPage({
                   setSelectedId('');
                   setCheckedCodes([]);
                 }}
-                className={`rounded-[10px] px-3.5 py-1.5 text-[13.5px] transition-all ${
+                className={`editorial-btn h-8 border px-3 text-[13px] ${
                   active
-                    ? 'bg-action font-semibold text-action-ink shadow-sm'
-                    : 'border border-line bg-panel font-medium text-metric hover:text-ink'
+                    ? 'border-ink bg-action font-semibold text-action-ink'
+                    : 'border-line bg-transparent font-medium text-metric hover:border-ink hover:text-ink'
                 }`}
               >
                 {t.name}
@@ -352,7 +355,7 @@ export function IndustryWatchPage({
           <button
             type="button"
             onClick={() => setModalMode('topicNew')}
-            className="inline-flex items-center gap-1 rounded-[10px] border border-dashed border-line px-3 py-1.5 text-[12.5px] font-medium text-muted hover:border-ink hover:text-ink"
+            className="editorial-btn inline-flex h-8 items-center gap-1 border border-dashed border-line px-3 text-[12.5px] font-medium text-muted hover:border-ink hover:text-ink"
           >
             <Plus className="h-3.5 w-3.5" />
             新主题
@@ -364,26 +367,26 @@ export function IndustryWatchPage({
             type="button"
             disabled={busy}
             onClick={() => actionMut.mutate({ action: 'sync' })}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-ink transition-colors hover:bg-panel2 disabled:opacity-50"
+            className="editorial-btn inline-flex h-8 items-center gap-1.5 border border-line bg-transparent px-3 text-[12px] font-medium text-ink hover:border-ink disabled:opacity-50"
             title="联网拉取最新收盘日线、公告与公开主题资讯"
           >
-            <Globe className={`h-3.5 w-3.5 ${busy && actionMut.variables?.action === 'sync' ? 'animate-spin' : ''}`} />
-            联网同步
+            <Globe className="h-3.5 w-3.5" />
+            {busy && actionMut.variables?.action === 'sync' ? '同步中…' : '联网同步'}
           </button>
           <button
             type="button"
             disabled={busy}
             onClick={() => actionMut.mutate({ action: 'collect' })}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-metric transition-colors hover:bg-panel2 hover:text-ink disabled:opacity-50"
+            className="editorial-btn inline-flex h-8 items-center gap-1.5 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink disabled:opacity-50"
           >
-            <FolderSync className={`h-3.5 w-3.5 ${busy && actionMut.variables?.action === 'collect' ? 'animate-spin' : ''}`} />
-            整理本地资讯
+            <FolderSync className="h-3.5 w-3.5" />
+            {busy && actionMut.variables?.action === 'collect' ? '整理中…' : '整理本地资讯'}
           </button>
           <button
             type="button"
             disabled={busy}
             onClick={() => setModalMode('daily')}
-            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-action px-3.5 text-[12.5px] font-semibold text-action-ink shadow-sm hover:opacity-92 disabled:opacity-50"
+            className="editorial-btn inline-flex h-8 items-center gap-1.5 bg-action px-3.5 text-[12px] font-semibold text-action-ink hover:opacity-90 disabled:opacity-50"
           >
             <FileText className="h-3.5 w-3.5" />
             飞书日报预览
@@ -392,15 +395,12 @@ export function IndustryWatchPage({
       </div>
 
       {statusMsg && (
-        <div
-          role="status"
-          className="flex items-center justify-between gap-3 rounded-xl border border-line bg-panel px-4 py-2.5 text-[12.5px] text-metric"
-        >
+        <div role="status" className="editorial-notice flex items-center justify-between gap-3">
           <span className="inline-flex items-center gap-2.5">
             {busy && <CandlestickPulse size="sm" />}
             {statusMsg}
           </span>
-          <button type="button" onClick={() => setStatusMsg('')} className="text-muted hover:text-ink">
+          <button type="button" onClick={() => setStatusMsg('')} className="text-muted hover:text-ink" aria-label="关闭提示">
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
@@ -408,114 +408,142 @@ export function IndustryWatchPage({
 
       {/* Industry Chain Map Card */}
       <Panel>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <p className="font-display text-[16px] font-semibold leading-snug text-ink">
-              {activeTopic.thesis}
-            </p>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
-              <span>{activeTopic.months} 个月观察期</span>
-              <span>·</span>
-              <span>{!model.started ? '初始样本' : activeTopic.active ? '追踪中' : '已暂停'}</span>
-              <span>·</span>
-              <span className="font-semibold text-metric">{aShareCount} 家 A 股</span>
-              {activeTopic.routes.length > 0 && (
-                <>
-                  <span>·</span>
-                  <span>{activeTopic.routes.join(' / ')}</span>
-                </>
-              )}
-            </div>
-            {activeTopic.active && (
-              <div className="mt-2 space-y-1 text-[12px] text-muted" role="status">
-                <p className={model.schedule?.enabled ? 'text-metric' : 'text-warn'}>
-                  {model.schedule?.message}
-                  {activeTopic.initializing && ' · 正在检索公司和核对首批公告…'}
-                  {activeRun && ` · 上次更新 ${shortDateTime(activeRun.seen)}`}
-                </p>
-                {activeRun?.checked != null && (
-                  <p>本轮核对 {activeRun.checked} 份公告 · 新发现 {activeRun.discovered} 家 · 更新 {activeRun.changes} 家</p>
-                )}
-                {activeRun?.gaps?.length ? (
-                  <p className="text-warn">{activeRun.gaps.slice(0, 3).join(' · ')}{activeRun.gaps.length > 3 && ' · 详见采集状态'}</p>
-                ) : null}
-                <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1">
-                  {['A 商业进展', 'B 业务或研发', 'C 观察', '风险'].map((label) => (
-                    <span key={label}>{label} <b className="text-ink">{auto.filter((e) => e.grade === label.split(' ')[0]).length}</b></span>
-                  ))}
-                  <span>仅统计自动档案，C 级与风险不计入主题表现</span>
-                </div>
+        <div>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="mb-1 flex flex-wrap items-baseline gap-2.5">
+                <ShuffleText
+                  tag="h2"
+                  text={activeTopic.name}
+                  triggerKey={currentKey}
+                  duration={0.28}
+                  stagger={0.02}
+                  className="font-display text-[19px] font-bold tracking-[-0.02em] text-ink"
+                />
+                <span className="text-[11.5px] font-medium text-muted">产业链追踪图谱</span>
               </div>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => setModalMode('topicEdit')}
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-panel2 px-3 text-[12px] font-medium text-metric hover:text-ink"
-          >
-            <Settings2 className="h-3.5 w-3.5" />
-            管理订阅
-          </button>
-        </div>
-
-        {/* Interactive Supply-Chain Node Stepper */}
-        <div className="mt-5 flex overflow-x-auto pb-1 pt-2" aria-label="产业链环节筛选">
-          {['', ...activeTopic.links].map((link, idx, arr) => {
-            const count = link
-              ? groupEvidence(latestInLinks.filter((e) => e.link === link)).length
-              : allGroups.length;
-            const active = mode === 'pool' && linkFilter === link;
-            const isFirst = idx === 0;
-            const isLast = idx === arr.length - 1;
-            return (
-              <button
-                key={link || '__all'}
-                type="button"
-                aria-pressed={active}
-                onClick={() => {
-                  setMode('pool');
-                  setLinkFilter(link);
-                  setSelectedId('');
-                }}
-                className="group relative flex min-w-[116px] flex-1 flex-col items-center px-2 pb-1 text-center"
-              >
-                {/* Connector line */}
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-[11px] h-[2px] bg-line"
-                  style={{ left: isFirst ? '50%' : 0, right: isLast ? '50%' : 0 }}
-                />
-                {/* Node Dot */}
-                <span
-                  aria-hidden="true"
-                  className={`relative z-10 mb-2.5 h-4 w-4 rounded-full border-[3px] transition-all ${
-                    active
-                      ? 'scale-110 border-action bg-action shadow-[0_0_0_4px_rgba(128,128,128,0.16)]'
-                      : count > 0
-                        ? 'border-ink/70 bg-panel group-hover:border-action'
-                        : 'border-dashed border-muted bg-panel'
-                  }`}
-                />
-                <span
-                  className={`flex items-center gap-1.5 text-[12.5px] whitespace-nowrap ${
-                    active ? 'font-bold text-ink' : 'font-medium text-metric group-hover:text-ink'
-                  }`}
-                >
-                  <span>{link || '全部环节'}</span>
-                  <span className="rounded-md bg-panel2 px-1.5 py-0.5 text-[11px] font-semibold text-muted">
-                    {count}
+              <p className="font-display text-[16px] font-semibold leading-snug text-ink">
+                {activeTopic.thesis}
+              </p>
+              <MetricNumberGroup>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
+                  <span>
+                    <MetricNumber value={activeTopic.months} mode="int" digits={0} /> 个月观察期
                   </span>
-                </span>
-              </button>
-            );
-          })}
+                  <span>·</span>
+                  <span>{!model.started ? '初始样本' : activeTopic.active ? '追踪中' : '已暂停'}</span>
+                  <span>·</span>
+                  <span className="font-semibold text-metric">
+                    <MetricNumber value={aShareCount} mode="int" digits={0} /> 家 A 股
+                  </span>
+                  {activeTopic.routes.length > 0 && (
+                    <>
+                      <span>·</span>
+                      <span>{activeTopic.routes.join(' / ')}</span>
+                    </>
+                  )}
+                </div>
+                {activeTopic.active && (
+                  <div className="mt-2 space-y-1 text-[12px] text-muted" role="status">
+                    <p className={model.schedule?.enabled ? 'text-metric' : 'text-warn'}>
+                      {model.schedule?.message}
+                      {activeTopic.initializing && ' · 正在检索公司和核对首批公告…'}
+                      {activeRun && ` · 上次更新 ${shortDateTime(activeRun.seen)}`}
+                    </p>
+                    {activeRun?.checked != null && (
+                      <p>本轮核对 {activeRun.checked} 份公告 · 新发现 {activeRun.discovered} 家 · 更新 {activeRun.changes} 家</p>
+                    )}
+                    {activeRun?.gaps?.length ? (
+                      <p className="text-warn">{activeRun.gaps.slice(0, 3).join(' · ')}{activeRun.gaps.length > 3 && ' · 详见采集状态'}</p>
+                    ) : null}
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1">
+                      {['A 商业进展', 'B 业务或研发', 'C 观察', '风险'].map((label) => (
+                        <span key={label}>
+                          {label}{' '}
+                          <b className="text-ink">
+                            <MetricNumber
+                              value={auto.filter((e) => e.grade === label.split(' ')[0]).length}
+                              mode="int"
+                              digits={0}
+                            />
+                          </b>
+                        </span>
+                      ))}
+                      <span>仅统计自动档案，C 级与风险不计入主题表现</span>
+                    </div>
+                  </div>
+                )}
+              </MetricNumberGroup>
+            </div>
+            <button
+              type="button"
+              onClick={() => setModalMode('topicEdit')}
+              className="editorial-btn inline-flex h-7 shrink-0 items-center gap-1.5 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink"
+            >
+              <Settings2 className="h-3.5 w-3.5" />
+              管理订阅
+            </button>
+          </div>
+
+          {/* Interactive Supply-Chain Node Stepper (Architectural 2px Square Markers) */}
+          <div className="mt-5 flex overflow-x-auto border-t border-tdline pb-1 pt-4" aria-label="产业链环节筛选">
+            {['', ...activeTopic.links].map((link, idx, arr) => {
+              const count = link
+                ? groupEvidence(latestInLinks.filter((e) => e.link === link)).length
+                : allGroups.length;
+              const active = mode === 'pool' && linkFilter === link;
+              const isFirst = idx === 0;
+              const isLast = idx === arr.length - 1;
+              return (
+                <button
+                  key={link || '__all'}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setMode('pool');
+                    setLinkFilter(link);
+                    setSelectedId('');
+                  }}
+                  className="group relative flex min-w-[116px] flex-1 flex-col items-center px-2 pb-1 text-center"
+                >
+                  {/* Connector line */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-[6px] h-[2px] bg-line"
+                    style={{ left: isFirst ? '50%' : 0, right: isLast ? '50%' : 0 }}
+                  />
+                  {/* Crisp 2px Architectural Node Marker */}
+                  <span
+                    aria-hidden="true"
+                    className={`relative z-10 mb-2.5 h-3.5 w-3.5 rounded-[2px] border-2 transition-colors ${
+                      active
+                        ? 'border-ink bg-action'
+                        : count > 0
+                          ? 'border-ink/70 bg-panel group-hover:border-ink'
+                          : 'border-dashed border-muted bg-panel'
+                    }`}
+                  />
+                  <span
+                    className={`flex items-center gap-1.5 text-[12.5px] whitespace-nowrap ${
+                      active ? 'font-bold text-ink' : 'font-medium text-metric group-hover:text-ink'
+                    }`}
+                  >
+                    <span>{link || '全部环节'}</span>
+                    <span className="rounded-[2px] border border-tdline bg-panel2/60 px-1.5 py-[1px] text-[11px] font-semibold text-muted">
+                      {count}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </Panel>
 
       {/* Main Split: Left Company/Clue List | Right Evidence Detail */}
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(310px,0.82fr)_minmax(0,1.65fr)]">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(360px,0.85fr)_minmax(0,1.35fr)]">
         <section className="desk-card overflow-hidden">
-          <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+          <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2.5">
             <SegmentedControl
               ariaLabel="列表视图"
               value={mode}
@@ -535,7 +563,7 @@ export function IndustryWatchPage({
                   setVerifySeed({ ev: { link: linkFilter || activeTopic.links[0] } });
                   setModalMode('verify');
                 }}
-                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[12px] font-semibold text-accent hover:bg-panel2"
+                className="editorial-btn inline-flex h-7 items-center gap-1 px-2 text-[12px] font-semibold text-accent hover:bg-panel2"
               >
                 <Plus className="h-3.5 w-3.5" />
                 录入
@@ -555,10 +583,10 @@ export function IndustryWatchPage({
                   return (
                     <div
                       key={g.id}
-                      className={`flex items-center gap-2.5 border-l-[3px] px-3.5 py-3 transition-colors ${
+                      className={`flex items-center gap-2.5 border-l-2 px-3.5 py-3 transition-colors ${
                         selected
-                          ? 'border-l-action bg-panel2/90'
-                          : 'border-l-transparent hover:bg-panel2/50'
+                          ? 'border-l-ink bg-panel2/80'
+                          : 'border-l-transparent hover:bg-panel2/45'
                       }`}
                     >
                       {g.code && (
@@ -584,8 +612,8 @@ export function IndustryWatchPage({
                           </div>
                         </div>
                         <div className="shrink-0 text-right">
-                          <div>{first ? <StageChip stage={first.grade && first.grade !== '风险' ? `${first.grade} · ${first.stage}` : first.stage} /> : <span className="text-[11px] text-muted">待核实</span>}</div>
-                          <div className="mt-1 max-w-[120px] truncate text-[11px] text-muted">{linksText}</div>
+                          <div>{first ? <StageChip stage={first.grade && first.grade !== '风险' ? `${first.grade} · ${first.stage}` : first.stage} /> : <span className="text-[11.5px] text-muted">待核实</span>}</div>
+                          <div className="mt-1 max-w-[120px] truncate text-[11.5px] text-muted">{linksText}</div>
                         </div>
                       </button>
                     </div>
@@ -602,10 +630,10 @@ export function IndustryWatchPage({
                     key={h.id}
                     type="button"
                     onClick={() => setSelectedId(String(h.id))}
-                    className={`block w-full border-l-[3px] px-4 py-3 text-left transition-colors ${
+                    className={`block w-full border-l-2 px-4 py-3 text-left transition-colors ${
                       selected
-                        ? 'border-l-action bg-panel2/90'
-                        : 'border-l-transparent hover:bg-panel2/50'
+                        ? 'border-l-ink bg-panel2/80'
+                        : 'border-l-transparent hover:bg-panel2/45'
                     }`}
                   >
                     <div className="line-clamp-2 text-[13px] font-medium text-ink">{h.title}</div>
@@ -618,7 +646,7 @@ export function IndustryWatchPage({
             )}
           </div>
 
-          <div className="flex items-center justify-between border-t border-line bg-panel2/50 px-4 py-2.5 text-[12px] text-muted">
+          <div className="flex items-center justify-between border-t border-line bg-panel2/40 px-4 py-2.5 text-[12px] text-muted">
             {mode === 'news' ? (
               <span>媒体线索仅供观察，系统持续核对公告。</span>
             ) : (
@@ -649,9 +677,14 @@ export function IndustryWatchPage({
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-baseline gap-2.5">
-                      <h2 className="font-display text-[22px] font-bold tracking-[-0.025em] text-ink">
-                        {activeCompany.name}
-                      </h2>
+                      <ShuffleText
+                        tag="h2"
+                        text={activeCompany.name}
+                        triggerKey={activeCompany.id}
+                        duration={0.28}
+                        stagger={0.02}
+                        className="font-display text-[22px] font-bold tracking-[-0.025em] text-ink"
+                      />
                       <span className="text-[12.5px] font-medium text-muted">
                         {activeCompany.code || '海外需求'}
                       </span>
@@ -660,7 +693,7 @@ export function IndustryWatchPage({
                       <button
                         type="button"
                         onClick={() => onOpenRisk(activeCompany.code)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-panel2 px-3 py-1.5 text-[12px] font-medium text-metric hover:text-ink"
+                        className="editorial-btn inline-flex h-7 items-center gap-1.5 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink"
                       >
                         <ShieldAlert className="h-3.5 w-3.5" />
                         个股风险评测
@@ -668,19 +701,52 @@ export function IndustryWatchPage({
                     )}
                   </div>
 
-                  <p className="mt-1.5 text-[12.5px] text-muted">
-                    {priceRow
-                      ? `${quoteDay} · 收盘 ${priceRow.close} · 涨跌 ${fmtPct(priceRow.chg)}${
-                          priceRow.industry != null ? ` · 申万行业 ${fmtPct(priceRow.industry)}` : ''
-                        }`
-                      : '披露按原文时间展示，档案与当日候选分开记录。'}
+                  <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-muted">
+                    {priceRow ? (
+                      <MetricNumberGroup>
+                        <span>{quoteDay}</span>
+                        <span>·</span>
+                        <span>
+                          收盘{' '}
+                          <MetricNumber
+                            value={priceRow.close}
+                            mode="number"
+                            digits={2}
+                            className="font-medium text-metric"
+                          />
+                        </span>
+                        <span>·</span>
+                        <span>
+                          涨跌{' '}
+                          <MetricNumber
+                            value={priceRow.chg}
+                            mode="pct"
+                            digits={2}
+                            className={`font-semibold ${dirClass(priceRow.chg)}`}
+                          />
+                        </span>
+                        {priceRow.industry != null && (
+                          <>
+                            <span>·</span>
+                            <span>
+                              申万行业{' '}
+                              <MetricNumber
+                                value={priceRow.industry}
+                                mode="pct"
+                                digits={2}
+                                className={`font-semibold ${dirClass(priceRow.industry)}`}
+                              />
+                            </span>
+                          </>
+                        )}
+                      </MetricNumberGroup>
+                    ) : (
+                      '披露按原文时间展示，档案与当日候选分开记录。'
+                    )}
                   </p>
 
                   {activeCompany.items.length === 0 ? (
-                    <div
-                      className="mt-4 rounded-xl px-4 py-3 text-[13px]"
-                      style={{ color: 'var(--warn)', background: 'var(--warn-bg)' }}
-                    >
+                    <div className="editorial-notice editorial-notice-warn mt-4 text-warn">
                       已固定关注，尚无核实证据。暂不计入主题等权表现。
                     </div>
                   ) : (
@@ -727,16 +793,16 @@ export function IndustryWatchPage({
                               <dd className="text-metric">{ev.risk || '未披露'}</dd>
                             </dl>
 
-                            <div className="mt-3.5 rounded-xl bg-panel2 px-3.5 py-2.5 text-[13px] text-metric">
+                            <div className="editorial-notice mt-3.5">
                               <strong className="mr-2 font-semibold text-ink">下一步</strong>
                               {ev.check} {ev.due}
                             </div>
 
-                            <details className="mt-3 text-[12.5px]">
+                            <details className="mt-3.5 border-t border-tdline pt-3 text-[12.5px]">
                               <summary className="cursor-pointer font-medium text-metric hover:text-ink">
                                 项目资料与证据沿革 · {versions.length} 版
                               </summary>
-                              <dl className="mt-2.5 grid grid-cols-[76px_1fr] gap-x-3 gap-y-1.5 rounded-lg bg-panel2/60 p-3">
+                              <dl className="mt-2.5 grid grid-cols-[76px_1fr] gap-x-3 gap-y-1.5 border-l-2 border-line pl-3 py-1">
                                 {[
                                   ['场景', ev.scene],
                                   ['项目', ev.project],
@@ -754,11 +820,11 @@ export function IndustryWatchPage({
                                   </div>
                                 ))}
                               </dl>
-                              <div className="mt-2 space-y-2">
+                              <div className="mt-3 divide-y divide-tdline border-t border-tdline">
                                 {versions.map((v) => {
                                   const vUrl = safeExternalUrl(v.url);
                                   return (
-                                    <div key={v.id} className="rounded-lg border border-tdline p-3">
+                                    <div key={v.id} className="py-2.5">
                                       <div className="flex items-center gap-2 text-[12px]">
                                         <b className="text-ink">{v.stage}</b>
                                         <span className="text-muted">{shortDateTime(v.published)}</span>
@@ -773,7 +839,7 @@ export function IndustryWatchPage({
                                           </a>
                                         )}
                                       </div>
-                                      <p className="mt-1.5 text-metric">{v.fact}</p>
+                                      <p className="mt-1 text-metric">{v.fact}</p>
                                       {v.quote && <p className="mt-1 text-muted">{v.quote}</p>}
                                     </div>
                                   );
@@ -842,7 +908,7 @@ export function IndustryWatchPage({
                     setVerifySeed({ hint: activeHint });
                     setModalMode('verify');
                   }}
-                  className="mt-5 inline-flex h-9 items-center rounded-[10px] bg-action px-4 text-[13px] font-semibold text-action-ink hover:opacity-92"
+                  className="editorial-btn mt-5 inline-flex h-9 items-center bg-action px-4 text-[13px] font-semibold text-action-ink hover:opacity-90"
                 >
                   核对原文后录入
                 </button>
@@ -854,7 +920,7 @@ export function IndustryWatchPage({
                 {linkFilter || activeTopic.name}
               </h2>
               <p className="mt-2 text-[13.5px] text-metric">{activeTopic.checkpoints}</p>
-              <div className="mt-4 rounded-xl bg-panel2 px-4 py-3 text-[13px] text-muted">
+              <div className="editorial-notice mt-4">
                 待核线索不会自动升级为订单或次日候选。
               </div>
             </div>
@@ -863,7 +929,7 @@ export function IndustryWatchPage({
       </div>
 
       {/* Collapsible Run & Subscription Ledger */}
-      <details className="desk-card px-5 py-3.5 text-[12.5px]">
+      <details className="desk-card py-3.5 text-[12.5px]">
         <summary className="cursor-pointer font-semibold text-metric hover:text-ink">
           采集状态与订阅记录
         </summary>
@@ -891,532 +957,497 @@ export function IndustryWatchPage({
       </details>
 
       {/* Daily Feishu Preview Modal */}
-      {modalMode === 'daily' && (
-        <div
-          className="fixed inset-0 z-[130] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) {
-              setModalMode('none');
-              setReportDay('');
-            }
-          }}
-        >
-          <div className="desk-float flex max-h-[88vh] w-full max-w-[780px] flex-col overflow-hidden">
-            <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-              <h2 className="font-display text-[17px] font-bold text-ink">飞书日报预览</h2>
-              <button
-                type="button"
-                onClick={() => {
-                  setModalMode('none');
-                  setReportDay('');
-                }}
-                className="grid h-7 w-7 place-items-center rounded-lg text-muted hover:bg-panel2 hover:text-ink"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-5 space-y-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label="预览日期"
-                  value={reportDay}
-                  onChange={(e) => setReportDay(e.target.value)}
-                  className="h-9 rounded-lg border border-line bg-panel2 px-3 text-[13px] text-ink"
-                >
-                  <option value="">当前日报</option>
-                  {model.dates.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
+      <ModalShell
+        open={modalMode === 'daily'}
+        onClose={() => {
+          setModalMode('none');
+          setReportDay('');
+        }}
+        title="飞书日报预览"
+        maxWidthClass="max-w-[780px]"
+      >
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="预览日期"
+              value={reportDay}
+              onChange={(e) => setReportDay(e.target.value)}
+              className="editorial-select"
+            >
+              <option value="">当前日报</option>
+              {model.dates.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(model.report.preview);
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 1800);
+                } catch {
+                  toast('无法访问剪贴板，请手动选中复制', true);
+                }
+              }}
+              className="editorial-btn ml-auto inline-flex h-8 items-center gap-1.5 border border-line bg-transparent px-3 text-[12px] font-medium text-ink hover:border-ink"
+            >
+              {copied ? <Check className="h-3.5 w-3.5 text-down" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? '已复制' : '复制文本'}
+            </button>
+            {model.report.status === '草稿' &&
+              model.report.as_of.slice(0, 10) === model.report.day &&
+              model.report.as_of.slice(11, 16) >= '20:00' && (
                 <button
                   type="button"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(model.report.preview);
-                      setCopied(true);
-                      window.setTimeout(() => setCopied(false), 1800);
-                    } catch {
-                      toast('无法访问剪贴板，请手动选中复制', true);
-                    }
-                  }}
-                  className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 text-[12.5px] font-medium text-ink hover:bg-panel2"
+                  onClick={() => actionMut.mutate({ action: 'freeze' })}
+                  className="editorial-btn inline-flex h-8 items-center bg-action px-3.5 text-[12px] font-semibold text-action-ink"
                 >
-                  {copied ? <Check className="h-3.5 w-3.5 text-down" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copied ? '已复制' : '复制文本'}
+                  归档预览
                 </button>
-                {model.report.status === '草稿' &&
-                  model.report.as_of.slice(0, 10) === model.report.day &&
-                  model.report.as_of.slice(11, 16) >= '20:00' && (
-                    <button
-                      type="button"
-                      onClick={() => actionMut.mutate({ action: 'freeze' })}
-                      className="inline-flex h-9 items-center rounded-lg bg-action px-3.5 text-[12.5px] font-semibold text-action-ink"
-                    >
-                      归档预览
-                    </button>
-                  )}
-              </div>
-
-              <p className="text-[12px] text-muted">
-                {model.report.status} · 交易日 20:00 截止 · 行情截至{' '}
-                {model.report.market_day || model.report.market_date || '缺失'} · 观察目标{' '}
-                {model.report.next || '—'} · 仅本地预览
-              </p>
-
-              <pre className="whitespace-pre-wrap break-words rounded-xl border border-tdline bg-panel2 p-4 font-sans text-[13.5px] leading-relaxed text-ink">
-                {model.report.preview}
-              </pre>
-
-              {model.report.candidates.length > 0 && (
-                <div className="space-y-3 border-t border-line pt-4">
-                  <h3 className="font-display text-[15px] font-bold text-ink">开盘条件情景与核验</h3>
-                  {model.report.candidates.map((c, idx) => {
-                    const inp = scenarioInputs[idx] || { price: '', risk: false };
-                    const pNum = Number(inp.price);
-                    const state = model.recheck[idx]?.state || '';
-                    const verdict = /撤销|暂停|已过/.test(state)
-                      ? state
-                      : inp.risk
-                        ? '风险优先，停止观察。'
-                        : !(pNum > 0)
-                          ? '请输入正数报价试算（不保存）。'
-                          : pNum < c.lower
-                            ? '跌破下界，观察失效。'
-                            : pNum > c.upper
-                              ? '高于上界，放弃追价。'
-                              : '区间内，仍需复核消息与可成交性。';
-                    return (
-                      <div key={idx} className="rounded-xl border border-line bg-panel2 p-3.5 text-[13px]">
-                        <div className="font-semibold text-ink">
-                          {c.name} · {c.lower}–{c.upper} 元
-                        </div>
-                        <div className="mt-2 flex flex-wrap items-center gap-3">
-                          <label className="flex items-center gap-1.5 text-[12px] text-muted">
-                            假设报价
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              value={inp.price}
-                              onChange={(e) =>
-                                setScenarioInputs((prev) => ({
-                                  ...prev,
-                                  [idx]: { ...inp, price: e.target.value },
-                                }))
-                              }
-                              className="h-8 w-24 rounded-lg border border-line bg-panel px-2 text-ink"
-                              placeholder="元"
-                            />
-                          </label>
-                          <label className="flex items-center gap-1.5 text-[12px] text-muted">
-                            <input
-                              type="checkbox"
-                              checked={inp.risk}
-                              onChange={(e) =>
-                                setScenarioInputs((prev) => ({
-                                  ...prev,
-                                  [idx]: { ...inp, risk: e.target.checked },
-                                }))
-                              }
-                            />
-                            出现风险或无法成交
-                          </label>
-                        </div>
-                        <p className="mt-2 text-[12.5px] text-metric">{verdict}</p>
-                      </div>
-                    );
-                  })}
-                </div>
               )}
+          </div>
 
-              <div className="space-y-3 border-t border-line pt-4">
-                {model.report.topics.map((vt) => {
-                  const initial = vt.market.pool_mode === 'initial_reference';
+          <p className="text-[12px] text-muted">
+            {model.report.status} · 交易日 20:00 截止 · 行情截至{' '}
+            {model.report.market_day || model.report.market_date || '缺失'} · 观察目标{' '}
+            {model.report.next || '—'} · 仅本地预览
+          </p>
+
+          <pre className="whitespace-pre-wrap break-words rounded-[2px] border border-line bg-panel2/40 p-4 font-sans text-[13.5px] leading-relaxed text-ink">
+            {model.report.preview}
+          </pre>
+
+          {model.report.candidates.length > 0 && (
+            <div className="space-y-3 border-t border-line pt-4">
+              <h3 className="font-display text-[15px] font-bold text-ink">开盘条件情景与核验</h3>
+              <div className="divide-y divide-tdline border-y border-tdline">
+                {model.report.candidates.map((c, idx) => {
+                  const inp = scenarioInputs[idx] || { price: '', risk: false };
+                  const pNum = Number(inp.price);
+                  const state = model.recheck[idx]?.state || '';
+                  const verdict = /撤销|暂停|已过/.test(state)
+                    ? state
+                    : inp.risk
+                      ? '风险优先，停止观察。'
+                      : !(pNum > 0)
+                        ? '请输入正数报价试算（不保存）。'
+                        : pNum < c.lower
+                          ? '跌破下界，观察失效。'
+                          : pNum > c.upper
+                            ? '高于上界，放弃追价。'
+                            : '区间内，仍需复核消息与可成交性。';
                   return (
-                    <div key={vt.key} className="rounded-xl border border-tdline bg-panel2/50 p-4 text-[13px]">
+                    <div key={idx} className="py-3 text-[13px]">
                       <div className="font-semibold text-ink">
-                        {vt.name}
-                        {initial && (
-                          <span className="ml-2 text-[11.5px] font-normal text-muted">
-                            · 当前名单回看（非历史追踪业绩）
-                          </span>
-                        )}
+                        {c.name} · {c.lower}–{c.upper} 元
                       </div>
-                      {vt.market.missing.length > 0 && (
-                        <p className="mt-1 text-[12px] text-warn">缺行情：{vt.market.missing.join(' / ')}</p>
-                      )}
-                      <details className="mt-2 text-[12.5px]">
-                        <summary className="cursor-pointer text-metric">
-                          成分表现与 5/20 日对照（覆盖 {vt.market.covered}/{vt.market.size}）
-                        </summary>
-                        <div className="mt-2 space-y-1 text-muted">
-                          {['5', '20'].map((n) => {
-                            const ref = vt.market.ref_windows?.[n];
-                            if (initial && ref && ref.mean != null) {
-                              return (
-                                <p key={n}>
-                                  参考回看 {n} 日 · 主题 {fmtPct(ref.mean)} · 沪深 300 {fmtPct(ref.index)}
-                                </p>
-                              );
+                      <div className="mt-2 flex flex-wrap items-center gap-3">
+                        <label className="flex items-center gap-1.5 text-[12px] text-muted">
+                          假设报价
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={inp.price}
+                            onChange={(e) =>
+                              setScenarioInputs((prev) => ({
+                                ...prev,
+                                [idx]: { ...inp, price: e.target.value },
+                              }))
                             }
-                            const w = vt.market.windows?.[n];
-                            return (
-                              <p key={n}>
-                                {n} 日 · 沪深 300 {fmtPct(w?.index)} · 申万加权 {fmtPct(w?.industry)}
-                              </p>
-                            );
-                          })}
-                        </div>
-                      </details>
+                            className="editorial-input !h-8 w-24"
+                            placeholder="元"
+                          />
+                        </label>
+                        <label className="flex items-center gap-1.5 text-[12px] text-muted">
+                          <input
+                            type="checkbox"
+                            checked={inp.risk}
+                            onChange={(e) =>
+                              setScenarioInputs((prev) => ({
+                                ...prev,
+                                [idx]: { ...inp, risk: e.target.checked },
+                              }))
+                            }
+                          />
+                          出现风险或无法成交
+                        </label>
+                      </div>
+                      <p className="mt-2 text-[12.5px] text-metric">{verdict}</p>
                     </div>
                   );
                 })}
               </div>
             </div>
+          )}
+
+          <div className="divide-y divide-tdline border-t border-line">
+            {model.report.topics.map((vt) => {
+              const initial = vt.market.pool_mode === 'initial_reference';
+              return (
+                <div key={vt.key} className="py-3 text-[13px]">
+                  <div className="font-semibold text-ink">
+                    {vt.name}
+                    {initial && (
+                      <span className="ml-2 text-[11.5px] font-normal text-muted">
+                        · 当前名单回看（非历史追踪业绩）
+                      </span>
+                    )}
+                  </div>
+                  {vt.market.missing.length > 0 && (
+                    <p className="mt-1 text-[12px] text-warn">缺行情：{vt.market.missing.join(' / ')}</p>
+                  )}
+                  <details className="mt-2 text-[12.5px]">
+                    <summary className="cursor-pointer text-metric">
+                      成分表现与 5/20 日对照（覆盖 {vt.market.covered}/{vt.market.size}）
+                    </summary>
+                    <div className="mt-2 space-y-1 text-muted">
+                      {['5', '20'].map((n) => {
+                        const ref = vt.market.ref_windows?.[n];
+                        if (initial && ref && ref.mean != null) {
+                          return (
+                            <p key={n}>
+                              参考回看 {n} 日 · 主题 {fmtPct(ref.mean)} · 沪深 300 {fmtPct(ref.index)}
+                            </p>
+                          );
+                        }
+                        const w = vt.market.windows?.[n];
+                        return (
+                          <p key={n}>
+                            {n} 日 · 沪深 300 {fmtPct(w?.index)} · 申万加权 {fmtPct(w?.industry)}
+                          </p>
+                        );
+                      })}
+                    </div>
+                  </details>
+                </div>
+              );
+            })}
           </div>
         </div>
-      )}
+      </ModalShell>
 
       {/* Topic Edit / Create Modal */}
-      {(modalMode === 'topicNew' || modalMode === 'topicEdit') && (
-        <div
-          className="fixed inset-0 z-[130] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setModalMode('none');
-          }}
-        >
-          <div className="desk-float flex max-h-[88vh] w-full max-w-[680px] flex-col overflow-hidden">
-            <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-              <h2 className="font-display text-[17px] font-bold text-ink">
-                {modalMode === 'topicNew' ? '新增追踪主题' : '管理订阅'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setModalMode('none')}
-                className="grid h-7 w-7 place-items-center rounded-lg text-muted hover:bg-panel2 hover:text-ink"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form onSubmit={handleTopicSubmit} className="grid grid-cols-1 gap-3.5 overflow-y-auto p-5 sm:grid-cols-2">
-              {modalMode === 'topicNew' ? (
-                <>
-                  <label className="text-[13px] text-metric sm:col-span-2">
-                    行业名称
-                    <input
-                      name="name" autoFocus required maxLength={36} placeholder="例如 液冷、人形机器人"
-                      className="mt-1.5 h-10 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
-                    />
-                  </label>
-                  <p className="text-[13px] leading-relaxed text-muted sm:col-span-2">
-                    保存后立即检索公司与公告。明确商业进展归为 A 级，业务或研发披露归为 B 级，其余线索进入 C 级观察池。
-                  </p>
-                  <p className="text-[12px] text-metric sm:col-span-2">{model.schedule?.message}</p>
-                  <button disabled={busy} type="submit" className="h-10 rounded-[10px] bg-action px-5 text-[13px] font-semibold text-action-ink sm:col-span-2">
-                    开始追踪
-                  </button>
-                </>
-              ) : (() => {
-                const t = activeTopic;
-                return (
-                  <>
-                    <label className="text-[12.5px] text-metric">
-                      主题名称
-                      <input
-                        name="name"
-                        defaultValue={t.name}
-                        required
-                        className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
-                      />
-                    </label>
-                    <label className="text-[12.5px] text-metric">
-                      观察月数
-                      <input
-                        name="months"
-                        type="number"
-                        defaultValue={t.months}
-                        required
-                        className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
-                      />
-                    </label>
-                    <label className="text-[12.5px] text-metric sm:col-span-2">
-                      看好的理由
-                      <textarea
-                        name="thesis"
-                        defaultValue={t.thesis}
-                        required
-                        rows={2}
-                        className="mt-1 w-full rounded-lg border border-line bg-panel2 p-2.5 text-ink"
-                      />
-                    </label>
-                    <label className="text-[12.5px] text-metric sm:col-span-2">
-                      每月要验证什么
-                      <textarea
-                        name="checkpoints"
-                        defaultValue={t.checkpoints}
-                        required
-                        rows={2}
-                        className="mt-1 w-full rounded-lg border border-line bg-panel2 p-2.5 text-ink"
-                      />
-                    </label>
-                    {(
-                      [
-                        ['links', '产业链环节（逗号分隔）', t.links.join('，'), true],
-                        ['routes', '技术路线', t.routes.join('，'), false],
-                        ['keywords', '检索词', t.keywords.join('，'), false],
-                        ['exclude', '容易混淆的词', t.exclude.join('，'), false],
-                        ['pins', '固定公司（如 sz300450）', t.pins.join('，'), false],
-                        ['ignored', '排除公司', t.ignored.join('，'), false],
-                      ] as const
-                    ).map(([nm, lbl, val, req]) => (
-                      <label key={nm} className="text-[12.5px] text-metric">
-                        {lbl}
-                        <input
-                          name={nm}
-                          defaultValue={val}
-                          required={req}
-                          className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
-                        />
-                      </label>
-                    ))}
-                    <label className="text-[12.5px] text-metric">
-                      调整理由
-                      <input
-                        name="reason"
-                        defaultValue="调整订阅"
-                        required
-                        className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
-                      />
-                    </label>
-                    <label className="flex items-center gap-2 self-end pb-2 text-[13px] text-ink">
-                      <input name="active" type="checkbox" defaultChecked={t.active} />
-                      启用追踪
-                    </label>
-                    <div className="pt-2 sm:col-span-2">
-                      <button
-                        type="submit"
-                        disabled={busy}
-                        className="h-9 rounded-[10px] bg-action px-5 text-[13px] font-semibold text-action-ink hover:opacity-92 disabled:opacity-50"
-                      >
-                        保存订阅
-                      </button>
-                    </div>
-                  </>
-                );
-              })()}
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Verify Evidence Modal */}
-      {modalMode === 'verify' && (
-        <div
-          className="fixed inset-0 z-[130] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setModalMode('none');
-          }}
-        >
-          <div className="desk-float flex max-h-[88vh] w-full max-w-[680px] flex-col overflow-hidden">
-            <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-              <h2 className="font-display text-[17px] font-bold text-ink">录入核实证据</h2>
-              <button
-                type="button"
-                onClick={() => setModalMode('none')}
-                className="grid h-7 w-7 place-items-center rounded-lg text-muted hover:bg-panel2 hover:text-ink"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form onSubmit={handleVerifySubmit} className="grid grid-cols-1 gap-3 overflow-y-auto p-5 sm:grid-cols-2">
-              <label className="text-[12.5px] text-metric">
-                证券代码（如 sz300450）
-                <input
-                  name="code"
-                  defaultValue={verifySeed.ev?.code || verifySeed.hint?.codes?.[0] || ''}
-                  required
-                  className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
-                />
-              </label>
-              <label className="text-[12.5px] text-metric">
-                公司简称
+      <ModalShell
+        open={modalMode === 'topicNew' || modalMode === 'topicEdit'}
+        onClose={() => setModalMode('none')}
+        title={modalMode === 'topicNew' ? '新增追踪主题' : '管理订阅'}
+        maxWidthClass="max-w-[680px]"
+      >
+        <form onSubmit={handleTopicSubmit} className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          {modalMode === 'topicNew' ? (
+            <>
+              <label className="text-[13px] text-metric sm:col-span-2">
+                行业名称
                 <input
                   name="name"
-                  defaultValue={verifySeed.ev?.name || verifySeed.hint?.companies?.[0]?.name || ''}
+                  autoFocus
                   required
-                  className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
+                  maxLength={36}
+                  placeholder="例如 液冷、人形机器人"
+                  className="editorial-input mt-1.5 !h-10 w-full"
                 />
               </label>
-              <label className="text-[12.5px] text-metric">
-                产业链环节
-                <select
-                  name="link"
-                  defaultValue={verifySeed.ev?.link || linkFilter || activeTopic.links[0]}
-                  className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
-                >
-                  {activeTopic.links.map((l) => (
-                    <option key={l} value={l}>
-                      {l}
-                    </option>
+              <p className="text-[13px] leading-relaxed text-muted sm:col-span-2">
+                保存后立即检索公司与公告。明确商业进展归为 A 级，业务或研发披露归为 B 级，其余线索进入 C 级观察池。
+              </p>
+              <p className="text-[12px] text-metric sm:col-span-2">{model.schedule?.message}</p>
+              <button
+                disabled={busy}
+                type="submit"
+                className="editorial-btn h-10 bg-action px-5 text-[13px] font-semibold text-action-ink sm:col-span-2"
+              >
+                开始追踪
+              </button>
+            </>
+          ) : (
+            (() => {
+              const t = activeTopic;
+              return (
+                <>
+                  <label className="text-[12.5px] text-metric">
+                    主题名称
+                    <input
+                      name="name"
+                      defaultValue={t.name}
+                      required
+                      className="editorial-input mt-1 w-full"
+                    />
+                  </label>
+                  <label className="text-[12.5px] text-metric">
+                    观察月数
+                    <input
+                      name="months"
+                      type="number"
+                      defaultValue={t.months}
+                      required
+                      className="editorial-input mt-1 w-full"
+                    />
+                  </label>
+                  <label className="text-[12.5px] text-metric sm:col-span-2">
+                    看好的理由
+                    <textarea
+                      name="thesis"
+                      defaultValue={t.thesis}
+                      required
+                      rows={2}
+                      className="mt-1 w-full rounded-[2px] border border-line bg-canvas p-2.5 text-[13px] text-ink outline-none focus:border-ink"
+                    />
+                  </label>
+                  <label className="text-[12.5px] text-metric sm:col-span-2">
+                    每月要验证什么
+                    <textarea
+                      name="checkpoints"
+                      defaultValue={t.checkpoints}
+                      required
+                      rows={2}
+                      className="mt-1 w-full rounded-[2px] border border-line bg-canvas p-2.5 text-[13px] text-ink outline-none focus:border-ink"
+                    />
+                  </label>
+                  {(
+                    [
+                      ['links', '产业链环节（逗号分隔）', t.links.join('，'), true],
+                      ['routes', '技术路线', t.routes.join('，'), false],
+                      ['keywords', '检索词', t.keywords.join('，'), false],
+                      ['exclude', '容易混淆的词', t.exclude.join('，'), false],
+                      ['pins', '固定公司（如 sz300450）', t.pins.join('，'), false],
+                      ['ignored', '排除公司', t.ignored.join('，'), false],
+                    ] as const
+                  ).map(([nm, lbl, val, req]) => (
+                    <label key={nm} className="text-[12.5px] text-metric">
+                      {lbl}
+                      <input
+                        name={nm}
+                        defaultValue={val}
+                        required={req}
+                        className="editorial-input mt-1 w-full"
+                      />
+                    </label>
                   ))}
-                </select>
-              </label>
-              <label className="text-[12.5px] text-metric">
-                核实阶段
-                <select
-                  name="stage"
-                  defaultValue="关联待核"
-                  className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
-                >
-                  {model.stages.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-[12.5px] text-metric">
-                原文产品名
-                <input
-                  name="product"
-                  defaultValue={verifySeed.ev?.product || ''}
-                  required
-                  className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
-                />
-              </label>
-              <label className="text-[12.5px] text-metric">
-                技术路线或接线
-                <input
-                  name="route"
-                  defaultValue={verifySeed.ev?.route || ''}
-                  required
-                  className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
-                />
-              </label>
-              <label className="text-[12.5px] text-metric">
-                应用场景
-                <input
-                  name="scene"
-                  defaultValue={verifySeed.ev?.scene || ''}
-                  required
-                  className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
-                />
-              </label>
-              <label className="text-[12.5px] text-metric">
-                具体项目
-                <input
-                  name="project"
-                  defaultValue={verifySeed.ev?.project || ''}
-                  required
-                  className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
-                />
-              </label>
-              <label className="text-[12.5px] text-metric">
-                原文发布时间（北京时间）
-                <input
-                  name="published"
-                  type="datetime-local"
-                  defaultValue={verifySeed.hint?.published?.slice(0, 16) || ''}
-                  required
-                  className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
-                />
-              </label>
-              <label className="text-[12.5px] text-metric">
-                原文地址
-                <input
-                  name="url"
-                  type="url"
-                  defaultValue={verifySeed.hint?.url || ''}
-                  required
-                  className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink"
-                />
-              </label>
-              <label className="text-[12.5px] text-metric sm:col-span-2">
-                原文摘录
-                <textarea
-                  name="quote"
-                  required
-                  rows={2}
-                  className="mt-1 w-full rounded-lg border border-line bg-panel2 p-2.5 text-ink"
-                />
-              </label>
-              <label className="text-[12.5px] text-metric sm:col-span-2">
-                本次新增事实
-                <textarea
-                  name="fact"
-                  required
-                  rows={2}
-                  className="mt-1 w-full rounded-lg border border-line bg-panel2 p-2.5 text-ink"
-                />
-              </label>
-              <label className="text-[12.5px] text-metric">
-                影响路径
-                <input name="effect" required className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
-              </label>
-              <label className="text-[12.5px] text-metric">
-                下一验证点
-                <input name="check" required className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
-              </label>
-              <label className="text-[12.5px] text-metric">
-                失效风险
-                <input name="risk" required className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
-              </label>
-              <label className="text-[12.5px] text-metric">
-                验证日期（可选）
-                <input name="due" type="date" className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
-              </label>
-              <label className="text-[12.5px] text-metric">
-                下游客户（可选）
-                <input name="customer" defaultValue={verifySeed.ev?.customer || ''} className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
-              </label>
-              <label className="text-[12.5px] text-metric">
-                供应份额（可选）
-                <input name="share" defaultValue={verifySeed.ev?.share || ''} className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
-              </label>
-              <label className="text-[12.5px] text-metric">
-                毛利率（可选）
-                <input name="margin" defaultValue={verifySeed.ev?.margin || ''} className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
-              </label>
-              <label className="text-[12.5px] text-metric">
-                估值锚（可选）
-                <input name="valuation" defaultValue={verifySeed.ev?.valuation || ''} className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
-              </label>
-              <label className="text-[12.5px] text-metric">
-                产能与规划（可选）
-                <input name="planned" defaultValue={verifySeed.ev?.planned || ''} className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
-              </label>
-              <label className="text-[12.5px] text-metric">
-                出货/交付量（可选）
-                <input name="shipment" defaultValue={verifySeed.ev?.shipment || ''} className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
-              </label>
-              <label className="text-[12.5px] text-metric">
-                观察区间下沿（元，可选）
-                <input name="lower" type="number" step="0.01" min="0" placeholder="供情景推演与候选入池" className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
-              </label>
-              <label className="text-[12.5px] text-metric">
-                观察区间上沿（元，可选）
-                <input name="upper" type="number" step="0.01" min="0" placeholder="供情景推演与候选入池" className="mt-1 h-9 w-full rounded-lg border border-line bg-panel2 px-3 text-ink" />
-              </label>
-              {modalError && (
-                <div className="rounded-lg border border-up/30 bg-up/10 px-3 py-2 text-[12px] text-up sm:col-span-2">
-                  {modalError}
-                </div>
-              )}
-              <div className="pt-2 sm:col-span-2">
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="h-9 rounded-[10px] bg-action px-5 text-[13px] font-semibold text-action-ink hover:opacity-92 disabled:opacity-50"
-                >
-                  保存复核记录
-                </button>
-              </div>
-            </form>
+                  <label className="text-[12.5px] text-metric">
+                    调整理由
+                    <input
+                      name="reason"
+                      defaultValue="调整订阅"
+                      required
+                      className="editorial-input mt-1 w-full"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2 self-end pb-2 text-[13px] text-ink">
+                    <input name="active" type="checkbox" defaultChecked={t.active} />
+                    启用追踪
+                  </label>
+                  <div className="pt-2 sm:col-span-2">
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="editorial-btn h-9 bg-action px-5 text-[13px] font-semibold text-action-ink hover:opacity-90 disabled:opacity-50"
+                    >
+                      保存订阅
+                    </button>
+                  </div>
+                </>
+              );
+            })()
+          )}
+        </form>
+      </ModalShell>
+
+      {/* Verify Evidence Modal */}
+      <ModalShell
+        open={modalMode === 'verify'}
+        onClose={() => setModalMode('none')}
+        title="录入核实证据"
+        maxWidthClass="max-w-[680px]"
+      >
+        <form onSubmit={handleVerifySubmit} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="text-[12.5px] text-metric">
+            证券代码（如 sz300450）
+            <input
+              name="code"
+              defaultValue={verifySeed.ev?.code || verifySeed.hint?.codes?.[0] || ''}
+              required
+              className="editorial-input mt-1 w-full"
+            />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            公司简称
+            <input
+              name="name"
+              defaultValue={verifySeed.ev?.name || verifySeed.hint?.companies?.[0]?.name || ''}
+              required
+              className="editorial-input mt-1 w-full"
+            />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            产业链环节
+            <select
+              name="link"
+              defaultValue={verifySeed.ev?.link || linkFilter || activeTopic.links[0]}
+              className="editorial-select mt-1 w-full"
+            >
+              {activeTopic.links.map((l) => (
+                <option key={l} value={l}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-[12.5px] text-metric">
+            核实阶段
+            <select
+              name="stage"
+              defaultValue="关联待核"
+              className="editorial-select mt-1 w-full"
+            >
+              {model.stages.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="text-[12.5px] text-metric">
+            原文产品名
+            <input
+              name="product"
+              defaultValue={verifySeed.ev?.product || ''}
+              required
+              className="editorial-input mt-1 w-full"
+            />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            技术路线或接线
+            <input
+              name="route"
+              defaultValue={verifySeed.ev?.route || ''}
+              required
+              className="editorial-input mt-1 w-full"
+            />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            应用场景
+            <input
+              name="scene"
+              defaultValue={verifySeed.ev?.scene || ''}
+              required
+              className="editorial-input mt-1 w-full"
+            />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            具体项目
+            <input
+              name="project"
+              defaultValue={verifySeed.ev?.project || ''}
+              required
+              className="editorial-input mt-1 w-full"
+            />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            原文发布时间（北京时间）
+            <input
+              name="published"
+              type="datetime-local"
+              defaultValue={verifySeed.hint?.published?.slice(0, 16) || ''}
+              required
+              className="editorial-input mt-1 w-full"
+            />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            原文地址
+            <input
+              name="url"
+              type="url"
+              defaultValue={verifySeed.hint?.url || ''}
+              required
+              className="editorial-input mt-1 w-full"
+            />
+          </label>
+          <label className="text-[12.5px] text-metric sm:col-span-2">
+            原文摘录
+            <textarea
+              name="quote"
+              required
+              rows={2}
+              className="mt-1 w-full rounded-[2px] border border-line bg-canvas p-2.5 text-[13px] text-ink outline-none focus:border-ink"
+            />
+          </label>
+          <label className="text-[12.5px] text-metric sm:col-span-2">
+            本次新增事实
+            <textarea
+              name="fact"
+              required
+              rows={2}
+              className="mt-1 w-full rounded-[2px] border border-line bg-canvas p-2.5 text-[13px] text-ink outline-none focus:border-ink"
+            />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            影响路径
+            <input name="effect" required className="editorial-input mt-1 w-full" />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            下一验证点
+            <input name="check" required className="editorial-input mt-1 w-full" />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            失效风险
+            <input name="risk" required className="editorial-input mt-1 w-full" />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            验证日期（可选）
+            <input name="due" type="date" className="editorial-input mt-1 w-full" />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            下游客户（可选）
+            <input name="customer" defaultValue={verifySeed.ev?.customer || ''} className="editorial-input mt-1 w-full" />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            供应份额（可选）
+            <input name="share" defaultValue={verifySeed.ev?.share || ''} className="editorial-input mt-1 w-full" />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            毛利率（可选）
+            <input name="margin" defaultValue={verifySeed.ev?.margin || ''} className="editorial-input mt-1 w-full" />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            估值锚（可选）
+            <input name="valuation" defaultValue={verifySeed.ev?.valuation || ''} className="editorial-input mt-1 w-full" />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            产能与规划（可选）
+            <input name="planned" defaultValue={verifySeed.ev?.planned || ''} className="editorial-input mt-1 w-full" />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            出货/交付量（可选）
+            <input name="shipment" defaultValue={verifySeed.ev?.shipment || ''} className="editorial-input mt-1 w-full" />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            观察区间下沿（元，可选）
+            <input name="lower" type="number" step="0.01" min="0" placeholder="供情景推演与候选入池" className="editorial-input mt-1 w-full" />
+          </label>
+          <label className="text-[12.5px] text-metric">
+            观察区间上沿（元，可选）
+            <input name="upper" type="number" step="0.01" min="0" placeholder="供情景推演与候选入池" className="editorial-input mt-1 w-full" />
+          </label>
+          {modalError && (
+            <div className="editorial-notice editorial-notice-up text-up sm:col-span-2">
+              {modalError}
+            </div>
+          )}
+          <div className="pt-2 sm:col-span-2">
+            <button
+              type="submit"
+              disabled={busy}
+              className="editorial-btn h-9 bg-action px-5 text-[13px] font-semibold text-action-ink hover:opacity-90 disabled:opacity-50"
+            >
+              保存复核记录
+            </button>
           </div>
-        </div>
-      )}
+        </form>
+      </ModalShell>
     </div>
   );
 }

@@ -1,11 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { LineChart, RefreshCw, AlertTriangle } from 'lucide-react';
+import { AlertTriangle, LineChart, RefreshCw } from 'lucide-react';
 import { ApiError, apiFetch } from '../lib/api';
 import { fmtLocale, fmtMoney, fmtSigned, shortDate, shortDateTime } from '../lib/format';
 import { useTheme } from '../context/ThemeContext';
-import { EmptyState, LoadingBlock, Panel, PanelHeader, SegmentedControl } from '../components/ui';
-import { EChart, type EChartsOption } from '../components/EChart';
+import {
+  EmptyState,
+  ErrorState,
+  KpiRibbon,
+  LoadingBlock,
+  Panel,
+  PanelHeader,
+  SegmentedControl,
+} from '../components/ui';
+import { ShuffleText } from '../components/reactbits/Shuffle';
+import { MetricNumber, MetricNumberGroup } from '../components/MetricNumber';
+import { EChart, getBroadsheetChartPalette, type EChartsOption } from '../components/EChart';
 import type {
   BookKey,
   FilterExtraBook,
@@ -121,7 +131,6 @@ function GuardComparisonPanel({
 }) {
   const [showCases, setShowCases] = useState(false);
   const a = extra.analysis;
-  const point = (n: number | null) => (n == null ? '—' : `${fmtSigned(n)} 个百分点`);
   const frac = (n: number, d: number) => (d ? `${n} / ${d}` : '—');
   const labelOf = (code: string) => [names[code], code].filter(Boolean).join(' ');
 
@@ -129,9 +138,9 @@ function GuardComparisonPanel({
     <Panel>
       <PanelHeader
         title={
-          <span className="flex items-center gap-2">
-            <span className="h-4 w-1.5 rounded-full" style={{ background: accentVar }} />
-            {title}
+          <span className="flex items-center gap-2.5">
+            <span className="h-4 w-[3px] shrink-0" style={{ background: accentVar }} />
+            <ShuffleText text={title} triggerKey={extra.closed} duration={0.28} stagger={0.02} />
           </span>
         }
         hint={subtitle}
@@ -140,7 +149,7 @@ function GuardComparisonPanel({
             <button
               type="button"
               onClick={() => setShowCases((v) => !v)}
-              className="rounded-lg border border-line bg-panel2 px-3 py-1 text-[12px] font-medium text-metric hover:text-ink"
+              className="editorial-btn h-7 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink"
             >
               {showCases ? '收起记录' : `拦截记录（${a.cases.length}）`}
             </button>
@@ -148,22 +157,37 @@ function GuardComparisonPanel({
         }
       />
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {[
-          { k: '累计收益差', v: point(a.difference), sub: '过滤仓减原组合' },
-          { k: '最大回撤改善', v: point(a.saved_dd), sub: '正值表示回撤减小' },
-          { k: '避开亏损', v: a.realized ? fmtMoney(a.avoided) : '—', sub: '按原组合已平仓交易' },
-          { k: '错过利润', v: a.realized ? fmtMoney(a.missed) : '—', sub: '含减仓与交易费用' },
-        ].map((box) => (
-          <div key={box.k} className="rounded-xl border border-tdline bg-panel2 px-3.5 py-3">
-            <div className="text-[11.5px] text-muted">{box.k}</div>
-            <div className="mt-1 font-display text-[18px] font-bold text-ink">{box.v}</div>
-            <div className="mt-0.5 text-[11px] text-muted">{box.sub}</div>
-          </div>
-        ))}
-      </div>
+      <KpiRibbon
+        items={[
+          {
+            label: '累计收益差',
+            value: a.difference,
+            numeric: { value: a.difference, mode: 'signed', suffix: ' 个百分点' },
+            hint: '过滤仓减原组合',
+            tone: a.difference != null && a.difference > 0 ? 'up' : a.difference != null && a.difference < 0 ? 'down' : 'neutral',
+          },
+          {
+            label: '最大回撤改善',
+            value: a.saved_dd,
+            numeric: { value: a.saved_dd, mode: 'signed', suffix: ' 个百分点' },
+            hint: '正值表示回撤减小',
+          },
+          {
+            label: '避开亏损',
+            value: a.realized ? a.avoided : null,
+            numeric: { value: a.realized ? a.avoided : null, mode: 'money' },
+            hint: '按原组合已平仓交易',
+          },
+          {
+            label: '错过利润',
+            value: a.realized ? a.missed : null,
+            numeric: { value: a.realized ? a.missed : null, mode: 'money' },
+            hint: '含减仓与交易费用',
+          },
+        ]}
+      />
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-panel2/60 px-3.5 py-2.5 text-[12.5px] text-metric">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-b border-tdline pb-3 text-[12.5px] text-metric">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <b className="text-ink">20 日观察</b>
           <span>
@@ -182,18 +206,18 @@ function GuardComparisonPanel({
 
       {showCases && a.cases.length > 0 && (
         <div className="mt-3 overflow-x-auto">
-          <table className="w-full border-collapse text-[12.5px]">
-            <thead className="bg-panel2 text-[11.5px] text-muted">
+          <table className="editorial-table min-w-[620px]">
+            <thead>
               <tr>
-                <th className="px-2.5 py-2 text-left">信号日</th>
-                <th className="px-2.5 py-2 text-left">股票 / 来源</th>
-                <th className="px-2.5 py-2 text-left">{evidenceCol}</th>
-                <th className="px-2.5 py-2 text-right">原组合成交</th>
-                <th className="px-2.5 py-2 text-right">整笔盈亏</th>
-                <th className="px-2.5 py-2 text-right">20 日变动</th>
+                <th>信号日</th>
+                <th>股票 / 来源</th>
+                <th>{evidenceCol}</th>
+                <th className="text-right">原组合成交</th>
+                <th className="text-right">整笔盈亏</th>
+                <th className="text-right">20 日变动</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-tdline">
+            <tbody>
               {a.cases.map((c, idx) => {
                 const ev = renderEvidence(c);
                 const statusLabel =
@@ -201,18 +225,18 @@ function GuardComparisonPanel({
                     ? `${c.date} 买入`
                     : { waiting: '待下个交易日', no_fill: '原组合未买入', other: '其他约束先阻止' }[c.status];
                 return (
-                  <tr key={`${c.signal}-${c.code}-${idx}`} className="hover:bg-panel2/50">
-                    <td className="px-2.5 py-2 text-muted">{c.signal}</td>
-                    <td className="px-2.5 py-2">
+                  <tr key={`${c.signal}-${c.code}-${idx}`}>
+                    <td className="text-muted whitespace-nowrap">{c.signal}</td>
+                    <td>
                       <div className="font-semibold text-ink">{labelOf(c.code)}</div>
-                      <div className="text-[11px] text-muted">{c.source === 'early' ? '埋伏' : '趋势'}</div>
+                      <div className="text-[11.5px] text-muted">{c.source === 'early' ? '埋伏' : '趋势'}</div>
                     </td>
-                    <td className="px-2.5 py-2">
+                    <td>
                       <div className="font-medium text-ink">{ev.head}</div>
-                      {ev.detail && <div className="text-[11px] text-muted">{ev.detail}</div>}
+                      {ev.detail && <div className="text-[11.5px] text-muted">{ev.detail}</div>}
                     </td>
-                    <td className="px-2.5 py-2 text-right text-metric">{statusLabel}</td>
-                    <td className="px-2.5 py-2 text-right">
+                    <td className="text-right text-metric whitespace-nowrap">{statusLabel}</td>
+                    <td className="text-right whitespace-nowrap">
                       {c.exit ? (
                         <span className={c.pnl > 0 ? 'text-up font-semibold' : c.pnl < 0 ? 'text-down font-semibold' : ''}>
                           {fmtSigned(c.pnl)}
@@ -223,7 +247,7 @@ function GuardComparisonPanel({
                         '—'
                       )}
                     </td>
-                    <td className="px-2.5 py-2 text-right text-muted">
+                    <td className="text-right text-muted whitespace-nowrap">
                       {c.status === 'matched'
                         ? `${fmtSigned(c.low)}% 至 ${fmtSigned(c.peak)}%${c.severe ? ' · 重挫' : ''}${c.winner ? ' · 大涨' : ''}`
                         : '—'}
@@ -236,8 +260,8 @@ function GuardComparisonPanel({
         </div>
       )}
 
-      <details className="mt-3 border-t border-tdline pt-3 text-[12px] text-muted">
-        <summary className="cursor-pointer font-medium text-metric">过滤条件与对照口径</summary>
+      <details className="mt-3 pt-1 text-[12px] text-muted">
+        <summary className="cursor-pointer font-medium text-metric hover:text-ink">过滤条件与对照口径</summary>
         <div className="mt-2 space-y-1.5 leading-relaxed">
           {rules.map((p, i) => (
             <p key={i}>{p}</p>
@@ -370,8 +394,8 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
 
   const equityChartOption: EChartsOption | null = useMemo(() => {
     if (!merged || merged.days.length < 2) return null;
-    const isDark = theme === 'dark';
-    const colors: Record<BookKey, string> = isDark
+    const pal = getBroadsheetChartPalette(theme);
+    const colors: Record<BookKey, string> = pal.isDark
       ? {
           core: '#7fb2c7',
           early_one: '#b692d4',
@@ -388,29 +412,26 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
           tail_guard: '#b42318',
           profit_guard: '#2b6e82',
         };
-    const muted = isDark ? '#8b8476' : '#6f695d';
-    const line = isDark ? '#2c2923' : '#dad4c6';
 
     return {
       animation: false,
       grid: { top: 44, left: 16, right: 20, bottom: 28, containLabel: true },
       tooltip: {
         trigger: 'axis',
-        backgroundColor: isDark ? '#161613' : '#faf8f2',
-        borderColor: line,
-        textStyle: { color: isDark ? '#eee9de' : '#161512', fontSize: 12 },
+        ...pal.tooltip,
       },
-      legend: { type: 'scroll', top: 4, textStyle: { color: muted, fontSize: 11.5 } },
+      legend: { type: 'scroll', top: 4, textStyle: { color: pal.muted, fontSize: 11.5 } },
       xAxis: {
         type: 'category',
         boundaryGap: false,
         data: merged.days.map((d) => d.day),
-        axisLabel: { color: muted, formatter: shortDate },
+        axisLine: { lineStyle: { color: pal.line } },
+        axisLabel: { color: pal.muted, formatter: shortDate },
       },
       yAxis: {
         type: 'value',
-        axisLabel: { color: muted, formatter: '{value}%' },
-        splitLine: { lineStyle: { color: line } },
+        axisLabel: { color: pal.muted, formatter: '{value}%' },
+        splitLine: { lineStyle: { color: pal.split } },
       },
       series: [...merged.keys].reverse().map((k) => ({
         type: 'line',
@@ -433,7 +454,7 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
 
   if (labQ.isLoading) {
     return (
-      <div className="mx-auto max-w-[1260px] px-4 py-6 md:px-7">
+      <div className="page-frame">
         <Panel>
           <LoadingBlock variant="cards" label="正在读取策略实验室模拟账本…" />
         </Panel>
@@ -445,15 +466,16 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
     const is403 = labQ.error instanceof ApiError && labQ.error.status === 403;
     const errMsg = labQ.error instanceof Error ? labQ.error.message : '暂时无法读取模拟账本';
     return (
-      <div className="mx-auto max-w-[1260px] px-4 py-8 md:px-7">
+      <div className="page-frame">
         <Panel>
-          <EmptyState
+          <ErrorState
             title="无法读取策略实验室"
-            description={
+            message={
               is403 || errMsg.includes('403')
                 ? '策略实验室仅限管理员查看，请切换管理员账号。'
                 : errMsg
             }
+            onRetry={is403 ? undefined : () => void labQ.refetch()}
           />
         </Panel>
       </div>
@@ -516,96 +538,128 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
       ? '分歧/炸板跳过'
       : DECISION_REASONS[v] || v;
 
+  const isRefreshing = labQ.isFetching || filterQ.isFetching || profitQ.isFetching;
+
   return (
-    <div className="mx-auto max-w-[1260px] space-y-4 px-3.5 py-4 md:px-7">
+    <div className="page-frame space-y-5">
       {isStale && (
-        <div
-          className="flex items-center gap-2 rounded-xl border px-4 py-2.5 text-[12.5px] font-medium"
-          style={{
-            color: 'var(--warn)',
-            background: 'var(--warn-bg)',
-            borderColor: 'color-mix(in srgb, var(--warn) 30%, transparent)',
-          }}
-        >
-          <AlertTriangle className="h-4 w-4 shrink-0" />
+        <div className="editorial-notice editorial-notice-warn flex items-center gap-2 font-medium">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-warn" />
           <span>收盘更新尚未完成，最近核对日为 {base.closed}。</span>
         </div>
       )}
       {/* Top Meta Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-muted">
-        <div className="flex items-center gap-2">
-          <span className="rounded-md bg-panel px-2 py-0.5 text-[11.5px] font-semibold text-ink border border-line">
-            仅模拟核算
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="rounded-[2px] border border-line bg-panel2/60 px-2 py-0.5 text-[11.5px] font-semibold text-ink">
+            模拟核算
           </span>
           <span>更新于 {shortDateTime(base.updated)} 北京时间</span>
         </div>
         <button
           type="button"
+          disabled={isRefreshing}
           onClick={() => {
             void labQ.refetch();
             void filterQ.refetch();
             void profitQ.refetch();
           }}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 text-[12px] font-medium text-metric hover:bg-panel2 hover:text-ink"
+          className="editorial-btn inline-flex h-8 items-center gap-1.5 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink disabled:opacity-60"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${labQ.isFetching || filterQ.isFetching || profitQ.isFetching ? 'animate-spin' : ''}`} />
-          刷新账本
+          <RefreshCw className="h-3.5 w-3.5" />
+          {isRefreshing ? '同步中…' : '刷新账本'}
         </button>
       </div>
 
-      {/* Sculpted Executive Hero Ticket (Matte Carbon Desk Aesthetic) */}
-      <section className="grid grid-cols-1 overflow-hidden rounded-2xl border border-white/10 bg-[#0f131b] text-slate-100 shadow-lg md:grid-cols-[36%_1fr]">
-        <div className="relative border-b border-dashed border-white/15 bg-gradient-to-br from-[#171e2c] to-[#0f131b] p-6 md:border-b-0 md:border-r">
-          <div className="flex items-center justify-between gap-2 text-[12.5px] font-medium text-slate-300">
-            <span>10 万跟随仓 · 总资产</span>
-            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-slate-200">
-              {shortDate(follow.day)} · {phaseLabel}
-            </span>
-          </div>
-          <div className="mt-2 font-display text-[34px] font-bold tracking-[-0.03em] text-white">
-            {fmtMoney(follow.equity)}
-          </div>
-          <p className="mt-1 text-[12.5px] text-slate-400">
-            可用现金 {fmtMoney(follow.cash)} · 持仓 {follow.count} 只
-          </p>
-        </div>
-
-        <div className="flex flex-col justify-center p-6 md:px-8">
-          <h2 className="font-display text-[19px] font-bold text-white">{ticketTitle}</h2>
-          <p className="mt-1.5 text-[13px] leading-relaxed text-slate-300">{ticketDesc}</p>
-          <div className="mt-5 flex items-center gap-2 text-[12px]">
-            {['盘后推送', '次日开盘', '盘后核对'].map((st, idx) => (
-              <div key={st} className="flex flex-1 items-center gap-2 last:flex-none">
-                <span
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap ${
-                    idx === ticketStep ? 'font-semibold text-emerald-400' : 'text-slate-400'
-                  }`}
-                >
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      idx === ticketStep ? 'bg-emerald-400 shadow-[0_0_0_4px_rgba(52,211,153,0.18)]' : 'border border-slate-500'
-                    }`}
-                  />
-                  {st}
+      {/* Broadsheet Dual-Column Execution Overview Band (Paper & Sumi Ink) */}
+      <section
+        className="border-t-2 border-b border-line"
+        style={{ borderTopColor: 'var(--line-strong)' }}
+      >
+        <MetricNumberGroup>
+          <div className="grid grid-cols-1 divide-y md:grid-cols-[minmax(280px,0.72fr)_minmax(0,1.28fr)] md:divide-y-0 md:divide-x divide-line">
+            <div className="py-5 md:pr-7">
+              <div className="flex items-center justify-between gap-2 text-[12px] font-medium text-muted">
+                <span>10 万跟随仓 · 总资产</span>
+                <span className="rounded-[2px] border border-line px-1.5 py-0.5 text-[11px] font-semibold text-metric">
+                  {shortDate(follow.day)} · {phaseLabel}
                 </span>
-                {idx < 2 && <span className="h-[1px] flex-1 bg-white/15" />}
               </div>
-            ))}
+              <div className="mt-2 font-display text-[32px] font-bold leading-none tracking-[-0.025em] text-ink tabular-nums">
+                <MetricNumber value={follow.equity} mode="money" willChange />
+              </div>
+              <p className="mt-2 text-[12.5px] text-muted">
+                可用现金{' '}
+                <span className="font-medium text-metric">
+                  <MetricNumber value={follow.cash} mode="money" />
+                </span>{' '}
+                · 持仓{' '}
+                <span className="font-medium text-metric">
+                  <MetricNumber value={follow.count} mode="int" digits={0} suffix=" 只" />
+                </span>
+              </p>
+            </div>
+
+            <div className="flex flex-col justify-center py-5 md:pl-7">
+              <div className="text-[11.5px] font-semibold text-muted">当期执行状态</div>
+              <h2 className="mt-1 font-display text-[19px] font-bold tracking-[-0.015em] text-ink">
+                <ShuffleText
+                  text={ticketTitle}
+                  triggerKey={base.phase + base.closed}
+                  duration={0.28}
+                  stagger={0.02}
+                />
+              </h2>
+              <p className="mt-1.5 text-[13px] leading-relaxed text-metric">{ticketDesc}</p>
+              <div className="mt-5 flex items-center gap-2 text-[12px]">
+                {['盘后推送', '次日开盘', '盘后核对'].map((st, idx) => {
+                  const isCurrent = idx === ticketStep;
+                  const isDone = idx < ticketStep;
+                  return (
+                    <div key={st} className="flex flex-1 items-center gap-2 last:flex-none">
+                      <span
+                        className={`inline-flex items-center gap-1.5 whitespace-nowrap ${
+                          isCurrent
+                            ? 'font-semibold text-ink'
+                            : isDone
+                              ? 'font-medium text-metric'
+                              : 'text-muted'
+                        }`}
+                      >
+                        <span
+                          className={`h-2 w-2 rounded-[2px] border ${
+                            isCurrent
+                              ? 'border-ink bg-action'
+                              : isDone
+                                ? 'border-ink bg-ink/40'
+                                : 'border-line bg-panel'
+                          }`}
+                        />
+                        {st}
+                      </span>
+                      {idx < 2 && <span className="h-px flex-1 bg-line" />}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
-        </div>
+        </MetricNumberGroup>
       </section>
 
       {/* Multi-Book Performance Comparison */}
       <Panel>
         <PanelHeader
           title="收益对比"
+          shuffleTitle
+          shuffleKey={base.phase + base.closed}
           hint={`${shortDate(base.closed)} 收盘 · ${days.length} 个交易日`}
           actions={
             days.length >= 2 && (
               <button
                 type="button"
                 onClick={() => setShowCurve((v) => !v)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel2 px-3 text-[12px] font-medium text-metric hover:text-ink"
+                className="editorial-btn inline-flex h-7 items-center gap-1.5 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink"
               >
                 <LineChart className="h-3.5 w-3.5" />
                 {showCurve ? '收起曲线' : '查看曲线'}
@@ -615,19 +669,19 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
         />
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[600px] border-collapse text-[13px]">
-            <thead className="bg-panel2 text-[11.5px] font-semibold text-muted">
+          <table className="editorial-table min-w-[600px]">
+            <thead>
               <tr>
-                <th className="rounded-l-lg px-3 py-2 text-left whitespace-nowrap">模拟账户</th>
-                <th className="px-3 py-2 text-right whitespace-nowrap">总资产 / 元</th>
-                <th className="px-3 py-2 text-right whitespace-nowrap">现金 / 元</th>
-                <th className="px-3 py-2 text-right whitespace-nowrap">累计收益</th>
-                <th className="px-3 py-2 text-right whitespace-nowrap">当前回撤</th>
-                <th className="px-3 py-2 text-right whitespace-nowrap">最大回撤</th>
-                <th className="rounded-r-lg px-3 py-2 text-right whitespace-nowrap">仓位</th>
+                <th>模拟账户</th>
+                <th className="text-right">总资产 / 元</th>
+                <th className="text-right">现金 / 元</th>
+                <th className="text-right">累计收益</th>
+                <th className="text-right">当前回撤</th>
+                <th className="text-right">最大回撤</th>
+                <th className="text-right">仓位</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-tdline">
+            <tbody>
               {keys.map((k) => {
                 const b = current[k]!;
                 const status =
@@ -638,33 +692,34 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
                       : b.initial
                         ? '初始资金'
                         : `本金 ${(capitals[k] || 0) / 10000} 万`;
+                const isSelected = accountFilter === k;
                 return (
                   <tr
                     key={k}
                     onClick={() => setAccountFilter(k)}
-                    className="cursor-pointer transition-colors hover:bg-panel2/70"
+                    className={`cursor-pointer ${isSelected ? 'bg-panel2/75' : ''}`}
                   >
-                    <td className="min-w-[144px] px-3 py-3 whitespace-nowrap">
+                    <td className="min-w-[144px] whitespace-nowrap">
                       <div className="flex items-center gap-2 font-semibold text-ink">
-                        <span className="h-3.5 w-1 shrink-0 rounded-full" style={{ background: BOOK_META[k].colorVar }} />
+                        <span className="h-3.5 w-[3px] shrink-0" style={{ background: BOOK_META[k].colorVar }} />
                         {BOOK_META[k].title}
                       </div>
                       <div className="mt-0.5 pl-3 text-[11.5px] text-muted">
                         {status} · {b.count} 只
                       </div>
                     </td>
-                    <td className="px-3 py-3 text-right font-semibold text-ink whitespace-nowrap">{fmtLocale(b.equity)}</td>
-                    <td className="px-3 py-3 text-right text-metric whitespace-nowrap">{fmtLocale(b.cash)}</td>
+                    <td className="text-right font-semibold text-ink whitespace-nowrap">{fmtLocale(b.equity)}</td>
+                    <td className="text-right text-metric whitespace-nowrap">{fmtLocale(b.cash)}</td>
                     <td
-                      className={`px-3 py-3 text-right font-bold whitespace-nowrap ${
+                      className={`text-right font-bold whitespace-nowrap ${
                         b.total > 0 ? 'text-up' : b.total < 0 ? 'text-down' : 'text-muted'
                       }`}
                     >
                       {fmtSigned(b.total)}%
                     </td>
-                    <td className="px-3 py-3 text-right text-metric whitespace-nowrap">{fmtLocale(Math.abs(b.dd))}%</td>
-                    <td className="px-3 py-3 text-right text-metric whitespace-nowrap">{fmtLocale(Math.abs(b.max_dd))}%</td>
-                    <td className="px-3 py-3 text-right text-metric whitespace-nowrap">{fmtLocale(b.exposure)}%</td>
+                    <td className="text-right text-metric whitespace-nowrap">{fmtLocale(Math.abs(b.dd))}%</td>
+                    <td className="text-right text-metric whitespace-nowrap">{fmtLocale(Math.abs(b.max_dd))}%</td>
+                    <td className="text-right text-metric whitespace-nowrap">{fmtLocale(b.exposure)}%</td>
                   </tr>
                 );
               })}
@@ -678,9 +733,9 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
           </div>
         )}
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-panel2 px-4 py-2.5 text-[12.5px] text-muted">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-tdline pt-3 text-[12.5px] text-muted">
           <b className="font-semibold text-ink">
-            组合相对基准 {fmtSigned(early.total - core.total)} 个百分点
+            组合相对基准 <MetricNumber value={early.total - core.total} mode="signed" suffix=" 个百分点" />
           </b>
           <span>曲线按各自起始本金计算，开盘暂记不计入</span>
         </div>
@@ -691,9 +746,14 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
         <Panel>
           <PanelHeader
             title={
-              <span className="flex items-center gap-2">
-                <span className="h-4 w-1.5 rounded-full" style={{ background: 'var(--book-profit)' }} />
-                分歧过滤＋动态止盈仓
+              <span className="flex items-center gap-2.5">
+                <span className="h-4 w-[3px] shrink-0" style={{ background: 'var(--book-profit)' }} />
+                <ShuffleText
+                  text="分歧过滤＋动态止盈仓"
+                  triggerKey={base.phase + base.closed}
+                  duration={0.28}
+                  stagger={0.02}
+                />
               </span>
             }
             hint="对照分歧过滤仓 · 独立模拟 100 万元"
@@ -704,37 +764,61 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
                   setAccountFilter('profit_guard');
                   setLedgerView('decisions');
                 }}
-                className="rounded-lg border border-line bg-panel2 px-3 py-1 text-[12px] font-medium text-metric hover:text-ink"
+                className="editorial-btn h-7 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink"
               >
                 查看明细
               </button>
             }
           />
           {!validProfit.current.initial && (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {[
+            <KpiRibbon
+              items={[
                 {
-                  k: '累计收益差',
-                  v: validProfit.analysis.difference == null ? '—' : `${fmtSigned(validProfit.analysis.difference)} 个百分点`,
-                  sub: '新仓减分歧过滤仓',
+                  label: '累计收益差',
+                  value: validProfit.analysis.difference,
+                  numeric: {
+                    value: validProfit.analysis.difference,
+                    mode: 'signed',
+                    suffix: ' 个百分点',
+                  },
+                  hint: '新仓减分歧过滤仓',
                 },
                 {
-                  k: '最大回撤改善',
-                  v: validProfit.analysis.saved_dd == null ? '—' : `${fmtSigned(validProfit.analysis.saved_dd)} 个百分点`,
-                  sub: '正值表示回撤减小',
+                  label: '最大回撤改善',
+                  value: validProfit.analysis.saved_dd,
+                  numeric: {
+                    value: validProfit.analysis.saved_dd,
+                    mode: 'signed',
+                    suffix: ' 个百分点',
+                  },
+                  hint: '正值表示回撤减小',
                 },
-                { k: '保护已启动', v: `${validProfit.analysis.armed} 只`, sub: '不含等待清仓的持仓' },
-                { k: '动态止盈成交', v: `${validProfit.analysis.exits} 笔`, sub: '仅计新增退出规则' },
-              ].map((b) => (
-                <div key={b.k} className="rounded-xl border border-tdline bg-panel2 px-3.5 py-3">
-                  <div className="text-[11.5px] text-muted">{b.k}</div>
-                  <div className="mt-1 font-display text-[18px] font-bold text-ink">{b.v}</div>
-                  <div className="mt-0.5 text-[11px] text-muted">{b.sub}</div>
-                </div>
-              ))}
-            </div>
+                {
+                  label: '保护已启动',
+                  value: validProfit.analysis.armed,
+                  numeric: {
+                    value: validProfit.analysis.armed,
+                    mode: 'int',
+                    digits: 0,
+                    suffix: ' 只',
+                  },
+                  hint: '不含等待清仓的持仓',
+                },
+                {
+                  label: '动态止盈成交',
+                  value: validProfit.analysis.exits,
+                  numeric: {
+                    value: validProfit.analysis.exits,
+                    mode: 'int',
+                    digits: 0,
+                    suffix: ' 笔',
+                  },
+                  hint: '仅计新增退出规则',
+                },
+              ]}
+            />
           )}
-          <div className="mt-3 rounded-xl bg-panel2/60 px-3.5 py-2.5 text-[12.5px] text-muted">
+          <div className="mt-3 editorial-notice">
             {validProfit.current.initial
               ? `账户已建立（${fmtMoney(validProfit.current.cash)}），${validProfit.start} 收盘后首次选股。`
               : `${validProfit.start} 起已结算 ${validProfit.days.length} 日 · 待动态止盈 ${validProfit.analysis.pending} 只 · 最高涨达 5% 后浮盈回吐一半即次日开盘止盈。`}
@@ -798,12 +882,14 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
       <Panel>
         <PanelHeader
           title="账户明细"
+          shuffleTitle
+          shuffleKey={base.phase + base.closed}
           actions={
             <select
               aria-label="筛选模拟账户"
               value={accountFilter}
               onChange={(e) => setAccountFilter(e.target.value as 'all' | BookKey)}
-              className="h-8 rounded-lg border border-line bg-panel2 px-2.5 text-[12.5px] font-medium text-ink"
+              className="editorial-select font-medium"
             >
               <option value="all">全部账户</option>
               {keys.map((k) => (
@@ -833,7 +919,7 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
                 aria-label="决策日期"
                 value={dayIdx}
                 onChange={(e) => setSelectedDayIndex(Number(e.target.value))}
-                className="h-8 rounded-lg border border-line bg-panel2 px-2.5 text-[12px] text-ink"
+                className="editorial-select"
               >
                 {days
                   .map((d, i) => ({ d: d.day, i }))
@@ -844,7 +930,7 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
                     </option>
                   ))}
               </select>
-              <span className="rounded-md bg-panel2 px-2 py-1 text-[11.5px] font-medium text-metric">
+              <span className="rounded-[2px] border border-line bg-panel2/60 px-2 py-1 text-[11.5px] font-medium text-metric">
                 {EXTRA_KEYS.has(accountFilter as BookKey)
                   ? '独立模拟，不推送'
                   : DELIVERY_STATES[dayObj.delivery] || dayObj.delivery}
@@ -855,20 +941,34 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
 
         {ledgerView === 'decisions' && dayObj && (
           <div className="space-y-3">
-            <div className="flex flex-wrap gap-x-5 gap-y-1 rounded-xl bg-panel2 px-4 py-2.5 text-[12px] text-muted">
-              <span>
-                沪深 300 <b className="text-ink">{fmtLocale(dayObj.market.close)}</b>
-              </span>
-              <span>
-                60 日均线 <b className="text-ink">{fmtLocale(dayObj.market.ma60)}</b>
-              </span>
-              <span>
-                成交额比（5/20日） <b className="text-ink">{fmtLocale(dayObj.market.turnover, 3)}</b>
-              </span>
-              <span>
-                覆盖 <b className="text-ink">{fmtLocale(dayObj.market.coverage, 0)} 只</b>
-              </span>
-            </div>
+            <MetricNumberGroup>
+              <div className="flex flex-wrap gap-x-5 gap-y-1 border-y border-tdline py-2 text-[12px] text-muted">
+                <span>
+                  沪深 300{' '}
+                  <b className="text-ink">
+                    <MetricNumber value={dayObj.market.close} digits={2} format={{ useGrouping: true }} />
+                  </b>
+                </span>
+                <span>
+                  60 日均线{' '}
+                  <b className="text-ink">
+                    <MetricNumber value={dayObj.market.ma60} digits={2} format={{ useGrouping: true }} />
+                  </b>
+                </span>
+                <span>
+                  成交额比（5/20日）{' '}
+                  <b className="text-ink">
+                    <MetricNumber value={dayObj.market.turnover} digits={3} format={{ useGrouping: true }} />
+                  </b>
+                </span>
+                <span>
+                  覆盖{' '}
+                  <b className="text-ink">
+                    <MetricNumber value={dayObj.market.coverage} mode="int" digits={0} suffix=" 只" />
+                  </b>
+                </span>
+              </div>
+            </MetricNumberGroup>
 
             <div className="divide-y divide-tdline">
               {activeBooks.map((k) => {
@@ -893,7 +993,7 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
                 return (
                   <div key={k} className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[175px_1fr]">
                     <div className="flex items-center gap-2 self-start font-semibold text-ink text-[13.5px]">
-                      <span className="h-3.5 w-1 rounded-full" style={{ background: meta.colorVar }} />
+                      <span className="h-3.5 w-[3px]" style={{ background: meta.colorVar }} />
                       {meta.title}
                     </div>
                     <div className="space-y-1 text-[13px]">
@@ -949,7 +1049,7 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
                                   <button
                                     type="button"
                                     onClick={() => onOpenRisk(cand.code)}
-                                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold"
+                                    className="inline-flex items-center gap-1 rounded-[2px] px-1.5 py-0.5 text-[11px] font-semibold"
                                     style={{ color: 'var(--up)', background: 'var(--up-bg)' }}
                                   >
                                     <AlertTriangle className="h-3 w-3" />
@@ -979,54 +1079,54 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
                 return <EmptyState title="当前空仓" description="模拟买入成交后，持仓会自动显示在这里。" />;
               }
               return (
-                <table className="w-full border-collapse text-[12.5px]">
-                  <thead className="bg-panel2 text-[11.5px] text-muted">
+                <table className="editorial-table min-w-[680px]">
+                  <thead>
                     <tr>
-                      <th className="px-2.5 py-2 text-left">账户</th>
-                      <th className="px-2.5 py-2 text-left">股票</th>
-                      <th className="px-2.5 py-2 text-right">建仓日</th>
-                      <th className="px-2.5 py-2 text-right">股数</th>
-                      <th className="px-2.5 py-2 text-right">估值 / 元</th>
-                      <th className="px-2.5 py-2 text-right">含减仓盈亏</th>
-                      <th className="px-2.5 py-2 text-right">价格涨幅</th>
-                      <th className="px-2.5 py-2 text-right">状态</th>
+                      <th>账户</th>
+                      <th>股票</th>
+                      <th className="text-right">建仓日</th>
+                      <th className="text-right">股数</th>
+                      <th className="text-right">估值 / 元</th>
+                      <th className="text-right">含减仓盈亏</th>
+                      <th className="text-right">价格涨幅</th>
+                      <th className="text-right">状态</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-tdline">
+                  <tbody>
                     {rows.map(({ k, code, h }) => (
-                      <tr key={`${k}-${code}`} className="hover:bg-panel2/60">
-                        <td className="px-2.5 py-2.5 font-medium text-ink">{BOOK_META[k].title}</td>
-                        <td className="px-2.5 py-2.5">
+                      <tr key={`${k}-${code}`}>
+                        <td className="font-medium text-ink whitespace-nowrap">{BOOK_META[k].title}</td>
+                        <td className="whitespace-nowrap">
                           <div className="font-semibold text-ink">{labelOf(code)}</div>
-                          <div className="text-[11px] text-muted">{h.source === 'early' ? '埋伏' : '趋势'}</div>
+                          <div className="text-[11.5px] text-muted">{h.source === 'early' ? '埋伏' : '趋势'}</div>
                         </td>
-                        <td className="px-2.5 py-2.5 text-right text-muted">{h.entry}</td>
-                        <td className="px-2.5 py-2.5 text-right text-metric">{fmtLocale(h.shares, 0)}</td>
-                        <td className="px-2.5 py-2.5 text-right text-ink font-medium">{fmtLocale(h.amount)}</td>
+                        <td className="text-right text-muted whitespace-nowrap">{h.entry}</td>
+                        <td className="text-right text-metric whitespace-nowrap">{fmtLocale(h.shares, 0)}</td>
+                        <td className="text-right text-ink font-medium whitespace-nowrap">{fmtLocale(h.amount)}</td>
                         <td
-                          className={`px-2.5 py-2.5 text-right font-semibold ${
+                          className={`text-right font-semibold whitespace-nowrap ${
                             h.pnl > 0 ? 'text-up' : h.pnl < 0 ? 'text-down' : ''
                           }`}
                         >
                           {fmtSigned(h.pnl)}
                         </td>
                         <td
-                          className={`px-2.5 py-2.5 text-right font-semibold ${
+                          className={`text-right font-semibold whitespace-nowrap ${
                             h.change > 0 ? 'text-up' : h.change < 0 ? 'text-down' : ''
                           }`}
                         >
                           {fmtSigned(h.change)}%
                         </td>
-                        <td className="px-2.5 py-2.5 text-right text-metric">
+                        <td className="text-right text-metric whitespace-nowrap">
                           {h.action ? (
                             <div>
                               <div>待{h.action} {h.qty} 股</div>
-                              {h.reason && <div className="text-[11px] text-muted">{h.reason}</div>}
+                              {h.reason && <div className="text-[11.5px] text-muted">{h.reason}</div>}
                             </div>
                           ) : k === 'profit_guard' ? (
                             <div>
                               <div>持有</div>
-                              <div className="text-[11px] text-muted">
+                              <div className="text-[11.5px] text-muted">
                                 收盘峰值 {fmtLocale(h.peak)}% · {h.peak >= 5 ? '保护已启动' : '待涨至 5%'}
                               </div>
                             </div>
@@ -1067,41 +1167,41 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
                 return <EmptyState title="暂无模拟成交" description="待执行和未成交的原因可在「每日决策」查看。" />;
               }
               return (
-                <table className="w-full border-collapse text-[12.5px]">
-                  <thead className="bg-panel2 text-[11.5px] text-muted">
+                <table className="editorial-table min-w-[680px]">
+                  <thead>
                     <tr>
-                      <th className="px-2.5 py-2 text-left">账户</th>
-                      <th className="px-2.5 py-2 text-left">股票</th>
-                      <th className="px-2.5 py-2 text-right">成交日</th>
-                      <th className="px-2.5 py-2 text-right">方向</th>
-                      <th className="px-2.5 py-2 text-right">股数</th>
-                      <th className="px-2.5 py-2 text-right">开盘价</th>
-                      <th className="px-2.5 py-2 text-right">结算盈亏</th>
-                      <th className="px-2.5 py-2 text-right">原因</th>
+                      <th>账户</th>
+                      <th>股票</th>
+                      <th className="text-right">成交日</th>
+                      <th className="text-right">方向</th>
+                      <th className="text-right">股数</th>
+                      <th className="text-right">开盘价</th>
+                      <th className="text-right">结算盈亏</th>
+                      <th className="text-right">原因</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-tdline">
+                  <tbody>
                     {rows.map(({ day, open, delivery, k, f, idx }) => (
-                      <tr key={`${day}-${open ? 'open' : 'eod'}-${k}-${f.code}-${idx}`} className="hover:bg-panel2/60">
-                        <td className="px-2.5 py-2.5 font-medium text-ink">{BOOK_META[k].title}</td>
-                        <td className="px-2.5 py-2.5 font-semibold text-ink">{labelOf(f.code)}</td>
-                        <td className="px-2.5 py-2.5 text-right text-muted">
+                      <tr key={`${day}-${open ? 'open' : 'eod'}-${k}-${f.code}-${idx}`}>
+                        <td className="font-medium text-ink whitespace-nowrap">{BOOK_META[k].title}</td>
+                        <td className="font-semibold text-ink whitespace-nowrap">{labelOf(f.code)}</td>
+                        <td className="text-right text-muted whitespace-nowrap">
                           <div>{day}</div>
                           {(open || delivery === 'backfill') && (
-                            <div className="text-[10.5px] text-warn">{open ? '开盘暂记' : '补记'}</div>
+                            <div className="text-[11px] text-warn">{open ? '开盘暂记' : '补记'}</div>
                           )}
                         </td>
-                        <td className="px-2.5 py-2.5 text-right text-metric">{f.action}</td>
-                        <td className="px-2.5 py-2.5 text-right text-metric">{fmtLocale(f.qty, 0)}</td>
-                        <td className="px-2.5 py-2.5 text-right text-ink">{fmtLocale(f.raw_open)}</td>
+                        <td className="text-right text-metric whitespace-nowrap">{f.action}</td>
+                        <td className="text-right text-metric whitespace-nowrap">{fmtLocale(f.qty, 0)}</td>
+                        <td className="text-right text-ink whitespace-nowrap">{fmtLocale(f.raw_open)}</td>
                         <td
-                          className={`px-2.5 py-2.5 text-right font-semibold ${
+                          className={`text-right font-semibold whitespace-nowrap ${
                             (f.pnl || 0) > 0 ? 'text-up' : (f.pnl || 0) < 0 ? 'text-down' : 'text-muted'
                           }`}
                         >
                           {f.pnl == null ? '—' : fmtSigned(f.pnl)}
                         </td>
-                        <td className="px-2.5 py-2.5 text-right text-muted">
+                        <td className="text-right text-muted whitespace-nowrap">
                           {f.reason || (f.action === '减仓' ? '浮盈达 10%' : '次日开盘')}
                         </td>
                       </tr>
@@ -1115,7 +1215,7 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
       </Panel>
 
       <footer className="pb-2 text-center text-[12px] text-muted">
-        各账户独立核算 · 仅供模拟观察 · 不向券商提交订单
+        各账户独立核算 · 模拟验证口径，不向券商提交订单
       </footer>
     </div>
   );

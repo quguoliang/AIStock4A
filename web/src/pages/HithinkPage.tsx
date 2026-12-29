@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, RefreshCw, Search } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { dirClass, fmtBillion, fmtNum, fmtPct, safeExternalUrl } from '../lib/format';
-import { EmptyState, LoadingBlock, Panel, PanelHeader, SegmentedControl, useToast } from '../components/ui';
+import { ShuffleText } from '../components/reactbits/Shuffle';
+import { MetricNumber, MetricNumberGroup } from '../components/MetricNumber';
+import { EmptyState, ErrorState, LoadingBlock, Panel, PanelHeader, SegmentedControl, useToast } from '../components/ui';
 import type {
   HithinkConceptListResponse,
   HithinkConceptStocksResponse,
@@ -137,7 +139,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
   });
 
   return (
-    <div className="mx-auto max-w-[1640px] space-y-4 px-3.5 py-4 md:px-7">
+    <div className="page-frame space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <SegmentedControl
           value={sub}
@@ -155,7 +157,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
       {/* Subtab 1: Hot */}
       {sub === 'hot' && (
         <Panel>
-          <div className="mb-3 flex flex-wrap items-center gap-2">
+          <div className="mb-3 flex flex-wrap items-center gap-3">
             <SegmentedControl
               value={hotKind}
               onChange={setHotKind}
@@ -174,52 +176,61 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
             />
             <button
               type="button"
+              disabled={hotQuery.isFetching}
               onClick={() => void hotQuery.refetch()}
-              className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel2 px-3 text-[12px] font-medium text-metric hover:text-ink"
+              className="editorial-btn ml-auto inline-flex h-7 items-center gap-1.5 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink disabled:opacity-60"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${hotQuery.isFetching ? 'animate-spin' : ''}`} />
-              刷新
+              <RefreshCw className="h-3.5 w-3.5" />
+              {hotQuery.isFetching ? '刷新中…' : '刷新'}
             </button>
           </div>
 
           {hotQuery.isLoading ? (
             <LoadingBlock variant="table" label="正在加载同花顺热榜…" />
           ) : hotQuery.isError ? (
-            <EmptyState title="热榜加载失败" description={hotQuery.error instanceof Error ? hotQuery.error.message : ''} />
+            <ErrorState
+              title="热榜加载失败"
+              message={hotQuery.error instanceof Error ? hotQuery.error.message : '暂时无法读取同花顺热榜'}
+              onRetry={() => void hotQuery.refetch()}
+            />
           ) : hotQuery.data?.available === false ? (
             <EmptyState title="同花顺接口未配置" description={hotQuery.data.reason || '请在系统设置中配置同花顺 API Key。'} />
           ) : hotQuery.data?.error ? (
-            <EmptyState title="热榜请求失败" description={hotQuery.data.error} />
+            <ErrorState
+              title="热榜请求异常"
+              message={hotQuery.data.error}
+              onRetry={() => void hotQuery.refetch()}
+            />
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[560px] border-collapse text-[13px]">
-                <thead className="bg-panel2 text-[11.5px] font-semibold text-muted">
+              <table className="editorial-table min-w-[560px]">
+                <thead>
                   <tr>
-                    <th className="rounded-l-lg px-3 py-2 text-right">排名</th>
-                    <th className="px-3 py-2 text-left">代码</th>
-                    <th className="px-3 py-2 text-left">名称</th>
-                    <th className="px-3 py-2 text-right">排名变化</th>
-                    <th className="px-3 py-2 text-right">热度</th>
-                    <th className="rounded-r-lg px-3 py-2 text-left">更新时间</th>
+                    <th className="text-right">排名</th>
+                    <th>代码</th>
+                    <th>名称</th>
+                    <th className="text-right">排名变化</th>
+                    <th className="text-right">热度</th>
+                    <th>更新时间</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-tdline">
+                <tbody>
                   {(hotQuery.data?.items || []).map((r) => (
                     <tr
                       key={`${r.rank}-${r.code}`}
                       onClick={() => onOpenStock(thsToCode(r.code))}
-                      className="cursor-pointer transition-colors hover:bg-panel2/70"
+                      className="cursor-pointer"
                     >
-                      <td className="px-3 py-2.5 text-right font-display font-bold text-ink">#{r.rank}</td>
-                      <td className="px-3 py-2.5 text-[12px] text-muted">{r.code}</td>
-                      <td className="px-3 py-2.5 font-semibold text-ink">{r.name}</td>
-                      <td className={`px-3 py-2.5 text-right font-semibold ${dirClass(r.rank_change)}`}>
+                      <td className="text-right font-display font-bold text-ink">#{r.rank}</td>
+                      <td className="text-[12px] text-muted whitespace-nowrap">{r.code}</td>
+                      <td className="font-semibold text-ink whitespace-nowrap">{r.name}</td>
+                      <td className={`text-right font-semibold whitespace-nowrap ${dirClass(r.rank_change)}`}>
                         {r.rank_change != null
                           ? `${r.rank_change > 0 ? '↑' : r.rank_change < 0 ? '↓' : ''}${Math.abs(r.rank_change)}`
                           : '—'}
                       </td>
-                      <td className="px-3 py-2.5 text-right text-metric">{r.heat ?? '—'}</td>
-                      <td className="px-3 py-2.5 text-[11.5px] text-muted">{r.updated_at || '—'}</td>
+                      <td className="text-right text-metric whitespace-nowrap">{r.heat ?? '—'}</td>
+                      <td className="text-[12px] text-muted whitespace-nowrap">{r.updated_at || '—'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -231,7 +242,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
 
       {/* Subtab 2: Dragon-Tiger */}
       {sub === 'dt' && (
-        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(340px,0.85fr)]">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(340px,0.85fr)]">
           <Panel>
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <SegmentedControl
@@ -244,7 +255,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
                 ]}
               />
               {dtQuery.data?.trade_date && (
-                <span className="ml-auto rounded-md bg-panel2 px-2.5 py-1 text-[11.5px] text-muted">
+                <span className="ml-auto rounded-[2px] border border-line bg-panel2/50 px-2 py-0.5 text-[11.5px] text-muted">
                   交易日 {dtQuery.data.trade_date}
                 </span>
               )}
@@ -253,25 +264,33 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
             {dtQuery.isLoading ? (
               <LoadingBlock variant="table" label="正在加载龙虎榜与游资数据…" />
             ) : dtQuery.isError ? (
-              <EmptyState title="龙虎榜加载失败" description={dtQuery.error instanceof Error ? dtQuery.error.message : ''} />
+              <ErrorState
+                title="龙虎榜加载失败"
+                message={dtQuery.error instanceof Error ? dtQuery.error.message : '暂时无法读取龙虎榜'}
+                onRetry={() => void dtQuery.refetch()}
+              />
             ) : dtQuery.data?.available === false ? (
               <EmptyState title="同花顺接口未配置" description={dtQuery.data.reason || '未配置 API Key'} />
             ) : dtQuery.data?.error ? (
-              <EmptyState title="龙虎榜请求失败" description={dtQuery.data.error} />
+              <ErrorState
+                title="龙虎榜请求异常"
+                message={dtQuery.data.error}
+                onRetry={() => void dtQuery.refetch()}
+              />
             ) : dtType === 'hot_money' ? (
-              <div className="space-y-2.5">
+              <div className="divide-y divide-tdline border-t border-tdline">
                 {(dtQuery.data?.hot_money_items || []).length === 0 ? (
                   <EmptyState title="暂无游资榜记录" />
                 ) : (
                   (dtQuery.data?.hot_money_items || []).map((hm, idx) => (
-                    <div key={`${hm.name}-${idx}`} className="rounded-xl border border-line bg-panel2 p-3.5">
+                    <div key={`${hm.name}-${idx}`} className="py-3.5">
                       <div className="flex items-center justify-between text-[13px]">
                         <b className="text-ink">{hm.name}</b>
                         <span className={`font-semibold ${dirClass(hm.buying)}`}>
                           合计净买 {fmtBillion(hm.buying)}
                         </span>
                       </div>
-                      <div className="mt-2 flex flex-wrap gap-2 text-[12px]">
+                      <div className="mt-2 flex flex-wrap gap-1.5 text-[12px]">
                         {(hm.rows || []).map((r, ri) => {
                           const code = thsToCode(r.thscode);
                           const val = r.hot_money_item_net_value ?? r.net_value;
@@ -283,7 +302,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
                                 setDeptId('');
                                 setDtSelection({ code, name: r.name, date: dtQuery.data?.trade_date || '' });
                               }}
-                              className="rounded-md border border-line bg-panel px-2 py-1 text-ink hover:border-accent"
+                              className="editorial-btn border border-line bg-panel2/40 px-2 py-1 text-ink hover:border-ink"
                             >
                               {r.name}{' '}
                               <span className={`font-semibold ${dirClass(val)}`}>{fmtBillion(val)}</span>
@@ -297,22 +316,23 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] border-collapse text-[12.5px]">
-                  <thead className="bg-panel2 text-[11.5px] font-semibold text-muted">
+                <table className="editorial-table min-w-[640px]">
+                  <thead>
                     <tr>
-                      <th className="rounded-l-lg px-2.5 py-2 text-left">代码</th>
-                      <th className="px-2.5 py-2 text-left">名称</th>
-                      <th className="px-2.5 py-2 text-right">涨跌</th>
-                      <th className="px-2.5 py-2 text-right">净买入</th>
-                      <th className="px-2.5 py-2 text-right">机构净买</th>
-                      <th className="px-2.5 py-2 text-right">人气</th>
-                      <th className="rounded-r-lg px-2.5 py-2 text-left">上榜/涨停原因</th>
+                      <th>代码</th>
+                      <th>名称</th>
+                      <th className="text-right">涨跌</th>
+                      <th className="text-right">净买入</th>
+                      <th className="text-right">机构净买</th>
+                      <th className="text-right">人气</th>
+                      <th>上榜/涨停原因</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-tdline">
+                  <tbody>
                     {(dtQuery.data?.stock_items || []).map((r, idx) => {
                       const code = thsToCode(r.thscode);
                       const chgPct = r.change != null ? r.change * 100 : null;
+                      const selected = dtSelection?.code === code;
                       return (
                         <tr
                           key={`${code}-${idx}`}
@@ -320,28 +340,30 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
                             setDeptId('');
                             setDtSelection({ code, name: r.name, date: dtQuery.data?.trade_date || '' });
                           }}
-                          className="cursor-pointer transition-colors hover:bg-panel2/70"
+                          className={`cursor-pointer ${selected ? 'bg-panel2/80' : ''}`}
                         >
-                          <td className="px-2.5 py-2 text-muted">{r.ticker || code}</td>
-                          <td className="px-2.5 py-2 font-semibold text-ink whitespace-nowrap">
+                          <td className="text-muted whitespace-nowrap">{r.ticker || code}</td>
+                          <td className="font-semibold text-ink whitespace-nowrap">
                             {r.name}
                             {r.range_days === 3 && (
-                              <span className="ml-1 rounded bg-panel2 px-1 py-0.5 text-[10px] text-muted">3日</span>
+                              <span className="ml-1 rounded-[2px] border border-tdline bg-panel2/60 px-1 py-[1px] text-[10.5px] text-muted">
+                                3日
+                              </span>
                             )}
                           </td>
-                          <td className={`px-2.5 py-2 text-right font-semibold ${dirClass(chgPct)}`}>
+                          <td className={`text-right font-semibold whitespace-nowrap ${dirClass(chgPct)}`}>
                             {fmtPct(chgPct)}
                           </td>
-                          <td className={`px-2.5 py-2 text-right font-semibold ${dirClass(r.net_value)}`}>
+                          <td className={`text-right font-semibold whitespace-nowrap ${dirClass(r.net_value)}`}>
                             {fmtBillion(r.net_value)}
                           </td>
-                          <td className={`px-2.5 py-2 text-right ${dirClass(r.org_net_value)}`}>
+                          <td className={`text-right whitespace-nowrap ${dirClass(r.org_net_value)}`}>
                             {fmtBillion(r.org_net_value)}
                           </td>
-                          <td className="px-2.5 py-2 text-right text-muted">
+                          <td className="text-right text-muted whitespace-nowrap">
                             {r.hot_rank ? `#${r.hot_rank}` : '—'}
                           </td>
-                          <td className="max-w-[220px] px-2.5 py-2 text-[11.5px] text-metric">
+                          <td className="max-w-[220px] text-[12px] text-metric">
                             {r.limit_reason || '—'}
                           </td>
                         </tr>
@@ -353,14 +375,15 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
             )}
           </Panel>
 
-          <Panel className="xl:sticky xl:top-[76px]">
+          <Panel className="lg:sticky lg:top-[76px]">
             {deptId ? (
               deptQuery.isLoading ? (
                 <LoadingBlock variant="table" label="正在加载营业部历史战绩…" />
               ) : deptQuery.isError ? (
-                <EmptyState
+                <ErrorState
                   title="营业部战绩加载失败"
-                  description={deptQuery.error instanceof Error ? deptQuery.error.message : '请求异常'}
+                  message={deptQuery.error instanceof Error ? deptQuery.error.message : '请求异常'}
+                  onRetry={() => void deptQuery.refetch()}
                 />
               ) : (deptQuery.data as { available?: boolean; reason?: string; error?: string } | undefined)?.available === false ? (
                 <EmptyState
@@ -369,35 +392,40 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
                 />
               ) : (deptQuery.data?.classic as { error?: string } | undefined)?.error ||
                 (deptQuery.data?.history as { error?: string } | undefined)?.error ? (
-                <EmptyState
+                <ErrorState
                   title="营业部查询返回异常"
-                  description={
+                  message={
                     (deptQuery.data?.classic as { error?: string } | undefined)?.error ||
                     (deptQuery.data?.history as { error?: string } | undefined)?.error ||
                     ''
                   }
+                  onRetry={() => void deptQuery.refetch()}
                 />
               ) : (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-[15px] font-bold text-ink">
-                      {deptQuery.data?.classic?.department_name || deptId}
-                    </h3>
-                    {dtSelection && (
-                      <button
-                        type="button"
-                        onClick={() => setDeptId('')}
-                        className="text-[12px] text-accent hover:underline"
-                      >
-                        ← 返回席位
-                      </button>
-                    )}
+                  <div className="border-b border-tdline pb-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display text-[15px] font-bold text-ink">
+                        <ShuffleText
+                          text={deptQuery.data?.classic?.department_name || deptId}
+                          triggerKey={sub + deptId}
+                          duration={0.28}
+                          stagger={0.02}
+                        />
+                      </h3>
+                      {dtSelection && (
+                        <button
+                          type="button"
+                          onClick={() => setDeptId('')}
+                          className="text-[12px] text-accent hover:underline"
+                        >
+                          ← 返回席位
+                        </button>
+                      )}
+                    </div>
                   </div>
                   {deptQuery.data?.classic?.classic_record && (
-                    <div
-                      className="rounded-xl border px-3 py-2.5 text-[12.5px]"
-                      style={{ color: 'var(--warn)', background: 'var(--warn-bg)', borderColor: 'color-mix(in srgb, var(--warn) 30%, transparent)' }}
-                    >
+                    <div className="editorial-notice editorial-notice-warn text-[12.5px] text-warn">
                       代表战绩：
                       <button
                         type="button"
@@ -410,28 +438,28 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
                     </div>
                   )}
                   <div className="overflow-x-auto">
-                    <table className="w-full border-collapse text-[12px]">
-                      <thead className="bg-panel2 text-[11px] text-muted">
+                    <table className="editorial-table min-w-[300px]">
+                      <thead>
                         <tr>
-                          <th className="px-2 py-1.5 text-left">日期</th>
-                          <th className="px-2 py-1.5 text-left">股票</th>
-                          <th className="px-2 py-1.5 text-right">涨跌</th>
-                          <th className="px-2 py-1.5 text-right">净买入</th>
+                          <th>日期</th>
+                          <th>股票</th>
+                          <th className="text-right">涨跌</th>
+                          <th className="text-right">净买入</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-tdline">
+                      <tbody>
                         {(deptQuery.data?.history?.item || []).map((h, i) => {
                           const cp = h.change_ratio != null ? h.change_ratio * 100 : null;
                           return (
                             <tr
                               key={i}
                               onClick={() => onOpenStock(thsToCode(h.thscode))}
-                              className="cursor-pointer hover:bg-panel2"
+                              className="cursor-pointer"
                             >
-                              <td className="px-2 py-1.5 text-muted">{h.trade_date}</td>
-                              <td className="px-2 py-1.5 font-medium text-ink">{h.name || h.thscode}</td>
-                              <td className={`px-2 py-1.5 text-right ${dirClass(cp)}`}>{fmtPct(cp)}</td>
-                              <td className={`px-2 py-1.5 text-right ${dirClass(h.net_buy_amount)}`}>
+                              <td className="text-muted whitespace-nowrap">{h.trade_date}</td>
+                              <td className="font-medium text-ink whitespace-nowrap">{h.name || h.thscode}</td>
+                              <td className={`text-right whitespace-nowrap ${dirClass(cp)}`}>{fmtPct(cp)}</td>
+                              <td className={`text-right whitespace-nowrap ${dirClass(h.net_buy_amount)}`}>
                                 {fmtBillion(h.net_buy_amount)}
                               </td>
                             </tr>
@@ -446,9 +474,10 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
               dtInstQuery.isLoading ? (
                 <LoadingBlock variant="table" label={`正在加载 ${dtSelection.name} 机构与营业部明细…`} />
               ) : dtInstQuery.isError ? (
-                <EmptyState
+                <ErrorState
                   title="席位明细加载失败"
-                  description={dtInstQuery.error instanceof Error ? dtInstQuery.error.message : '请求异常'}
+                  message={dtInstQuery.error instanceof Error ? dtInstQuery.error.message : '请求异常'}
+                  onRetry={() => void dtInstQuery.refetch()}
                 />
               ) : (dtInstQuery.data as { available?: boolean; reason?: string } | undefined)?.available === false ? (
                 <EmptyState
@@ -456,65 +485,79 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
                   description={(dtInstQuery.data as { reason?: string }).reason || '未配置 API Key'}
                 />
               ) : dtInstQuery.data?.error ? (
-                <EmptyState title="席位明细异常" description={dtInstQuery.data.error} />
+                <ErrorState
+                  title="席位明细异常"
+                  message={dtInstQuery.data.error}
+                  onRetry={() => void dtInstQuery.refetch()}
+                />
               ) : (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-[15px] font-bold text-ink">
-                      {dtSelection.name}（{dtSelection.code}）· 席位
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => onOpenStock(dtSelection.code)}
-                      className="rounded-lg border border-line bg-panel2 px-2.5 py-1 text-[12px] text-metric hover:text-ink"
-                    >
-                      看 K 线 →
-                    </button>
+                  <div className="border-b border-tdline pb-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display text-[15px] font-bold text-ink">
+                        <ShuffleText
+                          text={dtSelection.name}
+                          triggerKey={sub + (selectedConcept?.thscode || dtSelection?.code || '')}
+                          duration={0.28}
+                          stagger={0.02}
+                        />
+                        <span>（{dtSelection.code}）· 席位</span>
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => onOpenStock(dtSelection.code)}
+                        className="editorial-btn h-7 border border-line bg-transparent px-2.5 text-[12px] text-metric hover:border-ink hover:text-ink"
+                      >
+                        看 K 线 →
+                      </button>
+                    </div>
                   </div>
                   {!(dtInstQuery.data?.items || []).length ? (
                     <p className="text-[12.5px] text-muted">暂无营业部明细</p>
                   ) : (
-                    (dtInstQuery.data?.items || []).map((it, idx) => (
-                      <div key={idx} className="rounded-xl border border-line bg-panel2 p-3 text-[12.5px] space-y-2">
-                        <div>
-                          <b className="text-ink">{it.range_days || 1}日榜</b> · 机构 {it.org_buy_num || 0} 买 /{' '}
-                          {it.org_sell_num || 0} 卖 · 机构净额{' '}
-                          <span className={`font-semibold ${dirClass(it.org_net_value)}`}>
-                            {fmtBillion(it.org_net_value)}
-                          </span>
-                        </div>
-                        {[
-                          ['买入营业部（点选查战绩）', it.buy_departments],
-                          ['卖出营业部（点选查战绩）', it.sell_departments],
-                        ].map(([lbl, deps]) => (
-                          <div key={lbl as string}>
-                            <div className="text-[11px] text-muted">{lbl as string}</div>
-                            <div className="mt-1 space-y-1">
-                              {((deps as { department_id: string; name?: string }[]) || []).length === 0 ? (
-                                <span className="text-muted">—</span>
-                              ) : (
-                                ((deps as { department_id?: string; name?: string }[]) || []).map((dp, di) =>
-                                  dp.department_id ? (
-                                    <button
-                                      key={`${dp.department_id}-${di}`}
-                                      type="button"
-                                      onClick={() => setDeptId(dp.department_id!)}
-                                      className="block text-left text-[12px] text-ink hover:text-accent hover:underline"
-                                    >
-                                      {dp.name || dp.department_id}
-                                    </button>
-                                  ) : (
-                                    <div key={`anon-${di}`} className="text-[12px] text-muted">
-                                      {dp.name || '机构专用'}
-                                    </div>
-                                  ),
-                                )
-                              )}
-                            </div>
+                    <div className="divide-y divide-tdline border-t border-tdline">
+                      {(dtInstQuery.data?.items || []).map((it, idx) => (
+                        <div key={idx} className="py-3 text-[12.5px] space-y-2">
+                          <div>
+                            <b className="text-ink">{it.range_days || 1}日榜</b> · 机构 {it.org_buy_num || 0} 买 /{' '}
+                            {it.org_sell_num || 0} 卖 · 机构净额{' '}
+                            <span className={`font-semibold ${dirClass(it.org_net_value)}`}>
+                              {fmtBillion(it.org_net_value)}
+                            </span>
                           </div>
-                        ))}
-                      </div>
-                    ))
+                          {[
+                            ['买入营业部（点选查战绩）', it.buy_departments],
+                            ['卖出营业部（点选查战绩）', it.sell_departments],
+                          ].map(([lbl, deps]) => (
+                            <div key={lbl as string}>
+                              <div className="text-[11.5px] text-muted">{lbl as string}</div>
+                              <div className="mt-1 space-y-1">
+                                {((deps as { department_id: string; name?: string }[]) || []).length === 0 ? (
+                                  <span className="text-muted">—</span>
+                                ) : (
+                                  ((deps as { department_id?: string; name?: string }[]) || []).map((dp, di) =>
+                                    dp.department_id ? (
+                                      <button
+                                        key={`${dp.department_id}-${di}`}
+                                        type="button"
+                                        onClick={() => setDeptId(dp.department_id!)}
+                                        className="block text-left text-[12px] text-ink hover:text-accent hover:underline"
+                                      >
+                                        {dp.name || dp.department_id}
+                                      </button>
+                                    ) : (
+                                      <div key={`anon-${di}`} className="text-[12px] text-muted">
+                                        {dp.name || '机构专用'}
+                                      </div>
+                                    ),
+                                  )
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
               )
@@ -530,7 +573,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
 
       {/* Subtab 3: Concepts */}
       {sub === 'concept' && (
-        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]">
           <Panel>
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <SegmentedControl
@@ -556,12 +599,12 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
                     value={conceptInput}
                     onChange={(e) => setConceptInput(e.target.value)}
                     placeholder="过滤名称 / 代码"
-                    className="h-8 w-40 rounded-lg border border-line bg-panel2 pl-8 pr-2 text-[12px] text-ink outline-none focus:border-ink"
+                    className="editorial-input !h-8 w-40 pl-8 text-[12px]"
                   />
                 </div>
                 <button
                   type="submit"
-                  className="h-8 rounded-lg border border-line bg-panel px-2.5 text-[12px] font-medium text-ink hover:bg-panel2"
+                  className="editorial-btn h-8 border border-line bg-transparent px-2.5 text-[12px] font-medium text-ink hover:border-ink"
                 >
                   查
                 </button>
@@ -571,43 +614,54 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
             {conceptsQuery.isLoading ? (
               <LoadingBlock variant="table" label="正在加载同花顺概念板块…" />
             ) : conceptsQuery.isError ? (
-              <EmptyState title="板块加载失败" description={conceptsQuery.error instanceof Error ? conceptsQuery.error.message : ''} />
+              <ErrorState
+                title="板块加载失败"
+                message={conceptsQuery.error instanceof Error ? conceptsQuery.error.message : '暂时无法读取同花顺板块'}
+                onRetry={() => void conceptsQuery.refetch()}
+              />
             ) : conceptsQuery.data?.available === false ? (
               <EmptyState title="同花顺接口未配置" description={conceptsQuery.data.reason || '未配置 API Key'} />
             ) : conceptsQuery.data?.error ? (
-              <EmptyState title="板块接口返回异常" description={conceptsQuery.data.error} />
+              <ErrorState
+                title="板块接口返回异常"
+                message={conceptsQuery.data.error}
+                onRetry={() => void conceptsQuery.refetch()}
+              />
             ) : (
               <>
                 <div className="mb-2 text-[11.5px] text-muted">
-                  共 {conceptsQuery.data?.total || 0} 个（对前 {conceptsQuery.data?.quoted || 0} 个拉取实时涨跌并排序）
+                  <MetricNumberGroup>
+                    共 <MetricNumber value={conceptsQuery.data?.total ?? 0} mode="int" digits={0} /> 个（对前{' '}
+                    <MetricNumber value={conceptsQuery.data?.quoted ?? 0} mode="int" digits={0} /> 个拉取实时涨跌并排序）
+                  </MetricNumberGroup>
                 </div>
                 <div className="overflow-x-auto max-h-[560px]">
-                  <table className="w-full border-collapse text-[12.5px]">
-                    <thead className="sticky top-0 bg-panel2 text-[11.5px] text-muted">
+                  <table className="editorial-table min-w-[460px]">
+                    <thead className="sticky top-0 z-10">
                       <tr>
-                        <th className="px-2.5 py-2 text-left">代码</th>
-                        <th className="px-2.5 py-2 text-left">名称</th>
-                        <th className="px-2.5 py-2 text-right">最新</th>
-                        <th className="px-2.5 py-2 text-right">涨跌</th>
-                        <th className="px-2.5 py-2 text-right">成交额</th>
+                        <th>代码</th>
+                        <th>名称</th>
+                        <th className="text-right">最新</th>
+                        <th className="text-right">涨跌</th>
+                        <th className="text-right">成交额</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-tdline">
+                    <tbody>
                       {(conceptsQuery.data?.items || []).map((r) => (
                         <tr
                           key={r.thscode}
                           onClick={() => setSelectedConcept({ thscode: r.thscode, name: r.name })}
-                          className={`cursor-pointer hover:bg-panel2/70 ${
-                            selectedConcept?.thscode === r.thscode ? 'bg-panel2' : ''
+                          className={`cursor-pointer ${
+                            selectedConcept?.thscode === r.thscode ? 'bg-panel2/80' : ''
                           }`}
                         >
-                          <td className="px-2.5 py-2 text-muted">{r.thscode}</td>
-                          <td className="px-2.5 py-2 font-semibold text-ink">{r.name}</td>
-                          <td className="px-2.5 py-2 text-right text-metric">{fmtNum(r.price, 2)}</td>
-                          <td className={`px-2.5 py-2 text-right font-semibold ${dirClass(r.chg)}`}>
+                          <td className="text-muted whitespace-nowrap">{r.thscode}</td>
+                          <td className="font-semibold text-ink whitespace-nowrap">{r.name}</td>
+                          <td className="text-right text-metric whitespace-nowrap">{fmtNum(r.price, 2)}</td>
+                          <td className={`text-right font-semibold whitespace-nowrap ${dirClass(r.chg)}`}>
                             {fmtPct(r.chg)}
                           </td>
-                          <td className="px-2.5 py-2 text-right text-muted">{wanToYi(r.amount)}</td>
+                          <td className="text-right text-muted whitespace-nowrap">{wanToYi(r.amount)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -617,15 +671,16 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
             )}
           </Panel>
 
-          <Panel className="xl:sticky xl:top-[76px]">
+          <Panel className="lg:sticky lg:top-[76px]">
             {!selectedConcept ? (
               <EmptyState title="板块成分股" description="点击左侧概念/行业查看成分股与实时涨跌。" />
             ) : conceptStocksQuery.isLoading ? (
               <LoadingBlock variant="table" label={`正在加载「${selectedConcept.name}」成分股…`} />
             ) : conceptStocksQuery.isError ? (
-              <EmptyState
+              <ErrorState
                 title="成分股加载失败"
-                description={conceptStocksQuery.error instanceof Error ? conceptStocksQuery.error.message : ''}
+                message={conceptStocksQuery.error instanceof Error ? conceptStocksQuery.error.message : '暂时无法读取成分股'}
+                onRetry={() => void conceptStocksQuery.refetch()}
               />
             ) : (conceptStocksQuery.data as { available?: boolean; reason?: string } | undefined)?.available === false ? (
               <EmptyState
@@ -633,38 +688,54 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
                 description={(conceptStocksQuery.data as { reason?: string }).reason || '未配置 API Key'}
               />
             ) : conceptStocksQuery.data?.error ? (
-              <EmptyState title="成分股返回异常" description={conceptStocksQuery.data.error} />
+              <ErrorState
+                title="成分股返回异常"
+                message={conceptStocksQuery.data.error}
+                onRetry={() => void conceptStocksQuery.refetch()}
+              />
             ) : (
               <div>
                 <PanelHeader
-                  title={selectedConcept.name}
-                  hint={`${selectedConcept.thscode} · 共 ${conceptStocksQuery.data?.total || 0} 只`}
+                  title={
+                    <ShuffleText
+                      text={selectedConcept.name}
+                      triggerKey={sub + (selectedConcept?.thscode || dtSelection?.code || '')}
+                      duration={0.28}
+                      stagger={0.02}
+                    />
+                  }
+                  hint={
+                    <>
+                      {selectedConcept.thscode} · 共{' '}
+                      <MetricNumber value={conceptStocksQuery.data?.total ?? 0} mode="int" digits={0} /> 只
+                    </>
+                  }
                 />
                 <div className="overflow-x-auto max-h-[520px]">
-                  <table className="w-full border-collapse text-[12.5px]">
-                    <thead className="sticky top-0 bg-panel2 text-[11px] text-muted">
+                  <table className="editorial-table min-w-[380px]">
+                    <thead className="sticky top-0 z-10">
                       <tr>
-                        <th className="px-2 py-1.5 text-left">代码</th>
-                        <th className="px-2 py-1.5 text-left">名称</th>
-                        <th className="px-2 py-1.5 text-right">现价</th>
-                        <th className="px-2 py-1.5 text-right">涨跌</th>
-                        <th className="px-2 py-1.5 text-right">成交额</th>
+                        <th>代码</th>
+                        <th>名称</th>
+                        <th className="text-right">现价</th>
+                        <th className="text-right">涨跌</th>
+                        <th className="text-right">成交额</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-tdline">
+                    <tbody>
                       {(conceptStocksQuery.data?.items || []).map((r) => (
                         <tr
                           key={r.code}
                           onClick={() => onOpenStock(thsToCode(r.code))}
-                          className="cursor-pointer hover:bg-panel2"
+                          className="cursor-pointer"
                         >
-                          <td className="px-2 py-1.5 text-muted">{r.code}</td>
-                          <td className="px-2 py-1.5 font-semibold text-ink">{r.name}</td>
-                          <td className="px-2 py-1.5 text-right text-metric">{fmtNum(r.price, 2)}</td>
-                          <td className={`px-2 py-1.5 text-right font-semibold ${dirClass(r.chg)}`}>
+                          <td className="text-muted whitespace-nowrap">{r.code}</td>
+                          <td className="font-semibold text-ink whitespace-nowrap">{r.name}</td>
+                          <td className="text-right text-metric whitespace-nowrap">{fmtNum(r.price, 2)}</td>
+                          <td className={`text-right font-semibold whitespace-nowrap ${dirClass(r.chg)}`}>
                             {fmtPct(r.chg)}
                           </td>
-                          <td className="px-2 py-1.5 text-right text-muted">{wanToYi(r.amount)}</td>
+                          <td className="text-right text-muted whitespace-nowrap">{wanToYi(r.amount)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -678,15 +749,26 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
 
       {/* Subtab 4: Topics & Status */}
       {sub === 'topic' && (
-        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
           <Panel>
-            <PanelHeader title="同花顺热门深度专题" hint="含产业链传导梳理" />
+            <PanelHeader
+              title={
+                <ShuffleText
+                  text="同花顺热门深度专题"
+                  triggerKey={sub + (selectedConcept?.thscode || dtSelection?.code || '')}
+                  duration={0.28}
+                  stagger={0.02}
+                />
+              }
+              hint="含产业链传导梳理"
+            />
             {topicsQuery.isLoading ? (
               <LoadingBlock compact label="正在加载热门深度专题…" />
             ) : topicsQuery.isError ? (
-              <EmptyState
+              <ErrorState
                 title="深度专题加载失败"
-                description={topicsQuery.error instanceof Error ? topicsQuery.error.message : ''}
+                message={topicsQuery.error instanceof Error ? topicsQuery.error.message : '暂时无法读取深度专题'}
+                onRetry={() => void topicsQuery.refetch()}
               />
             ) : (topicsQuery.data as { available?: boolean; reason?: string; error?: string } | undefined)?.available === false ? (
               <EmptyState
@@ -694,19 +776,23 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
                 description={(topicsQuery.data as { reason?: string }).reason || '未配置 API Key'}
               />
             ) : (topicsQuery.data as { error?: string } | undefined)?.error ? (
-              <EmptyState title="深度专题返回异常" description={(topicsQuery.data as { error?: string }).error} />
+              <ErrorState
+                title="深度专题返回异常"
+                message={(topicsQuery.data as { error?: string }).error || ''}
+                onRetry={() => void topicsQuery.refetch()}
+              />
             ) : !(topicsQuery.data?.items || []).length ? (
               <EmptyState title="暂无专题" />
             ) : (
-              <div className="space-y-3">
+              <div className="divide-y divide-tdline">
                 {(topicsQuery.data?.items || []).map((x, i) => {
                   const u = safeExternalUrl(x.url);
                   return (
-                    <div key={i} className="rounded-xl border border-line bg-panel2 p-3.5">
+                    <div key={i} className="py-3.5 first:pt-1">
                       <div className="flex flex-wrap items-center gap-2">
                         {x.pin_label && (
                           <span
-                            className="rounded px-1.5 py-0.5 text-[10.5px] font-semibold"
+                            className="rounded-[2px] px-1.5 py-[2px] text-[10.5px] font-semibold leading-none"
                             style={{ color: 'var(--warn)', background: 'var(--warn-bg)' }}
                           >
                             {x.pin_label}
@@ -730,7 +816,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
                         <div className="mt-1.5 text-[12px] text-accent">传导：{x.propagation_chain}</div>
                       )}
                       {x.source_created_at && (
-                        <div className="mt-1 text-[11px] text-muted">{x.source_created_at}</div>
+                        <div className="mt-1 text-[11.5px] text-muted">{x.source_created_at}</div>
                       )}
                     </div>
                   );
@@ -743,9 +829,15 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
             <PanelHeader title="同花顺接口与交易日历状态" />
             {statusQuery.isLoading ? (
               <LoadingBlock compact label="正在检查同花顺接口状态…" />
+            ) : statusQuery.isError ? (
+              <ErrorState
+                title="接口状态读取异常"
+                message={statusQuery.error instanceof Error ? statusQuery.error.message : '暂时无法获取接口状态'}
+                onRetry={() => void statusQuery.refetch()}
+              />
             ) : statusQuery.data ? (
-              <div className="space-y-3 text-[13px] leading-relaxed text-metric">
-                <div className="rounded-xl border border-tdline bg-panel2 p-4 space-y-1.5">
+              <div className="divide-y divide-tdline text-[13px] leading-relaxed text-metric">
+                <div className="pb-3.5 space-y-1.5">
                   <div>
                     API Key：
                     <b className={statusQuery.data.configured ? 'text-down' : 'text-up'}>
@@ -765,20 +857,20 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-tdline bg-panel2 p-4 space-y-2.5">
+                <div className="pt-3.5 space-y-2.5">
                   <div className="font-semibold text-ink">交易日历</div>
                   <div>
                     今日：{statusQuery.data.calendar?.date || '—'} ·{' '}
                     {statusQuery.data.calendar?.is_trading_day ? '交易日' : '休市'} · 已存节假日{' '}
-                    {statusQuery.data.calendar?.holidays_count || 0} 天
+                    <MetricNumber value={statusQuery.data.calendar?.holidays_count ?? 0} mode="int" digits={0} /> 天
                   </div>
                   <button
                     type="button"
                     disabled={syncCalMut.isPending}
                     onClick={() => syncCalMut.mutate()}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-action px-3.5 text-[12px] font-semibold text-action-ink disabled:opacity-50"
+                    className="editorial-btn inline-flex h-8 items-center gap-1.5 bg-action px-3.5 text-[12px] font-semibold text-action-ink disabled:opacity-50"
                   >
-                    <RefreshCw className={`h-3.5 w-3.5 ${syncCalMut.isPending ? 'animate-spin' : ''}`} />
+                    <RefreshCw className="h-3.5 w-3.5" />
                     {syncCalMut.isPending ? '同步中…' : '从同花顺同步交易日历'}
                   </button>
                 </div>

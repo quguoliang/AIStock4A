@@ -80,12 +80,12 @@ func renderPNG(px: Int) -> Data? {
     let bgPath = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
 
     let grad = NSGradient(
-        starting: NSColor(calibratedRed: 0.075, green: 0.098, blue: 0.148, alpha: 1.0),
-        ending: NSColor(calibratedRed: 0.135, green: 0.172, blue: 0.245, alpha: 1.0)
+        starting: NSColor(srgbRed: 0.094, green: 0.090, blue: 0.078, alpha: 1.0),
+        ending: NSColor(srgbRed: 0.063, green: 0.063, blue: 0.055, alpha: 1.0)
     )
     grad?.draw(in: bgPath, angle: 115)
 
-    NSColor.white.withAlphaComponent(0.12).setStroke()
+    NSColor(srgbRed: 0.953, green: 0.937, blue: 0.902, alpha: 0.14).setStroke()
     bgPath.lineWidth = max(1, s * 0.012)
     bgPath.stroke()
 
@@ -95,38 +95,26 @@ func renderPNG(px: Int) -> Data? {
     grid.line(to: NSPoint(x: s * 0.77, y: s * 0.36))
     grid.move(to: NSPoint(x: s * 0.23, y: s * 0.57))
     grid.line(to: NSPoint(x: s * 0.77, y: s * 0.57))
-    NSColor.white.withAlphaComponent(0.065).setStroke()
+    NSColor(srgbRed: 0.953, green: 0.937, blue: 0.902, alpha: 0.08).setStroke()
     grid.lineWidth = max(0.8, s * 0.008)
     grid.stroke()
 
-    // Soft glow behind the chart polyline
-    let glow = NSBezierPath()
-    glow.move(to: NSPoint(x: s * 0.25, y: s * 0.36))
-    glow.line(to: NSPoint(x: s * 0.42, y: s * 0.57))
-    glow.line(to: NSPoint(x: s * 0.56, y: s * 0.46))
-    glow.line(to: NSPoint(x: s * 0.76, y: s * 0.68))
-    glow.lineWidth = max(2, s * 0.105)
-    glow.lineCapStyle = .round
-    glow.lineJoinStyle = .round
-    NSColor(calibratedRed: 0.94, green: 0.27, blue: 0.27, alpha: 0.22).setStroke()
-    glow.stroke()
-
-    // Main rising line (matches frontend favicon)
+    // Main rising line (Broadsheet vermilion)
     let line = NSBezierPath()
     line.move(to: NSPoint(x: s * 0.25, y: s * 0.36))
     line.line(to: NSPoint(x: s * 0.42, y: s * 0.57))
     line.line(to: NSPoint(x: s * 0.56, y: s * 0.46))
     line.line(to: NSPoint(x: s * 0.76, y: s * 0.68))
-    line.lineWidth = max(1.5, s * 0.062)
-    line.lineCapStyle = .round
-    line.lineJoinStyle = .round
-    NSColor(calibratedRed: 0.96, green: 0.31, blue: 0.29, alpha: 1.0).setStroke()
+    line.lineWidth = max(1.5, s * 0.064)
+    line.lineCapStyle = .square
+    line.lineJoinStyle = .miter
+    NSColor(srgbRed: 0.937, green: 0.424, blue: 0.349, alpha: 1.0).setStroke()
     line.stroke()
 
-    // Crisp terminal dot
-    let dotR = max(1.0, s * 0.036)
-    let dot = NSBezierPath(ovalIn: NSRect(x: s * 0.76 - dotR, y: s * 0.68 - dotR, width: dotR * 2, height: dotR * 2))
-    NSColor(calibratedRed: 1.0, green: 0.80, blue: 0.77, alpha: 1.0).setFill()
+    // Crisp terminal marker
+    let dotR = max(1.0, s * 0.032)
+    let dot = NSBezierPath(rect: NSRect(x: s * 0.76 - dotR, y: s * 0.68 - dotR, width: dotR * 2, height: dotR * 2))
+    NSColor(srgbRed: 0.953, green: 0.937, blue: 0.902, alpha: 1.0).setFill()
     dot.fill()
 
     NSGraphicsContext.restoreGraphicsState()

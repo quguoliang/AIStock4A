@@ -22,7 +22,7 @@ export function Sparkline({
     );
   }
   if (!points || points.length < 2) {
-    return <div className="flex h-[52px] items-center justify-end text-[11px] text-muted">暂无走势</div>;
+    return <div className="flex h-[52px] items-center justify-end text-[11.5px] text-muted">暂无走势</div>;
   }
 
   const low = Math.min(...points);

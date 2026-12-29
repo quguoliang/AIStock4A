@@ -3,9 +3,22 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BookOpen, RefreshCw, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { dirClass, fmtNum, fmtPct } from '../lib/format';
-import { EmptyState, LoadingBlock, Panel, PanelHeader, SegmentedControl, StageBadge, useToast } from '../components/ui';
+import {
+  EmptyState,
+  ErrorState,
+  FilterBar,
+  KpiRibbon,
+  LoadingBlock,
+  Panel,
+  PanelHeader,
+  SegmentedControl,
+  StageBadge,
+  useToast,
+} from '../components/ui';
 import { KlineChart } from '../components/KlineChart';
 import { M5Chart } from '../components/M5Chart';
+import { ShuffleText } from '../components/reactbits/Shuffle';
+import { MetricNumber, MetricNumberGroup } from '../components/MetricNumber';
 import type {
   DragonDateEntry,
   DragonItem,
@@ -267,7 +280,7 @@ export function DragonPage({
   const twDates = Array.isArray(twDatesQ.data) ? twDatesQ.data : [];
 
   return (
-    <div className="mx-auto max-w-[1680px] space-y-4 px-3.5 py-4 md:px-7">
+    <div className="page-frame space-y-5">
       {/* Top View Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <SegmentedControl
@@ -287,7 +300,7 @@ export function DragonPage({
                 aria-label="潜龙池日期"
                 value={selectedDate || poolData?.date || ''}
                 onChange={(e) => setSelectedDate(e.target.value)}
-                className="h-9 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] text-ink"
+                className="editorial-select"
               >
                 {dateOptions.slice(0, 20).map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -300,9 +313,9 @@ export function DragonPage({
               type="button"
               disabled={refreshPoolMut.isPending}
               onClick={() => refreshPoolMut.mutate()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] font-medium text-metric hover:bg-panel2 hover:text-ink"
+              className="editorial-btn inline-flex h-8 items-center gap-1.5 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink disabled:opacity-60"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshPoolMut.isPending ? 'animate-spin' : ''}`} />
+              <RefreshCw className="h-3.5 w-3.5" />
               {refreshPoolMut.isPending ? '刷新中…' : '刷新盘中快照'}
             </button>
           </div>
@@ -315,7 +328,7 @@ export function DragonPage({
                 aria-label="关注池日期"
                 value={twDate || twData?.date || ''}
                 onChange={(e) => setTwDate(e.target.value)}
-                className="h-9 rounded-[10px] border border-line bg-panel px-3 text-[12.5px] text-ink"
+                className="editorial-select"
               >
                 {twDates.slice(0, 20).map((d) => (
                   <option key={d} value={d}>
@@ -328,7 +341,7 @@ export function DragonPage({
               type="button"
               disabled={twBuildMut.isPending}
               onClick={() => twBuildMut.mutate()}
-              className="h-9 rounded-[10px] border border-line bg-panel px-3 text-[12px] font-medium text-metric hover:text-ink disabled:opacity-50"
+              className="editorial-btn h-8 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink disabled:opacity-50"
             >
               {twBuildMut.isPending ? '建池中…' : '建关注池'}
             </button>
@@ -336,7 +349,7 @@ export function DragonPage({
               type="button"
               disabled={twStageMut.isPending}
               onClick={() => twStageMut.mutate()}
-              className="h-9 rounded-[10px] border border-line bg-panel px-3 text-[12px] font-medium text-metric hover:text-ink disabled:opacity-50"
+              className="editorial-btn h-8 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink disabled:opacity-50"
             >
               {twStageMut.isPending
                 ? '补阶段中…'
@@ -346,9 +359,9 @@ export function DragonPage({
               type="button"
               disabled={twVerdictMut.isPending}
               onClick={() => twVerdictMut.mutate()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-action px-3.5 text-[12px] font-semibold text-action-ink disabled:opacity-50"
+              className="editorial-btn inline-flex h-8 items-center gap-1.5 bg-action px-3.5 text-[12px] font-semibold text-action-ink disabled:opacity-50"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${twVerdictMut.isPending ? 'animate-spin' : ''}`} />
+              <RefreshCw className="h-3.5 w-3.5" />
               {twVerdictMut.isPending ? '判定中…' : '刷新判定'}
             </button>
           </div>
@@ -357,7 +370,7 @@ export function DragonPage({
 
       {/* VIEW 1: DRAGON POOL */}
       {view === 'pool' && (
-        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1.05fr)]">
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(470px,1.02fr)_minmax(0,1.18fr)]">
           <Panel>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <SegmentedControl
@@ -371,7 +384,7 @@ export function DragonPage({
                 ]}
               />
               {poolData?.date && (
-                <span className="text-[12px] text-muted">
+                <span className="text-[11.5px] text-muted">
                   建池日 {poolData.date} · 过线门槛 {poolData.confirm_min ?? 65} 分
                 </span>
               )}
@@ -380,28 +393,29 @@ export function DragonPage({
             {dragonQ.isLoading ? (
               <LoadingBlock variant="table" label="正在加载潜龙池…" />
             ) : dragonQ.isError ? (
-              <EmptyState
-                title="潜龙池加载失败"
-                description={dragonQ.error instanceof Error ? dragonQ.error.message : ''}
+              <ErrorState
+                title="潜龙池读取异常"
+                message={dragonQ.error instanceof Error ? dragonQ.error.message : '暂时无法读取潜龙池'}
+                onRetry={() => void dragonQ.refetch()}
               />
             ) : (
               <div className="overflow-x-auto max-h-[600px]">
-                <table className="w-full min-w-[470px] border-collapse text-[12px]">
-                  <thead className="sticky top-0 bg-panel2 text-[11px] font-semibold text-muted">
+                <table className="editorial-table min-w-[440px] [&_th]:px-2 [&_td]:px-2">
+                  <thead className="sticky top-0 z-10">
                     <tr>
-                      <th className="rounded-l-lg px-2 py-2 text-left">标的</th>
-                      <th className="px-1.5 py-2 text-right">得分</th>
-                      <th className="px-1.5 py-2 text-right">连 / 炸</th>
-                      <th className="px-1.5 py-2 text-left">行业 / 阶段</th>
-                      <th className="px-1.5 py-2 text-right">现价 / 涨跌</th>
-                      <th className="rounded-r-lg px-2 py-2 text-right">状态</th>
+                      <th>标的</th>
+                      <th className="text-right">得分</th>
+                      <th className="text-right">连 / 炸</th>
+                      <th>行业 / 阶段</th>
+                      <th className="text-right">现价 / 涨跌</th>
+                      <th className="text-right">状态</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-tdline">
+                  <tbody>
                     {laneRows.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="py-10 text-center text-muted">
-                          {poolData?.empty ? '还没有擒龙数据，请先跑一次盘后建池。' : '本档暂无标的'}
+                          {poolData?.empty ? '暂无擒龙记录，请先执行盘后建池。' : '本档暂无标的'}
                         </td>
                       </tr>
                     ) : (
@@ -422,16 +436,16 @@ export function DragonPage({
                           <tr
                             key={r.code}
                             onClick={() => setSelectedCode(r.code)}
-                            className={`cursor-pointer transition-colors ${
-                              active ? 'bg-panel2 ring-1 ring-inset ring-accent/40' : 'hover:bg-panel2/60'
+                            className={`cursor-pointer ${
+                              active ? 'bg-panel2/85' : ''
                             }`}
                           >
-                            <td className="px-2 py-2 whitespace-nowrap">
+                            <td className={`whitespace-nowrap border-l-2 ${active ? 'border-l-ink' : 'border-l-transparent'}`}>
                               <div className="flex items-center gap-1.5 font-semibold text-ink">
                                 <span>{r.name}</span>
                                 {regLabel && (
                                   <span
-                                    className="rounded px-1 py-0.5 text-[10px] font-semibold"
+                                    className="rounded-[2px] px-1 py-[1px] text-[10.5px] font-semibold"
                                     style={{ color: 'var(--up)', background: 'var(--up-bg)' }}
                                     title={r.reg?.detail || ''}
                                   >
@@ -439,29 +453,29 @@ export function DragonPage({
                                   </span>
                                 )}
                               </div>
-                              <div className="text-[10.5px] text-muted">{r.code}</div>
+                              <div className="text-[11px] text-muted">{r.code}</div>
                             </td>
-                            <td className="px-1.5 py-2 text-right font-display font-bold text-ink">
+                            <td className="text-right font-display font-bold text-ink whitespace-nowrap">
                               {r.score != null ? Math.round(r.score) : '—'}
                             </td>
-                            <td className="px-1.5 py-2 text-right whitespace-nowrap">
+                            <td className="text-right whitespace-nowrap">
                               <div className="font-semibold text-up">{lbc != null ? `${lbc}板` : '—'}</div>
-                              <div className="text-[10.5px] text-muted">{zbc != null ? `${zbc}炸` : '—'}</div>
+                              <div className="text-[11px] text-muted">{zbc != null ? `${zbc}炸` : '—'}</div>
                             </td>
-                            <td className="px-1.5 py-2 whitespace-nowrap">
+                            <td className="whitespace-nowrap">
                               <div className="text-metric">{r.industry || '—'}</div>
                               <div className="mt-0.5">
                                 {r.stage ? <StageBadge stage={r.stage} sub={r.sub || `S${r.stage}`} /> : null}
                               </div>
                             </td>
-                            <td className="px-1.5 py-2 text-right whitespace-nowrap">
+                            <td className="text-right whitespace-nowrap">
                               <div className="font-medium text-ink">{fmtNum(r.quote?.price, 2)}</div>
-                              <div className={`text-[10.5px] font-semibold ${dirClass(chg)}`}>{fmtPct(chg)}</div>
+                              <div className={`text-[11px] font-semibold ${dirClass(chg)}`}>{fmtPct(chg)}</div>
                             </td>
-                            <td className="px-2 py-2 text-right whitespace-nowrap">
+                            <td className="text-right whitespace-nowrap">
                               {st ? (
                                 <span
-                                  className="rounded px-1.5 py-0.5 text-[10.5px] font-semibold"
+                                  className="inline-block rounded-[2px] px-1.5 py-[2px] text-[11px] font-semibold whitespace-nowrap"
                                   style={{ color: st.color, background: st.bg }}
                                 >
                                   {st.label}
@@ -480,48 +494,91 @@ export function DragonPage({
             )}
           </Panel>
 
-          <Panel className="space-y-4 xl:sticky xl:top-[76px]">
+          <Panel className="space-y-4 lg:sticky lg:top-[76px]">
             {dragonQ.isLoading && !activeDragon ? (
               <LoadingBlock variant="chart" label="正在绘制潜龙 K 线与四支柱拆解…" />
             ) : !activeDragon ? (
-              <EmptyState title="请选择潜龙标的" description="点击左侧标的查看四支柱评分拆解、K 线结构与 AI 解读。" />
+              <EmptyState ambient title="请选择潜龙标的" description="点击左侧标的查看四支柱评分拆解、K 线结构与 AI 解读。" />
             ) : (
               <>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-display text-[20px] font-bold text-ink">{activeDragon.name}</h2>
-                      <span className="text-[12.5px] text-muted">{activeDragon.code}</span>
-                      {activeDragon.stage && (
-                        <StageBadge stage={activeDragon.stage} sub={activeDragon.sub || `S${activeDragon.stage}`} />
+                <div className="border-b border-tdline pb-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <ShuffleText
+                          tag="h2"
+                          text={activeDragon.name}
+                          triggerKey={activeDragon.code || view}
+                          duration={0.28}
+                          stagger={0.02}
+                          className="font-display text-[20px] font-bold text-ink"
+                        />
+                        <span className="text-[12.5px] text-muted">{activeDragon.code}</span>
+                        {activeDragon.stage && (
+                          <StageBadge stage={activeDragon.stage} sub={activeDragon.sub || `S${activeDragon.stage}`} />
+                        )}
+                      </div>
+                      {(activeDragon.score != null || activeDragon.score_detail) && (
+                        <MetricNumberGroup>
+                          <div className="mt-1.5 flex flex-wrap gap-3 text-[12px] text-muted tabular-nums">
+                            {activeDragon.score != null && (
+                              <span>
+                                总分{' '}
+                                <b className="font-display text-ink">
+                                  <MetricNumber value={Math.round(activeDragon.score)} mode="int" digits={0} />
+                                </b>
+                              </span>
+                            )}
+                            {activeDragon.score_detail && (
+                              <>
+                                <span>
+                                  高度{' '}
+                                  <b className="text-ink">
+                                    <MetricNumber value={activeDragon.score_detail.height ?? 0} mode="int" digits={0} />
+                                  </b>
+                                </span>
+                                <span>
+                                  强度{' '}
+                                  <b className="text-ink">
+                                    <MetricNumber value={activeDragon.score_detail.strength ?? 0} mode="int" digits={0} />
+                                  </b>
+                                </span>
+                                <span>
+                                  带动{' '}
+                                  <b className="text-ink">
+                                    <MetricNumber value={activeDragon.score_detail.drive ?? 0} mode="int" digits={0} />
+                                  </b>
+                                </span>
+                                <span>
+                                  资金{' '}
+                                  <b className="text-ink">
+                                    <MetricNumber value={activeDragon.score_detail.money ?? 0} mode="int" digits={0} />
+                                  </b>
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </MetricNumberGroup>
                       )}
                     </div>
-                    {activeDragon.score_detail && (
-                      <div className="mt-1.5 flex flex-wrap gap-2 text-[11.5px] text-muted">
-                        <span>高度 <b className="text-ink">{activeDragon.score_detail.height ?? 0}</b></span>
-                        <span>强度 <b className="text-ink">{activeDragon.score_detail.strength ?? 0}</b></span>
-                        <span>带动 <b className="text-ink">{activeDragon.score_detail.drive ?? 0}</b></span>
-                        <span>资金 <b className="text-ink">{activeDragon.score_detail.money ?? 0}</b></span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onOpenAI({ code: activeDragon.code, name: activeDragon.name })}
-                      className="editorial-btn inline-flex h-8 items-center gap-1 border border-line bg-panel2/70 px-2.5 text-[12px] font-semibold text-ink hover:border-muted hover:bg-panel2"
-                    >
-                      <BookOpen className="h-3.5 w-3.5 text-up" />
-                      AI 研判
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenRisk(activeDragon.code)}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-panel2 px-2.5 text-[12px] text-metric hover:text-ink"
-                    >
-                      <ShieldAlert className="h-3.5 w-3.5" />
-                      风险
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onOpenAI({ code: activeDragon.code, name: activeDragon.name })}
+                        className="editorial-btn inline-flex h-8 items-center gap-1 border border-line bg-transparent px-2.5 text-[12px] font-semibold text-ink hover:border-ink"
+                      >
+                        <BookOpen className="h-3.5 w-3.5 text-up" />
+                        AI 研判
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenRisk(activeDragon.code)}
+                        className="editorial-btn inline-flex h-8 items-center gap-1 border border-line bg-transparent px-2.5 text-[12px] text-metric hover:border-ink hover:text-ink"
+                      >
+                        <ShieldAlert className="h-3.5 w-3.5" />
+                        风险
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -534,17 +591,24 @@ export function DragonPage({
 
       {/* VIEW 2: TOMORROW WATCH (FIRST-BOARD LOW-ABSORB) */}
       {view === 'tomorrow' && (
-        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.1fr)]">
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(480px,1.04fr)_minmax(0,1.16fr)]">
           <Panel>
             <PanelHeader
               title="首板低吸 · 明日关注池"
-              hint={`首板日 ${twData?.date || '—'}${twData?.t1 ? ` → T+1 ${twData.t1}` : ''} · 当前 ${twItems.length} 只${twData?.removed?.length ? ` · 已剔除 ${twData.removed.length} 只` : ''}`}
+              hint={
+                <span className="inline-flex flex-wrap items-center gap-1">
+                  首板日 {twData?.date || '—'}
+                  {twData?.t1 ? ` → T+1 ${twData.t1}` : ''} · 当前{' '}
+                  <MetricNumber value={twItems.length} mode="int" digits={0} /> 只
+                  {twData?.removed?.length ? ` · 已剔除 ${twData.removed.length} 只` : ''}
+                </span>
+              }
               actions={
                 twData?.removed && twData.removed.length > 0 && (
                   <button
                     type="button"
                     onClick={() => twRemoveMut.mutate({ action: 'clear' })}
-                    className="inline-flex items-center gap-1 rounded-lg border border-line bg-panel2 px-2.5 py-1 text-[11.5px] text-metric hover:text-ink"
+                    className="editorial-btn inline-flex h-7 items-center gap-1 border border-line bg-transparent px-2.5 text-[11.5px] text-metric hover:border-ink hover:text-ink"
                   >
                     <RotateCcw className="h-3 w-3" />
                     恢复全部已删
@@ -553,39 +617,35 @@ export function DragonPage({
               }
             />
 
-            <div className="mb-3 flex flex-wrap gap-1.5">
-              {VERDICT_FILTERS.map(([k, lbl]) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setTwFilter(k)}
-                  className={`rounded-lg border px-2.5 py-1 text-[12px] font-medium ${
-                    twFilter === k
-                      ? 'border-action bg-action text-action-ink'
-                      : 'border-line bg-panel2 text-metric hover:text-ink'
-                  }`}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
+            <FilterBar
+              className="mb-3"
+              value={twFilter}
+              onChange={setTwFilter}
+              options={VERDICT_FILTERS.map(([k, lbl]) => ({ value: k, label: lbl }))}
+            />
 
             {twQ.isLoading ? (
               <LoadingBlock variant="table" label="正在加载首板低吸关注池…" />
+            ) : twQ.isError ? (
+              <ErrorState
+                title="关注池读取异常"
+                message={twQ.error instanceof Error ? twQ.error.message : '暂时无法读取首板低吸关注池'}
+                onRetry={() => void twQ.refetch()}
+              />
             ) : (
               <div className="overflow-x-auto max-h-[580px]">
-                <table className="w-full min-w-[540px] border-collapse text-[12px]">
-                  <thead className="sticky top-0 bg-panel2 text-[11px] font-semibold text-muted">
+                <table className="editorial-table min-w-[460px] [&_th]:px-2 [&_td]:px-2">
+                  <thead className="sticky top-0 z-10">
                     <tr>
-                      <th className="rounded-l-lg px-2.5 py-2 text-left">股票 / T+1 判定</th>
-                      <th className="px-2 py-2 text-left">阶段</th>
-                      <th className="px-2 py-2 text-left">行业</th>
-                      <th className="px-2 py-2 text-right">首封 / 收盘</th>
-                      <th className="px-2 py-2 text-right">炸板 / 换手</th>
-                      <th className="rounded-r-lg px-2 py-2 text-center">剔除</th>
+                      <th>股票 / T+1 判定</th>
+                      <th>阶段</th>
+                      <th>行业</th>
+                      <th className="text-right">首封 / 收盘</th>
+                      <th className="text-right">炸板 / 换手</th>
+                      <th className="text-center">剔除</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-tdline">
+                  <tbody>
                     {twFiltered.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="py-10 text-center text-muted">
@@ -608,42 +668,40 @@ export function DragonPage({
                           <tr
                             key={x.code}
                             onClick={() => setTwSelectedCode(x.code)}
-                            className={`cursor-pointer transition-colors ${
-                              active ? 'bg-panel2 ring-1 ring-inset ring-accent/40' : 'hover:bg-panel2/60'
-                            }`}
+                            className={`cursor-pointer ${active ? 'bg-panel2/85' : ''}`}
                           >
-                            <td className="px-2.5 py-2">
+                            <td className={`border-l-2 ${active ? 'border-l-ink' : 'border-l-transparent'}`}>
                               <div className="flex items-center gap-1.5 font-semibold text-ink">
                                 <span>{x.name}</span>
-                                <span className="text-[10.5px] font-normal text-muted">{x.code}</span>
+                                <span className="text-[11px] font-normal text-muted">{x.code}</span>
                               </div>
                               <span
-                                className="mt-0.5 inline-flex rounded px-1.5 py-0.5 text-[10.5px] font-semibold"
+                                className="mt-0.5 inline-flex rounded-[2px] px-1.5 py-[2px] text-[11px] font-semibold leading-none"
                                 style={badgeStyle}
                                 title={v?.reason || ''}
                               >
                                 {v?.label || '未判定'}
                               </span>
                             </td>
-                            <td className="px-2 py-2 whitespace-nowrap">
+                            <td className="whitespace-nowrap">
                               {x.stage ? (
                                 <StageBadge stage={x.stage} sub={x.sub || `S${x.stage}`} confirmed={x.sub_confirmed} />
                               ) : (
                                 <span className="text-muted">—</span>
                               )}
                             </td>
-                            <td className="px-2 py-2 text-metric whitespace-nowrap">{x.industry || '—'}</td>
-                            <td className="px-2 py-2 text-right font-medium text-ink whitespace-nowrap">
+                            <td className="text-metric whitespace-nowrap">{x.industry || '—'}</td>
+                            <td className="text-right font-medium text-ink whitespace-nowrap">
                               {x.first_seal || (x.close != null ? fmtNum(x.close, 2) : '—')}
                             </td>
-                            <td className="px-2 py-2 text-right text-muted whitespace-nowrap">
+                            <td className="text-right text-muted whitespace-nowrap">
                               {x.zbc != null
                                 ? `${x.zbc}炸`
                                 : x.turnover != null
                                   ? `${x.turnover.toFixed(1)}%`
                                   : '—'}
                             </td>
-                            <td className="px-2 py-2 text-center">
+                            <td className="text-center">
                               <button
                                 type="button"
                                 title="从关注池剔除"
@@ -651,7 +709,7 @@ export function DragonPage({
                                   e.stopPropagation();
                                   twRemoveMut.mutate({ code: x.code, action: 'remove' });
                                 }}
-                                className="inline-grid h-6 w-6 place-items-center rounded text-muted hover:bg-up/10 hover:text-up"
+                                className="editorial-btn inline-grid h-6 w-6 place-items-center text-muted hover:bg-up/10 hover:text-up"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -666,46 +724,55 @@ export function DragonPage({
             )}
           </Panel>
 
-          <Panel className="space-y-4 xl:sticky xl:top-[76px]">
+          <Panel className="space-y-4 lg:sticky lg:top-[76px]">
             {twQ.isLoading && !activeTw ? (
               <LoadingBlock variant="chart" label="正在绘制 5min 承接与 K 线…" />
             ) : !activeTw ? (
-              <EmptyState title="请选择关注池标的" description="查看 5min 承接判定图与日线走势。" />
+              <EmptyState ambient title="请选择关注池标的" description="查看 5min 承接判定图与日线走势。" />
             ) : (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="font-display text-[19px] font-bold text-ink">
-                      {activeTw.name}{' '}
-                      <span className="text-[12.5px] font-normal text-muted">{activeTw.code}</span>
-                    </h2>
-                    {twVerdicts[activeTw.code]?.reason && (
-                      <p className="mt-0.5 text-[12px] text-metric">{twVerdicts[activeTw.code].reason}</p>
-                    )}
+                <div className="border-b border-tdline pb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-display text-[19px] font-bold text-ink">
+                        <ShuffleText
+                          text={activeTw.name}
+                          triggerKey={activeTw.code || view}
+                          duration={0.28}
+                          stagger={0.02}
+                        />{' '}
+                        <span className="text-[12.5px] font-normal text-muted">{activeTw.code}</span>
+                      </h2>
+                      {twVerdicts[activeTw.code]?.reason && (
+                        <p className="mt-0.5 text-[12px] text-metric">{twVerdicts[activeTw.code].reason}</p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenAI({ code: activeTw.code, name: activeTw.name })}
+                      className="editorial-btn inline-flex h-8 items-center gap-1 border border-line bg-transparent px-2.5 text-[12px] font-semibold text-ink hover:border-ink"
+                    >
+                      <BookOpen className="h-3.5 w-3.5 text-up" />
+                      AI 研判
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onOpenAI({ code: activeTw.code, name: activeTw.name })}
-                    className="editorial-btn inline-flex h-8 items-center gap-1 border border-line bg-panel2/70 px-2.5 text-[12px] font-semibold text-ink hover:border-muted hover:bg-panel2"
-                  >
-                    <BookOpen className="h-3.5 w-3.5 text-up" />
-                    AI 研判
-                  </button>
                 </div>
 
-                <div className="rounded-xl border border-tdline bg-panel2/60 p-3 space-y-2">
+                <div className="border-y border-tdline py-3 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-[12px] font-semibold text-ink">
+                    <div className="text-[12.5px] font-semibold text-ink">
                       T+1（{m5Date || '—'}）5min 承接判定 · {m5Q.data?.label || `${m5AsOf} 时点`}
                     </div>
-                    <div className="inline-flex rounded-md border border-line bg-panel p-0.5 text-[11px]">
+                    <div className="inline-flex border border-line rounded-[2px] text-[11.5px]">
                       {(['09:35', '10:00', '10:30', '15:00'] as const).map((t) => (
                         <button
                           key={t}
                           type="button"
                           onClick={() => setM5AsOf(t)}
-                          className={`rounded px-1.5 py-0.5 ${
-                            m5AsOf === t ? 'bg-action text-action-ink font-semibold' : 'text-muted hover:text-ink'
+                          className={`px-2 py-0.5 ${
+                            m5AsOf === t
+                              ? 'bg-action text-action-ink font-semibold'
+                              : 'text-muted hover:text-ink'
                           }`}
                         >
                           {t}
@@ -743,15 +810,18 @@ export function DragonPage({
         <Panel className="space-y-4">
           <PanelHeader
             title="连板天梯与官方重点监控"
+            shuffleTitle
+            shuffleKey={view}
             hint={ladderQ.data?.statistics?.trade_date ? `交易日 ${ladderQ.data.statistics.trade_date}` : ''}
             actions={
               <button
                 type="button"
+                disabled={ladderQ.isFetching}
                 onClick={() => void ladderQ.refetch()}
-                className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-panel2 px-3 text-[12px] text-metric hover:text-ink"
+                className="editorial-btn inline-flex h-7 items-center gap-1 border border-line bg-transparent px-3 text-[12px] text-metric hover:border-ink hover:text-ink disabled:opacity-60"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${ladderQ.isFetching ? 'animate-spin' : ''}`} />
-                刷新
+                <RefreshCw className="h-3.5 w-3.5" />
+                {ladderQ.isFetching ? '刷新中…' : '刷新'}
               </button>
             }
           />
@@ -759,9 +829,10 @@ export function DragonPage({
           {ladderQ.isLoading ? (
             <LoadingBlock variant="table" label="正在加载连板天梯与官方监控…" />
           ) : ladderQ.isError ? (
-            <EmptyState
+            <ErrorState
               title="连板天梯加载失败"
-              description={ladderQ.error instanceof Error ? ladderQ.error.message : '请稍后重试'}
+              message={ladderQ.error instanceof Error ? ladderQ.error.message : '请稍后重试'}
+              onRetry={() => void ladderQ.refetch()}
             />
           ) : ladderQ.data?.available === false ? (
             <EmptyState
@@ -770,27 +841,64 @@ export function DragonPage({
             />
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {[
-                  ['涨停家数', ladderQ.data?.statistics?.limit_up_stock_count ?? '—', 'text-up'],
-                  ['炸板家数', ladderQ.data?.statistics?.open_stock_count ?? '—', 'text-warn'],
-                  ['跌停家数', ladderQ.data?.limit_down?.length ?? 0, 'text-down'],
-                  [
-                    '封板率',
-                    ladderQ.data?.statistics?.seal_rate != null
-                      ? `${(ladderQ.data.statistics.seal_rate <= 1
-                          ? ladderQ.data.statistics.seal_rate * 100
-                          : ladderQ.data.statistics.seal_rate
-                        ).toFixed(1)}%`
-                      : '—',
-                    'text-ink',
-                  ],
-                ].map(([k, v, cls]) => (
-                  <div key={k as string} className="rounded-xl border border-tdline bg-panel2 px-4 py-3">
-                    <div className="text-[11.5px] text-muted">{k}</div>
-                    <div className={`mt-0.5 font-display text-[22px] font-bold ${cls}`}>{v}</div>
-                  </div>
-                ))}
+              <div>
+                <div>
+                  <KpiRibbon
+                    items={[
+                      {
+                        label: '涨停家数',
+                        value: ladderQ.data?.statistics?.limit_up_stock_count ?? '—',
+                        numeric: {
+                          value: ladderQ.data?.statistics?.limit_up_stock_count,
+                          mode: 'int',
+                          digits: 0,
+                        },
+                        tone: 'up',
+                      },
+                      {
+                        label: '炸板家数',
+                        value: ladderQ.data?.statistics?.open_stock_count ?? '—',
+                        numeric: {
+                          value: ladderQ.data?.statistics?.open_stock_count,
+                          mode: 'int',
+                          digits: 0,
+                        },
+                        tone: 'warn',
+                      },
+                      {
+                        label: '跌停家数',
+                        value: ladderQ.data?.limit_down?.length ?? 0,
+                        numeric: {
+                          value: ladderQ.data?.limit_down?.length ?? 0,
+                          mode: 'int',
+                          digits: 0,
+                        },
+                        tone: 'down',
+                      },
+                      {
+                        label: '封板率',
+                        value:
+                          ladderQ.data?.statistics?.seal_rate != null
+                            ? `${(ladderQ.data.statistics.seal_rate <= 1
+                                ? ladderQ.data.statistics.seal_rate * 100
+                                : ladderQ.data.statistics.seal_rate
+                              ).toFixed(1)}%`
+                            : '—',
+                        numeric: {
+                          value:
+                            ladderQ.data?.statistics?.seal_rate != null
+                              ? ladderQ.data.statistics.seal_rate <= 1
+                                ? ladderQ.data.statistics.seal_rate * 100
+                                : ladderQ.data.statistics.seal_rate
+                              : null,
+                          mode: 'number',
+                          digits: 1,
+                          suffix: '%',
+                        },
+                      },
+                    ]}
+                  />
+                </div>
               </div>
 
               {(ladderQ.data?.monitor || []).length > 0 && (
@@ -804,13 +912,13 @@ export function DragonPage({
                         key={m.code}
                         type="button"
                         onClick={() => onOpenStock(m.code)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-panel2 px-3 py-1.5 text-[12px] hover:border-accent"
+                        className="editorial-btn inline-flex items-center gap-1.5 border border-line bg-panel2/40 px-3 py-1.5 text-[12px] hover:border-ink"
                       >
                         <b className="text-ink">{m.name}</b>
                         <span className={m.is_severe ? 'text-up font-semibold' : 'text-warn font-semibold'}>
                           {m.monitor_label}
                         </span>
-                        <span className="text-[11px] text-muted">
+                        <span className="text-[11.5px] text-muted">
                           {m.start_date || '?'}~{m.end_date || '待定'}
                         </span>
                       </button>
@@ -820,18 +928,16 @@ export function DragonPage({
               )}
 
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[680px] border-collapse text-[12.5px]">
-                  <thead className="bg-panel2 text-[11.5px] text-muted">
+                <table className="editorial-table min-w-[680px]">
+                  <thead>
                     <tr>
-                      <th className="w-20 rounded-l-lg px-3 py-2 text-left">板位</th>
+                      <th className="w-20">板位</th>
                       {(ladderQ.data?.ladder?.item || []).slice(0, 5).map((day) => (
-                        <th key={day.date} className="px-3 py-2 text-left">
-                          {day.date}
-                        </th>
+                        <th key={day.date}>{day.date}</th>
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-tdline">
+                  <tbody>
                     {(
                       [
                         ['seven_over', '7', '7板+'],
@@ -843,11 +949,11 @@ export function DragonPage({
                       ] as const
                     ).map(([k, alt, lbl]) => (
                       <tr key={k}>
-                        <td className="px-3 py-2.5 font-display font-bold text-ink">{lbl}</td>
+                        <td className="font-display font-bold text-ink">{lbl}</td>
                         {(ladderQ.data?.ladder?.item || []).slice(0, 5).map((day) => {
                           const arr = day.boards?.[k] || day.boards?.[alt] || [];
                           return (
-                            <td key={day.date} className="px-3 py-2.5 align-top">
+                            <td key={day.date} className="align-top">
                               {arr.length === 0 ? (
                                 <span className="text-muted">—</span>
                               ) : (
@@ -860,7 +966,7 @@ export function DragonPage({
                                         type="button"
                                         disabled={!code}
                                         onClick={() => code && onOpenStock(code)}
-                                        className="rounded bg-panel2 px-1.5 py-0.5 text-[11.5px] font-medium text-ink hover:text-accent disabled:opacity-60"
+                                        className="rounded-[2px] border border-tdline bg-panel2/50 px-1.5 py-0.5 text-[11.5px] font-medium text-ink hover:border-ink hover:text-accent disabled:opacity-60"
                                       >
                                         {s.name}
                                         {s.board_num && s.board_num > 6 ? `(${s.board_num})` : ''}

@@ -1,5 +1,17 @@
-import { createContext, use, useCallback, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  use,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { X } from 'lucide-react';
 import { stageNum } from '../lib/format';
+import { HexagonBackground } from './animate-ui/HexagonBackground';
+import { ShuffleText } from './reactbits/Shuffle';
+import { MetricNumber, MetricNumberGroup, type MetricNumberProps } from './MetricNumber';
 
 /* ---------- Toast ---------- */
 interface ToastItem {
@@ -31,7 +43,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-7 left-1/2 z-[200] -translate-x-1/2 rounded-[2px] border border-t-2 px-4 py-2 text-[12.5px] font-medium ${
+          className={`fixed bottom-7 left-1/2 z-[200] -translate-x-1/2 rounded-[2px] border border-t-2 px-4 py-2 text-[13px] font-medium ${
             item.tone === 'error'
               ? 'border-up/40 border-t-up bg-panel text-up'
               : 'border-line border-t-ink bg-panel text-ink'
@@ -67,19 +79,222 @@ export function PanelHeader({
   hint,
   actions,
   className = '',
+  shuffleTitle = false,
+  shuffleKey,
 }: {
   title: ReactNode;
   hint?: ReactNode;
   actions?: ReactNode;
   className?: string;
+  shuffleTitle?: boolean;
+  shuffleKey?: string | number;
 }) {
+  const renderedTitle =
+    shuffleTitle && typeof title === 'string' ? (
+      <ShuffleText text={title} triggerKey={shuffleKey} duration={0.28} stagger={0.02} />
+    ) : (
+      title
+    );
   return (
     <div className={`mb-3.5 flex flex-wrap items-baseline gap-x-3 gap-y-1.5 border-b border-tdline pb-2.5 ${className}`}>
       <h3 className="font-display text-[17px] font-bold tracking-[-0.015em] text-ink flex items-center gap-2">
-        {title}
+        {renderedTitle}
       </h3>
       {hint && <span className="text-[11.5px] font-normal text-muted">{hint}</span>}
-      {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
+      {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+export const SectionHeader = PanelHeader;
+
+/* ---------- Broadsheet KPI Ribbon ---------- */
+export interface KpiRibbonItem {
+  label: ReactNode;
+  value: ReactNode;
+  numeric?: MetricNumberProps;
+  hint?: ReactNode;
+  tone?: 'up' | 'down' | 'warn' | 'accent' | 'neutral';
+}
+
+export function KpiRibbon({
+  items,
+  columnsClass,
+  className = '',
+}: {
+  items: KpiRibbonItem[];
+  columnsClass?: string;
+  className?: string;
+}) {
+  const cols =
+    columnsClass ||
+    (items.length === 2
+      ? 'grid-cols-1 sm:grid-cols-2'
+      : items.length === 3
+        ? 'grid-cols-1 sm:grid-cols-3'
+        : items.length === 4
+          ? 'grid-cols-2 lg:grid-cols-4'
+          : items.length >= 5
+            ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'
+            : 'grid-cols-1');
+
+  const toneClass = (t?: KpiRibbonItem['tone']) =>
+    t === 'up'
+      ? 'text-up'
+      : t === 'down'
+        ? 'text-down'
+        : t === 'warn'
+          ? 'text-warn'
+          : t === 'accent'
+            ? 'text-accent'
+            : 'text-ink';
+
+  return (
+    <MetricNumberGroup>
+      <div
+        className={`grid ${cols} divide-y sm:divide-y-0 sm:divide-x divide-line border-y border-line ${className}`}
+      >
+        {items.map((it, idx) => (
+          <div
+            key={idx}
+            className={`py-2.5 ${idx === 0 ? 'sm:pr-4' : idx === items.length - 1 ? 'sm:pl-4' : 'sm:px-4'}`}
+          >
+            <div className="text-[11.5px] font-medium text-muted">{it.label}</div>
+            <div className={`mt-1 font-display text-[20px] font-bold leading-tight tabular-nums ${toneClass(it.tone)}`}>
+              {it.numeric ? (
+                <MetricNumber {...it.numeric} />
+              ) : typeof it.value === 'number' && Number.isFinite(it.value) ? (
+                <MetricNumber value={it.value} mode="int" digits={0} />
+              ) : (
+                it.value
+              )}
+            </div>
+            {it.hint && <div className="mt-1 text-[11.5px] text-muted">{it.hint}</div>}
+          </div>
+        ))}
+      </div>
+    </MetricNumberGroup>
+  );
+}
+
+/* ---------- Compact Editorial Filter Group ---------- */
+export function FilterBar<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  className = '',
+}: {
+  label?: ReactNode;
+  options: { value: T; label: ReactNode }[];
+  value: T;
+  onChange: (next: T) => void;
+  className?: string;
+}) {
+  return (
+    <div className={`flex flex-wrap items-center gap-1.5 ${className}`}>
+      {label && <span className="mr-1 text-[11.5px] font-medium text-muted">{label}</span>}
+      {options.map((opt) => {
+        const active = opt.value === value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(opt.value)}
+            className={`editorial-btn h-7 border px-2.5 text-[12px] whitespace-nowrap ${
+              active
+                ? 'border-ink bg-action font-semibold text-action-ink'
+                : 'border-line bg-transparent text-metric hover:border-ink hover:text-ink'
+            }`}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ---------- Modal Shell (Flat Paper Folio, Zero Blur) ---------- */
+export function ModalShell({
+  open,
+  onClose,
+  title,
+  subtitle,
+  children,
+  footer,
+  maxWidthClass = 'max-w-[540px]',
+  dismissible = true,
+  ariaLabel,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title?: ReactNode;
+  subtitle?: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
+  maxWidthClass?: string;
+  dismissible?: boolean;
+  ariaLabel?: string;
+}) {
+  useEffect(() => {
+    if (!open || !dismissible) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, dismissible, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[150] flex items-center justify-center bg-black/45 p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && dismissible) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={ariaLabel || (typeof title === 'string' ? title : '对话窗口')}
+        className={`desk-float relative flex max-h-[90dvh] w-full flex-col ${maxWidthClass}`}
+      >
+        {(title || dismissible) && (
+          <div className="flex items-start justify-between gap-3 border-b border-line px-6 py-4">
+            <div className="min-w-0">
+              {title && (
+                <h2 className="font-display text-[19px] font-bold tracking-[-0.02em] text-ink">
+                  {typeof title === 'string' ? (
+                    <ShuffleText text={title} duration={0.28} stagger={0.02} />
+                  ) : (
+                    title
+                  )}
+                </h2>
+              )}
+              {subtitle && <p className="mt-1 text-[12.5px] text-muted">{subtitle}</p>}
+            </div>
+            {dismissible && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="关闭"
+                className="editorial-btn relative z-10 grid h-7 w-7 shrink-0 place-items-center border border-transparent text-muted hover:border-line hover:text-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        )}
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
+        {footer && (
+          <div className="flex items-center justify-end gap-2 border-t border-line bg-panel2/40 px-6 py-3">
+            {footer}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -128,14 +343,14 @@ export function StageBadge({
   return (
     <span className="inline-flex items-center gap-1">
       <span
-        className="inline-flex items-center rounded-[2px] border px-1.5 py-[2px] text-[10.5px] font-semibold leading-none whitespace-nowrap"
+        className="inline-flex items-center rounded-[2px] border px-1.5 py-[2px] text-[11px] font-semibold leading-none whitespace-nowrap"
         style={toneStyle[s]}
       >
         {label}
       </span>
       {pending && (
         <span
-          className="inline-flex items-center rounded-[2px] border px-1 py-[2px] text-[10px] font-semibold leading-none"
+          className="inline-flex items-center rounded-[2px] border px-1 py-[2px] text-[10.5px] font-semibold leading-none"
           style={{
             color: 'var(--warn)',
             borderColor: 'color-mix(in srgb, var(--warn) 34%, transparent)',
@@ -170,7 +385,7 @@ export function ChangePill({
   return (
     <span
       className={`inline-flex items-center rounded-[2px] font-semibold tabular-nums whitespace-nowrap ${
-        size === 'xs' ? 'px-1.5 py-0.5 text-[11px]' : 'px-1.5 py-0.5 text-[12.5px]'
+        size === 'xs' ? 'px-1.5 py-[2px] text-[11.5px]' : 'px-1.5 py-[2px] text-[13px]'
       }`}
       style={style}
     >
@@ -197,7 +412,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={`inline-flex flex-wrap items-center gap-4 border-b border-line ${className}`}
+      className={`inline-flex flex-wrap items-center gap-5 border-b border-line ${className}`}
     >
       {options.map((opt) => {
         const active = opt.value === value;
@@ -222,12 +437,68 @@ export function SegmentedControl<T extends string>({
   );
 }
 
-/* ---------- Empty & Loading States ---------- */
-export function EmptyState({ title, description }: { title: string; description?: string }) {
+/* ---------- Empty, Error & Loading States ---------- */
+export function EmptyState({
+  title,
+  description,
+  action,
+  ambient = false,
+  className = '',
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  ambient?: boolean;
+  className?: string;
+}) {
   return (
-    <div className="py-10 px-4 text-center">
-      <div className="font-display text-[15px] font-bold text-metric">{title}</div>
-      {description && <p className="mt-1.5 text-[12.5px] text-muted">{description}</p>}
+    <div
+      className={`relative overflow-hidden px-4 ${ambient ? 'py-12' : 'py-8'} text-center ${className}`}
+    >
+      {ambient && <HexagonBackground hexagonSize={52} fade="radial" interactive />}
+      <div className="relative z-10 mx-auto max-w-md">
+        <div className="font-display text-[15px] font-bold text-metric">{title}</div>
+        {description && <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted">{description}</p>}
+        {action && <div className="mt-3.5 flex justify-center">{action}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function ErrorState({
+  title = '数据读取异常',
+  message,
+  onRetry,
+  retryLabel = '重试',
+  className = '',
+}: {
+  title?: string;
+  message: string;
+  onRetry?: () => void;
+  retryLabel?: string;
+  className?: string;
+}) {
+  return (
+    <div
+      role="alert"
+      className={`border-l-2 border-up px-4 py-3 text-[13px] ${className}`}
+      style={{ backgroundColor: 'var(--up-wash)' }}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="font-semibold text-up">{title}</div>
+          <p className="mt-0.5 text-[12.5px] text-metric">{message}</p>
+        </div>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="editorial-btn h-7 shrink-0 border border-up/40 bg-panel px-3 text-[12px] font-semibold text-up hover:border-up"
+          >
+            {retryLabel}
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -354,7 +625,7 @@ export function ChartSkeleton({
 
       {/* Crisp centered status badge */}
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <div className="inline-flex items-center gap-2.5 border border-line bg-canvas/92 px-3.5 py-2 text-[12px] font-medium text-metric backdrop-blur-[2px]">
+        <div className="inline-flex items-center gap-2.5 rounded-[2px] border border-line bg-panel px-3.5 py-2 text-[12px] font-medium text-metric">
           <CandlestickPulse size="sm" />
           <span>{label}</span>
         </div>

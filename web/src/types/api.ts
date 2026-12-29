@@ -825,10 +825,25 @@ export interface HithinkStatusResponse {
 }
 
 /* ---------- K-Line & Intraday ---------- */
+export interface LiveKlineBar {
+  date: string;
+  open: number;
+  close: number;
+  low: number;
+  high: number;
+  volume?: number | null;
+  turnover?: number | null;
+  prev_close?: number | null;
+  chg?: number | null;
+  quote_time?: string | null;
+  source?: string | null;
+}
+
 export interface KlineData {
   code: string;
   name?: string;
   chart_type?: 'kline' | 'close' | string;
+  fq?: 'qfq' | 'bfq' | 'hfq' | string;
   dates: string[];
   bars?: [number, number, number, number, number?][];
   close?: number[];
@@ -842,6 +857,10 @@ export interface KlineData {
   pivots?: { date: string; price: number; kind?: string }[];
   signals?: { date: string; type: string; price?: number; grade?: string }[];
   bands?: { from: string; to: string; stage: number; sub?: string }[];
+  live_bar?: LiveKlineBar | null;
+  is_live?: boolean;
+  session_state?: string;
+  trading_hours?: boolean;
   last?: {
     date?: string;
     price?: number;

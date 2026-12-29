@@ -31,6 +31,8 @@ import { useAuth } from '../context/AuthContext';
 import { GlobalSearch } from './GlobalSearch';
 import { apiFetch } from '../lib/api';
 import { useToast } from './ui';
+import { HexagonBackground } from './animate-ui/HexagonBackground';
+import { ShuffleText } from './reactbits/Shuffle';
 import type { NavTabId } from '../types/api';
 
 interface NavItem {
@@ -60,6 +62,53 @@ export const NAV_ITEMS: NavItem[] = [
 const NAV_GROUPS: NavItem['group'][] = ['行情', '研究与跟踪', '资讯'];
 const MOBILE_PRIMARY: NavTabId[] = ['market', 'industry', 'lab', 'risk', 'holdings'];
 
+const LOCAL_QUERY_ROOTS = new Set([
+  'kline',
+  'intraday',
+  'index-chart',
+  'search',
+  'flow-history',
+  'm5',
+  'radar-m5',
+  'dragon-m5',
+  'ai-brief',
+  'sector-members',
+]);
+
+function TopbarBusyBar() {
+  const isFetching = useIsFetching({
+    predicate: (q) => !LOCAL_QUERY_ROOTS.has(String(q.queryKey[0] ?? '')),
+  });
+  const isMutating = useIsMutating();
+  const rawBusy = isFetching > 0 || isMutating > 0;
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (!rawBusy) {
+      setVisible(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setVisible(true), 200);
+    return () => window.clearTimeout(timer);
+  }, [rawBusy]);
+
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[2px] overflow-hidden bg-line/35 transition-opacity duration-200 ${
+        visible ? 'opacity-100' : 'opacity-0'
+      }`}
+    >
+      {visible && (
+        <>
+          <div className="topbar-progress-bar absolute inset-y-0 left-0 w-1/2" />
+          <div className="topbar-progress-bar-trail absolute inset-y-0 left-0 w-1/3" />
+        </>
+      )}
+    </div>
+  );
+}
+
 export function AppShell({
   activeTab,
   onSelectTab,
@@ -76,9 +125,6 @@ export function AppShell({
   children: ReactNode;
 }) {
   const qc = useQueryClient();
-  const isFetching = useIsFetching();
-  const isMutating = useIsMutating();
-  const globalBusy = isFetching > 0 || isMutating > 0;
   const { theme, toggleTheme, setTheme } = useTheme();
   const { user, authEnabled, isLoggedIn, openLoginModal, logout } = useAuth();
   const { toast } = useToast();
@@ -93,6 +139,7 @@ export function AppShell({
   const [mobileDrawer, setMobileDrawer] = useState(false);
   const [cfgOpen, setCfgOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [mastheadHoverKey, setMastheadHoverKey] = useState(0);
   const cfgRef = useRef<HTMLDivElement>(null);
   const userRef = useRef<HTMLDivElement>(null);
 
@@ -193,25 +240,58 @@ export function AppShell({
         <button
           type="button"
           onClick={() => onSelectTab('market')}
-          className={`flex h-[60px] shrink-0 flex-col justify-center border-b text-left ${
+          onMouseEnter={() => setMastheadHoverKey((k) => k + 1)}
+          onFocus={() => setMastheadHoverKey((k) => k + 1)}
+          className={`relative overflow-hidden flex h-[60px] shrink-0 flex-col justify-center border-b text-left ${
             collapsed ? 'items-center px-0' : 'px-5'
           }`}
           style={{ borderColor: 'var(--rail-line)' }}
           aria-label="AIStock4A 大盘"
         >
+          <HexagonBackground hexagonSize={34} fade="bottom" interactive />
           {collapsed ? (
-            <span className="font-display text-[17px] font-bold tracking-[-0.03em] text-ink">
-              A<span className="text-up">4</span>
+            <span className="relative z-10 font-display text-[17px] font-bold tracking-[-0.03em] text-ink">
+              <ShuffleText
+                text="A"
+                triggerKey={mastheadHoverKey}
+                triggerOnHover={false}
+                duration={0.28}
+                stagger={0.02}
+              />
+              <span className="text-up">
+                <ShuffleText
+                  text="4"
+                  triggerKey={mastheadHoverKey}
+                  triggerOnHover={false}
+                  duration={0.28}
+                  stagger={0.02}
+                />
+              </span>
             </span>
           ) : (
-            <>
+            <div className="relative z-10 flex flex-col">
               <span className="font-display text-[20px] font-bold leading-none tracking-[-0.02em] text-ink">
-                AIStock<span className="text-up">4A</span>
+                <ShuffleText
+                  text="AIStock"
+                  triggerKey={mastheadHoverKey}
+                  triggerOnHover={false}
+                  duration={0.28}
+                  stagger={0.02}
+                />
+                <span className="text-up">
+                  <ShuffleText
+                    text="4A"
+                    triggerKey={mastheadHoverKey}
+                    triggerOnHover={false}
+                    duration={0.28}
+                    stagger={0.02}
+                  />
+                </span>
               </span>
-              <span className="mt-1 text-[10px] tracking-[0.06em]" style={{ color: 'var(--rail-muted)' }}>
+              <span className="mt-1 text-[11.5px] tracking-[0.04em]" style={{ color: 'var(--rail-muted)' }}>
                 量化投研简报
               </span>
-            </>
+            </div>
           )}
         </button>
 
@@ -296,32 +376,30 @@ export function AppShell({
       >
         {/* Archival Editorial Topbar */}
         <header
-          className="sticky top-0 z-40 flex h-[60px] items-center gap-3 border-b bg-canvas px-4 md:px-8"
+          className="sticky top-0 z-40 flex h-[60px] items-center gap-3 overflow-visible border-b bg-canvas px-4 md:px-8"
           style={{ borderColor: 'var(--line)' }}
         >
-          {globalBusy && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden bg-line/35"
-            >
-              <div className="topbar-progress-bar absolute inset-y-0 left-0 w-1/2" />
-              <div className="topbar-progress-bar-trail absolute inset-y-0 left-0 w-1/3" />
-            </div>
-          )}
+          <TopbarBusyBar />
           <button
             type="button"
             onClick={() => setMobileDrawer(true)}
-            className="grid h-8 w-8 shrink-0 place-items-center text-metric hover:text-ink md:hidden"
+            className="relative z-10 grid h-8 w-8 shrink-0 place-items-center text-metric hover:text-ink md:hidden"
             aria-label="全部功能"
           >
             <Menu className="h-5 w-5" />
           </button>
 
-          <h1 className="font-display shrink-0 text-[21px] md:text-[23px] font-bold tracking-[-0.02em] text-ink">
-            {currentItem.pageTitle}
+          <h1 className="font-display relative z-10 shrink-0 text-[21px] md:text-[23px] font-bold tracking-[-0.02em] text-ink">
+            <ShuffleText
+              text={currentItem.pageTitle}
+              triggerKey={activeTab}
+              shuffleDirection="up"
+              duration={0.28}
+              stagger={0.02}
+            />
           </h1>
 
-          <div className="ml-auto flex flex-1 items-center justify-end gap-2.5 min-w-0">
+          <div className="relative z-10 ml-auto flex flex-1 items-center justify-end gap-2.5 min-w-0">
             <div className="hidden sm:flex flex-1 justify-end max-w-[290px]">
               <GlobalSearch onSelectStock={onSelectStock} onSelectSector={onSelectSector} />
             </div>
@@ -401,9 +479,8 @@ export function AppShell({
 
               {cfgOpen && (
                 <div className="desk-float absolute right-0 top-[calc(100%+8px)] z-50 w-[290px] p-2">
-                  <div className="flex items-center justify-between border-b border-line px-2.5 pb-2 pt-1 text-[12px] font-semibold text-ink">
-                    <span>配置与运维</span>
-                    <span className="text-[11px] font-normal text-muted">React 工作台</span>
+                  <div className="border-b border-line px-2.5 pb-2 pt-1 text-[12px] font-semibold text-ink">
+                    配置与运维
                   </div>
                   <div className="mt-1 space-y-0.5">
                     {[
@@ -418,11 +495,11 @@ export function AppShell({
                       <a
                         key={link.href}
                         href={link.href}
-                        className="flex items-center justify-between rounded-lg px-2.5 py-2 text-ink transition-colors hover:bg-panel2"
+                        className="flex items-center justify-between rounded-[2px] px-2.5 py-2 text-ink transition-colors hover:bg-panel2"
                       >
                         <div className="min-w-0">
                           <div className="text-[13px] font-semibold">{link.title}</div>
-                          <div className="truncate text-[11px] text-muted">{link.sub}</div>
+                          <div className="truncate text-[11.5px] text-muted">{link.sub}</div>
                         </div>
                         <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted" />
                       </a>
@@ -430,25 +507,27 @@ export function AppShell({
                     <button
                       type="button"
                       onClick={() => void triggerSync()}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-ink transition-colors hover:bg-panel2"
+                      className="flex w-full items-center justify-between rounded-[2px] px-2.5 py-2 text-left text-ink transition-colors hover:bg-panel2"
                     >
                       <div>
                         <div className="text-[13px] font-semibold">快速同步数据</div>
-                        <div className="text-[11px] text-muted">拉取最新指数、板块与自选行情</div>
+                        <div className="text-[11.5px] text-muted">拉取最新指数、板块与自选行情</div>
                       </div>
                       <RefreshCw className="h-3.5 w-3.5 shrink-0 text-muted" />
                     </button>
                   </div>
                   <div className="mt-1.5 flex items-center justify-between border-t border-line px-2.5 pt-2.5 pb-1">
                     <span className="text-[12px] font-medium text-metric">界面主题</span>
-                    <div className="inline-flex gap-1 rounded-lg border border-line bg-panel2 p-0.5">
+                    <div className="inline-flex gap-0.5 rounded-[2px] border border-line bg-panel2 p-0.5">
                       {(['light', 'dark'] as const).map((m) => (
                         <button
                           key={m}
                           type="button"
                           onClick={() => setTheme(m)}
-                          className={`rounded-md px-2.5 py-1 text-[11.5px] font-medium ${
-                            theme === m ? 'bg-panel text-ink shadow-sm' : 'text-muted'
+                          className={`rounded-[2px] px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                            theme === m
+                              ? 'border border-line bg-panel font-semibold text-ink'
+                              : 'border border-transparent text-muted hover:text-ink'
                           }`}
                         >
                           {m === 'light' ? '浅色' : '深色'}
@@ -480,11 +559,11 @@ export function AppShell({
               key={id}
               type="button"
               onClick={() => onSelectTab(id)}
-              className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] ${
-                active ? 'font-semibold text-ink' : 'text-muted'
+              className={`flex flex-col items-center justify-center gap-0.5 border-t-2 py-2 text-[11.5px] transition-colors ${
+                active ? 'border-up font-semibold text-ink' : 'border-transparent text-muted'
               }`}
             >
-              <Icon className="h-[18px] w-[18px]" strokeWidth={active ? 2.2 : 1.75} />
+              <Icon className="h-[18px] w-[18px]" strokeWidth={active ? 2 : 1.65} />
               <span>{item.label.slice(0, 4)}</span>
             </button>
           );
@@ -498,18 +577,21 @@ export function AppShell({
           onClick={() => setMobileDrawer(false)}
         >
           <div
-            className="absolute inset-y-0 left-0 flex w-[256px] flex-col border-r border-line p-3"
+            className="absolute inset-y-0 left-0 flex w-[264px] flex-col border-r border-line p-3"
             style={{ background: 'var(--rail-bg)' }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between border-b border-line pb-3 px-2">
               <span className="font-display text-[17px] font-bold tracking-[-0.03em]">
-                AIStock<span className="text-up">4A</span>
+                <ShuffleText text="AIStock" duration={0.28} stagger={0.02} />
+                <span className="text-up">
+                  <ShuffleText text="4A" duration={0.28} stagger={0.02} />
+                </span>
               </span>
               <button
                 type="button"
                 onClick={() => setMobileDrawer(false)}
-                className="text-[12px] text-muted"
+                className="editorial-btn border border-line px-2 py-0.5 text-[11.5px] text-metric hover:border-ink hover:text-ink"
               >
                 关闭
               </button>
@@ -529,7 +611,7 @@ export function AppShell({
             <div className="flex-1 overflow-y-auto space-y-3">
               {NAV_GROUPS.map((group) => (
                 <div key={group}>
-                  <div className="mb-1 px-2 text-[11px] font-semibold text-muted">{group}</div>
+                  <div className="mb-1 px-2 text-[11.5px] font-medium text-muted">{group}</div>
                   {NAV_ITEMS.filter((i) => i.group === group).map((item) => {
                     const Icon = item.icon;
                     const active = activeTab === item.id;
@@ -541,11 +623,25 @@ export function AppShell({
                           setMobileDrawer(false);
                           onSelectTab(item.id);
                         }}
-                        className={`flex h-10 w-full items-center gap-2.5 rounded-[10px] px-3 text-[13.5px] ${
-                          active ? 'bg-panel font-semibold text-ink shadow-sm' : 'text-metric'
+                        className={`relative flex h-9 w-full items-center gap-2.5 rounded-[2px] px-3 text-[13px] transition-colors ${
+                          active ? 'font-semibold text-ink' : 'text-metric hover:text-ink'
                         }`}
+                        style={
+                          active
+                            ? {
+                                background: 'var(--rail-active-bg)',
+                                color: 'var(--rail-active-text)',
+                              }
+                            : undefined
+                        }
                       >
-                        <Icon className="h-4 w-4" />
+                        {active && (
+                          <span
+                            className="absolute left-0 top-1 bottom-1 w-[2.5px]"
+                            style={{ background: 'var(--rail-active-bar)' }}
+                          />
+                        )}
+                        <Icon className="h-4 w-4 shrink-0 opacity-80" strokeWidth={active ? 2 : 1.6} />
                         <span>{item.label}</span>
                       </button>
                     );

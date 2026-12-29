@@ -12,7 +12,9 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch, readStoredAuth, refreshAuthToken } from '../lib/api';
-import { LoadingBlock, useToast } from './ui';
+import { CandlestickPulse, EmptyState, ErrorState, LoadingBlock, useToast } from './ui';
+import { ShuffleText } from './reactbits/Shuffle';
+import { MetricNumber } from './MetricNumber';
 import type { AiBriefResponse, SearchItem } from '../types/api';
 
 const QUICK_PROMPTS = [
@@ -249,7 +251,7 @@ export function AiDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-[148] flex justify-end bg-black/40"
+      className="fixed inset-0 z-[148] flex justify-end bg-black/45"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !fullscreen) onClose();
       }}
@@ -258,10 +260,10 @@ export function AiDrawer({
         role="dialog"
         aria-modal="true"
         aria-label="AI 投研备忘与对话"
-        className={`flex flex-col border-l-2 bg-canvas shadow-2xl transition-[width] duration-150 ${
+        className={`flex flex-col border-l-2 bg-canvas transition-[width] duration-150 ${
           fullscreen ? 'w-full' : 'w-full max-w-[540px]'
         }`}
-        style={{ borderColor: 'var(--line-strong)' }}
+        style={{ borderColor: 'var(--line-strong)', boxShadow: 'var(--float)' }}
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-2 border-b border-line px-5 py-3.5">
@@ -271,37 +273,51 @@ export function AiDrawer({
               <div className="truncate font-display text-[17px] font-bold text-ink">
                 AI 投研备忘
                 {target && (
-                  <span className="ml-2 font-sans text-[12.5px] font-medium text-muted">
-                    {target.name || ''} {target.code}
+                  <span className="ml-2 font-sans text-[13px] font-medium text-muted">
+                    <ShuffleText
+                      text={`${target.name || ''} ${target.code}`.trim()}
+                      triggerKey={target.code}
+                      duration={0.28}
+                      stagger={0.018}
+                    />
                   </span>
                 )}
               </div>
               {brief && (
-                <div className="text-[11px] text-muted">
-                  {modeLabel} · 证据覆盖 {confLabel}（非预测概率）
+                <div className="flex items-center gap-2 text-[11.5px] text-muted">
+                  <span>
+                    {modeLabel} · 证据覆盖 {confLabel}（非预测概率）
+                  </span>
+                  {briefQ.isFetching && (
+                    <span className="inline-flex items-center gap-1.5 text-metric">
+                      <CandlestickPulse size="sm" />
+                      更新中
+                    </span>
+                  )}
                 </div>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="relative z-10 flex items-center gap-1">
             {brief && (
               <>
                 <button
                   type="button"
                   onClick={() => void copyContext()}
                   title="复制上下文"
-                  className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-panel2 hover:text-ink"
+                  className="editorial-btn grid h-8 w-8 place-items-center text-muted hover:bg-panel2 hover:text-ink"
                 >
                   {copied ? <Check className="h-4 w-4 text-down" /> : <Copy className="h-4 w-4" />}
                 </button>
                 <button
                   type="button"
                   onClick={() => setRefreshNonce((n) => n + 1)}
+                  disabled={briefQ.isFetching}
                   title="重新取证解读"
-                  className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-panel2 hover:text-ink"
+                  className="editorial-btn grid h-8 w-8 place-items-center text-muted hover:bg-panel2 hover:text-ink disabled:opacity-45"
                 >
-                  <RefreshCw className={`h-4 w-4 ${briefQ.isFetching ? 'animate-spin' : ''}`} />
+                  <RefreshCw className="h-4 w-4" />
                 </button>
               </>
             )}
@@ -309,7 +325,7 @@ export function AiDrawer({
               type="button"
               onClick={() => setFullscreen((v) => !v)}
               title={fullscreen ? '退出全屏' : '全屏'}
-              className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-panel2 hover:text-ink"
+              className="editorial-btn grid h-8 w-8 place-items-center text-muted hover:bg-panel2 hover:text-ink"
             >
               {fullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
             </button>
@@ -317,7 +333,7 @@ export function AiDrawer({
               type="button"
               onClick={onClose}
               aria-label="关闭 AI 面板"
-              className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-panel2 hover:text-ink"
+              className="editorial-btn grid h-8 w-8 place-items-center text-muted hover:bg-panel2 hover:text-ink"
             >
               <X className="h-4 w-4" />
             </button>
@@ -325,15 +341,15 @@ export function AiDrawer({
         </div>
 
         {/* Stock Switcher Bar */}
-        <div className="relative border-b border-line bg-panel2/50 px-4 py-2">
+        <div className="relative border-b border-line bg-panel2/40 px-4 py-2">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
             <input
               type="text"
               value={pickQuery}
               onChange={(e) => setPickQuery(e.target.value)}
-              placeholder="输入股票代码或名称切换解读对象…"
-              className="h-8 w-full rounded-lg border border-line bg-panel pl-8 pr-3 text-[12.5px] text-ink outline-none focus:border-ink"
+              placeholder="输入股票代码或名称切换解读对象"
+              className="editorial-input h-8 w-full bg-panel pl-9 pr-3 text-[13px]"
             />
           </div>
           {pickItems.length > 0 && (
@@ -347,10 +363,10 @@ export function AiDrawer({
                     setPickQuery('');
                     setPickItems([]);
                   }}
-                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-[12.5px] hover:bg-panel2"
+                  className="flex w-full items-center justify-between rounded-[2px] px-2.5 py-1.5 text-[13px] hover:bg-panel2"
                 >
                   <span className="font-semibold text-ink">{it.name || it.code}</span>
-                  <span className="text-[11.5px] text-muted">{it.code}</span>
+                  <span className="text-[11.5px] text-muted tabular-nums">{it.code}</span>
                 </button>
               ))}
             </div>
@@ -360,15 +376,20 @@ export function AiDrawer({
         {/* Body */}
         <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto p-4">
           {!target?.code ? (
-            <div className="py-12 text-center text-[13px] text-muted">
-              请先在上方搜索一只股票，或在任意页面点击标的打开 AI 证据解读与多轮追问。
-            </div>
+            <EmptyState
+              ambient
+              className="min-h-[260px] flex items-center justify-center border border-dashed border-tdline"
+              title="尚未选定标的"
+              description="请在上方检索股票，或在页面中点击标的打开归因解读与多轮追问。"
+            />
           ) : briefQ.isLoading ? (
-            <LoadingBlock variant="default" label="正在取证：公告 / 龙虎榜 / 资金流 / 分时 / 板块共振 逐项核对中…" />
+            <LoadingBlock variant="default" label="正在核对公告、龙虎榜、资金流与分时数据…" />
           ) : briefQ.isError ? (
-            <div className="rounded-xl border border-line bg-panel2 p-4 text-[13px] text-up">
-              取证失败：{briefQ.error instanceof Error ? briefQ.error.message : '请求异常'}
-            </div>
+            <ErrorState
+              title="取证失败"
+              message={briefQ.error instanceof Error ? briefQ.error.message : '请求异常'}
+              onRetry={() => void briefQ.refetch()}
+            />
           ) : brief ? (
             <>
               <div className="border-t border-b border-line py-4 space-y-3" style={{ borderTopColor: 'var(--line-strong)' }}>
@@ -386,7 +407,7 @@ export function AiDrawer({
                       </span>
                       {c.weight != null && (
                         <span className="text-[11px] font-normal text-muted">
-                          强度 {c.weight.toFixed(2)}
+                          强度 <MetricNumber value={c.weight} mode="number" digits={2} />
                         </span>
                       )}
                     </div>

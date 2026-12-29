@@ -24,6 +24,67 @@ echarts.use([
 
 export type EChartsOption = echarts.EChartsCoreOption;
 
+export interface BroadsheetChartPalette {
+  isDark: boolean;
+  bg: string;
+  panel: string;
+  line: string;
+  lineStrong: string;
+  tdline: string;
+  split: string;
+  text: string;
+  metric: string;
+  muted: string;
+  accent: string;
+  up: string;
+  down: string;
+  warn: string;
+  seriesColors: string[];
+  tooltip: {
+    backgroundColor: string;
+    borderColor: string;
+    borderWidth: number;
+    textStyle: { color: string; fontSize: number };
+  };
+}
+
+export function getBroadsheetChartPalette(theme: 'light' | 'dark'): BroadsheetChartPalette {
+  const isDark = theme === 'dark';
+  const panel = isDark ? '#161613' : '#faf8f2';
+  const line = isDark ? '#25231e' : '#ddd7c9';
+  const text = isDark ? '#f3efe6' : '#161512';
+  const up = isDark ? '#ef6c59' : '#b42318';
+  const down = isDark ? '#4ab888' : '#126b48';
+  const accent = isDark ? '#8ec2d8' : '#1d4e63';
+  const warn = isDark ? '#e6aa4c' : '#9a5b13';
+  const muted = isDark ? '#a8a090' : '#5d574c';
+  return {
+    isDark,
+    bg: isDark ? '#121210' : '#f6f3ec',
+    panel,
+    line,
+    lineStrong: isDark ? '#3d3930' : '#686154',
+    tdline: isDark ? '#1d1b17' : '#e9e4d9',
+    split: isDark ? 'rgba(243,239,230,0.07)' : '#e9e4d9',
+    text,
+    metric: isDark ? '#d4cec0' : '#2f2c26',
+    muted,
+    accent,
+    up,
+    down,
+    warn,
+    seriesColors: isDark
+      ? ['#8ec2d8', '#ef6c59', '#e6aa4c', '#4ab888', '#b692d4', '#a8a090']
+      : ['#1d4e63', '#b42318', '#9a5b13', '#126b48', '#6b468c', '#5d574c'],
+    tooltip: {
+      backgroundColor: panel,
+      borderColor: line,
+      borderWidth: 1,
+      textStyle: { color: text, fontSize: 12 },
+    },
+  };
+}
+
 export function EChart({
   option,
   className = '',

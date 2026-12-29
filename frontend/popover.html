@@ -4,24 +4,32 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>AIStock4A 菜单栏简报</title>
-<script src="/static/auth.js"></script>
+<script>
+  try {
+    var qp = new URLSearchParams(location.search).get('theme');
+    var st = qp === 'light' || qp === 'dark' ? qp : localStorage.getItem('astock_theme');
+    if (st === 'light' || st === 'dark') document.documentElement.dataset.theme = st;
+  } catch (e) {}
+</script>
 <style>
   /* Institutional Research Broadsheet — Exact Palette Parity with Main Web App */
   html[data-theme="dark"] {
     --bg: #121210;
+    --rail-bg: #0d0d0b;
     --panel: #161613;
     --panel2: #1f1e19;
-    --footer-bg: #0e0e0c;
+    --footer-bg: #0d0d0b;
     --line: #25231e;
     --line-strong: #3d3930;
     --tdline: #1d1b17;
     --text: #f3efe6;
+    --metric: #d4cec0;
     --text-2: #d4cec0;
     --muted: #a8a090;
     --muted-2: #7c7568;
     --hover: rgba(243, 239, 230, 0.05);
     --accent: #8ec2d8;
-    --accent-bg: rgba(142, 194, 216, 0.15);
+    --accent-bg: rgba(142, 194, 216, 0.14);
     --accent-line: rgba(142, 194, 216, 0.34);
     --action: #f3efe6;
     --action-text: #121210;
@@ -37,16 +45,17 @@
     --s2: #ef6c59;
     --s3: #e6aa4c;
     --s4: #4ab888;
-    --track: #24221d;
+    --track: #26241f;
     --sb-thumb: rgba(156, 149, 134, 0.24);
     --skel-base: #22201b;
     --skel-sheen: rgba(238, 233, 222, 0.095);
-    --float: 0 18px 40px rgba(0, 0, 0, 0.65);
+    --float: 0 24px 56px rgba(0, 0, 0, 0.72), 0 4px 12px rgba(0, 0, 0, 0.45);
     color-scheme: dark;
   }
 
   html[data-theme="light"] {
     --bg: #f6f3ec;
+    --rail-bg: #efebe1;
     --panel: #faf8f2;
     --panel2: #eeeae0;
     --footer-bg: #efebe1;
@@ -54,6 +63,7 @@
     --line-strong: #686154;
     --tdline: #e9e4d9;
     --text: #161512;
+    --metric: #2f2c26;
     --text-2: #2f2c26;
     --muted: #5d574c;
     --muted-2: #827b6e;
@@ -64,22 +74,22 @@
     --action: #161512;
     --action-text: #faf8f2;
     --up: #b42318;
-    --up-bg: rgba(180, 35, 24, 0.08);
-    --up-wash: rgba(180, 35, 24, 0.042);
+    --up-bg: rgba(180, 35, 24, 0.075);
+    --up-wash: rgba(180, 35, 24, 0.038);
     --down: #126b48;
-    --down-bg: rgba(18, 107, 72, 0.08);
-    --down-wash: rgba(18, 107, 72, 0.042);
+    --down-bg: rgba(18, 107, 72, 0.075);
+    --down-wash: rgba(18, 107, 72, 0.038);
     --warn: #9a5b13;
-    --warn-bg: rgba(154, 91, 19, 0.095);
+    --warn-bg: rgba(154, 91, 19, 0.09);
     --s1: #1d4e63;
     --s2: #b42318;
     --s3: #9a5b13;
     --s4: #126b48;
-    --track: #e4dfd3;
+    --track: #e3ddd0;
     --sb-thumb: rgba(111, 105, 93, 0.28);
     --skel-base: #e9e4d9;
     --skel-sheen: rgba(255, 253, 248, 0.78);
-    --float: 0 14px 32px rgba(22, 21, 18, 0.14);
+    --float: 0 18px 42px rgba(22, 21, 18, 0.14), 0 2px 6px rgba(22, 21, 18, 0.06);
     color-scheme: light;
   }
 
@@ -124,15 +134,31 @@
     background: var(--bg);
   }
 
-  /* ---- Archival Masthead Header ---- */
+  /* ---- Archival Masthead Header (with subtle hollow hairline hex watermark) ---- */
   .header {
+    position: relative;
+    overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 11px 16px 8px;
+    padding: 11px 16px 9px;
     gap: 8px;
     flex-shrink: 0;
     background: var(--bg);
+  }
+  .header::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='70' viewBox='0 0 40 70'%3E%3Cpath d='M20 0L40 11.67V35L20 46.67L0 35V11.67Z M20 70L40 58.33V35 M0 35V58.33L20 70' fill='none' stroke='%238a8272' stroke-opacity='0.22' stroke-width='0.9'/%3E%3C/svg%3E");
+    background-size: 40px 70px;
+    -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.25) 45%, transparent 78%);
+    mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.25) 45%, transparent 78%);
+  }
+  .brand, .header-actions {
+    position: relative;
+    z-index: 1;
   }
   .brand {
     display: flex;
@@ -147,6 +173,130 @@
     letter-spacing: -0.02em;
     color: var(--text);
     line-height: 1;
+    cursor: default;
+  }
+  .brand-name .brand-glyph {
+    display: inline-block;
+    transition: transform 220ms var(--ease);
+  }
+  .brand-name.shuffling .brand-glyph {
+    animation: brand-glyph-up 260ms var(--ease) both;
+  }
+  @keyframes brand-glyph-up {
+    0% { transform: translateY(42%); opacity: 0.4; }
+    100% { transform: translateY(0); opacity: 1; }
+  }
+
+  /* ---- Instant First-Paint Broadsheet Preloader ---- */
+  .popover-boot {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    transition: opacity 200ms var(--ease), transform 200ms var(--ease);
+  }
+  .popover-boot.done {
+    opacity: 0;
+    transform: scale(1.01);
+    pointer-events: none;
+  }
+  .popover-boot-grid {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='84' viewBox='0 0 48 84'%3E%3Cpath d='M24 0L48 14V42L24 56L0 42V14Z M24 84L48 70V42 M0 42V70L24 84' fill='none' stroke='%238a8272' stroke-opacity='0.2' stroke-width='0.9'/%3E%3C/svg%3E");
+    background-size: 48px 84px;
+    -webkit-mask-image: radial-gradient(circle at 50% 46%, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.2) 45%, transparent 74%);
+    mask-image: radial-gradient(circle at 50% 46%, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.2) 45%, transparent 74%);
+  }
+  .popover-boot-inner {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .popover-boot-eyebrow {
+    font-size: 10px;
+    letter-spacing: 0.22em;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .popover-boot-brand {
+    font-family: var(--font-display);
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1;
+    color: var(--text);
+  }
+  .popover-boot-brand span { color: var(--up); }
+  .popover-boot-candles {
+    display: flex;
+    align-items: flex-end;
+    gap: 5px;
+    height: 34px;
+    margin-top: 16px;
+  }
+  .popover-boot-c {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 4.5px;
+  }
+  .popover-boot-c::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: currentColor;
+    opacity: 0.34;
+  }
+  .popover-boot-c i {
+    position: relative;
+    display: block;
+    width: 100%;
+    border-radius: 1px;
+    background: currentColor;
+    transform-origin: center center;
+    animation: kline-candle-pulse 1.22s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  }
+  .popover-boot-rail {
+    position: relative;
+    width: 132px;
+    height: 1.5px;
+    margin-top: 14px;
+    background: var(--line);
+    overflow: hidden;
+  }
+  .popover-boot-rail::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 52%;
+    background: linear-gradient(90deg, transparent 0%, var(--up) 52%, transparent 100%);
+    animation: skel-sweep 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+  .popover-boot-status {
+    margin-top: 9px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* Smooth in-place numeric pulse when quotes refresh */
+  @keyframes num-tick-pop {
+    0% { opacity: 0.45; transform: translateY(3px); }
+    100% { opacity: 1; transform: translateY(0); }
+  }
+  .num-tick {
+    display: inline-block;
+    animation: num-tick-pop 240ms var(--ease) both;
   }
   .brand-name .brand-accent {
     color: var(--up);
@@ -177,14 +327,14 @@
   .header-actions {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     flex-shrink: 0;
   }
   .action-pill {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 23px;
+    height: 24px;
     padding: 0 8px;
     border-radius: 2px;
     border: 1px solid var(--accent-line);
@@ -192,10 +342,13 @@
     color: var(--accent);
     font-size: 10.5px;
     font-weight: 600;
-    transition: opacity 150ms var(--ease);
+    transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease);
     margin-right: 2px;
   }
-  .action-pill:hover { opacity: 0.86; }
+  .action-pill:hover {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    border-color: var(--accent);
+  }
   .action-pill.hidden { display: none; }
 
   .icon-btn {
@@ -256,8 +409,9 @@
   .tab-badge {
     font-size: 10px;
     line-height: 1;
-    padding: 2px 5px;
+    padding: 1.5px 5px;
     border-radius: 2px;
+    border: 1px solid var(--line);
     background: var(--panel2);
     color: var(--text-2);
     font-weight: 600;
@@ -265,6 +419,7 @@
   }
   .tab-badge.hot {
     background: var(--up-bg);
+    border-color: color-mix(in srgb, var(--up) 28%, transparent);
     color: var(--up);
     font-weight: 700;
   }
@@ -330,6 +485,7 @@
     padding: 7px 10px;
     border-radius: 2px;
     background: var(--up-bg);
+    border: 1px solid color-mix(in srgb, var(--up) 22%, var(--line));
     border-left: 2px solid var(--up);
     color: var(--text);
     font-size: 11.5px;
@@ -1125,11 +1281,24 @@
   .quick-links .mini-btn { height: 27px; justify-content: center; }
 
   .empty {
-    padding: 18px 8px;
+    position: relative;
+    overflow: hidden;
+    padding: 22px 12px;
     text-align: center;
     color: var(--muted);
     font-size: 11.5px;
-    line-height: 1.55;
+    line-height: 1.6;
+    border-top: 1px dashed var(--tdline);
+  }
+  .empty::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='76' viewBox='0 0 44 76'%3E%3Cpath d='M22 0L44 12.67V38L22 50.67L0 38V12.67Z M22 76L44 63.33V38 M0 38V63.33L22 76' fill='none' stroke='%238a8272' stroke-opacity='0.18' stroke-width='0.9'/%3E%3C/svg%3E");
+    background-size: 44px 76px;
+    -webkit-mask-image: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.78) 0%, transparent 72%);
+    mask-image: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0.78) 0%, transparent 72%);
   }
 
   .scan-box {
@@ -1285,11 +1454,27 @@
 </style>
 </head>
 <body class="compact">
+<div class="popover-boot" id="popoverBoot" role="status" aria-live="polite">
+  <div class="popover-boot-grid" aria-hidden="true"></div>
+  <div class="popover-boot-inner">
+    <div class="popover-boot-eyebrow">量化投研简报</div>
+    <div class="popover-boot-brand">AIStock<span>4A</span></div>
+    <div class="popover-boot-candles" aria-hidden="true">
+      <span class="popover-boot-c down" style="height:18px;transform:translateY(-2px)"><i style="height:9px;animation-delay:0ms"></i></span>
+      <span class="popover-boot-c up" style="height:21px;transform:translateY(-4px)"><i style="height:11px;animation-delay:100ms"></i></span>
+      <span class="popover-boot-c down" style="height:17px;transform:translateY(-3px)"><i style="height:8px;animation-delay:200ms"></i></span>
+      <span class="popover-boot-c up" style="height:25px;transform:translateY(-6px)"><i style="height:14px;animation-delay:300ms"></i></span>
+      <span class="popover-boot-c up" style="height:29px;transform:translateY(-9px)"><i style="height:16px;animation-delay:400ms"></i></span>
+    </div>
+    <div class="popover-boot-rail" aria-hidden="true"></div>
+    <div class="popover-boot-status">正在载入盘面简报…</div>
+  </div>
+</div>
 <div class="shell">
   <!-- Archival Masthead Header -->
   <header class="header">
     <div class="brand">
-      <span class="brand-name">AIStock<span class="brand-accent">4A</span></span>
+      <span class="brand-name" id="brandMasthead" aria-label="AIStock4A">AIStock<span class="brand-accent">4A</span></span>
       <span class="status-inline"><span class="status-dot" id="statusDot"></span><span class="status-text" id="statusText">连接中</span></span>
     </div>
     <div class="header-actions">
@@ -1556,6 +1741,7 @@
 
 <div class="toast" id="toast"></div>
 
+<script src="/static/auth.js"></script>
 <script>
 (function () {
   'use strict';
@@ -1610,13 +1796,72 @@
 
   let popoverVisible = true;
   let pendingLoads = 0;
+  let busyShowTimer = null;
   let toastTimer = null;
+  let lastIndexSig = {};
+  const CACHE_KEY = 'astock_popover_cache_v1:' + (location.host || 'local');
   const $ = (id) => document.getElementById(id);
+
+  function dismissPopoverBoot() {
+    const el = $('popoverBoot');
+    if (!el || el.dataset.done === '1') return;
+    el.dataset.done = '1';
+    el.classList.add('done');
+    setTimeout(() => {
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }, 240);
+  }
+
+  function savePopoverCache() {
+    try {
+      const payload = {
+        savedAt: Date.now(),
+        market: state.market,
+        sectors: state.sectors,
+      };
+      localStorage.setItem(CACHE_KEY, JSON.stringify(payload));
+    } catch (_) {}
+  }
+
+  function hydratePopoverCache() {
+    try {
+      const raw = localStorage.getItem(CACHE_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.savedAt || Date.now() - parsed.savedAt > 24 * 3600 * 1000) return false;
+      if (parsed.market) {
+        state.market = parsed.market;
+        state.loaded.market = true;
+      }
+      if (parsed.sectors) state.sectors = parsed.sectors;
+      return !!state.market;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function clearPopoverCache() {
+    try { localStorage.removeItem(CACHE_KEY); } catch (_) {}
+  }
 
   function setBusy(delta) {
     pendingLoads = Math.max(0, pendingLoads + delta);
     const bar = $('topProgress');
-    if (bar) bar.classList.toggle('active', pendingLoads > 0);
+    if (!bar) return;
+    if (pendingLoads > 0) {
+      if (!busyShowTimer && !bar.classList.contains('active')) {
+        busyShowTimer = setTimeout(() => {
+          busyShowTimer = null;
+          if (pendingLoads > 0) bar.classList.add('active');
+        }, 200);
+      }
+    } else {
+      if (busyShowTimer) {
+        clearTimeout(busyShowTimer);
+        busyShowTimer = null;
+      }
+      bar.classList.remove('active');
+    }
   }
 
   function esc(v) {
@@ -1810,6 +2055,7 @@
     let json = null;
     try { json = await resp.json(); } catch (_) {}
     if (!resp.ok) {
+      if (resp.status === 401) clearPopoverCache();
       const msg = (json && (json.detail || json.message)) || ('HTTP ' + resp.status);
       const err = new Error(msg);
       err.status = resp.status;
@@ -1965,14 +2211,18 @@
       }
       const st = idx.sub_confirmed || idx.sub || (idx.stage ? 'S' + idx.stage : '');
       const dir = Number(chg) > 0 ? 'is-up' : Number(chg) < 0 ? 'is-down' : '';
+      const sig = `${fmtNum(price, 2)}|${fmtPct(chg)}`;
+      const changed = lastIndexSig[idx.code] && lastIndexSig[idx.code] !== sig;
+      lastIndexSig[idx.code] = sig;
+      const tickCls = changed ? ' num-tick' : '';
       return `<div class="index-tile ${dir}" data-open="/?tab=market" title="${esc(idx.name)} ${esc(idx.stage_name || '')}">
         <div class="index-tile-top">
           <span class="index-tile-name">${esc(idx.name)}${liveTag ? '<span class="index-tile-live" title="盘中实时"></span>' : ''}</span>
           <span class="badge ${stageCls(idx.stage, st)}">${esc(st || '—')}</span>
         </div>
         <div class="index-tile-body">
-          <span class="index-tile-price num">${esc(fmtNum(price, 2))}</span>
-          <span class="index-tile-chg num ${chgCls(chg)}">${esc(fmtPct(chg))}</span>
+          <span class="index-tile-price num${tickCls}">${esc(fmtNum(price, 2))}</span>
+          <span class="index-tile-chg num ${chgCls(chg)}${tickCls}">${esc(fmtPct(chg))}</span>
         </div>
       </div>`;
     }).join('');
@@ -1983,7 +2233,7 @@
     const m = state.market;
     if (!m) {
       $('indexKpi').innerHTML = '';
-      $('stageChart').innerHTML = '<div class="empty">暂无大盘快照，可在「服务」页执行一次快速同步。</div>';
+      $('stageChart').innerHTML = '<div class="empty">暂无大盘快照，可前往「服务」执行一次快速同步</div>';
       $('topSectors').innerHTML = '';
       return;
     }
@@ -2063,7 +2313,7 @@
       const bs = s.board_stats || [];
       const mapName = { one: '首板', two: '2板', three: '3板', four: '4板', five_plus: '5板+' };
       if (!bs.length) {
-        $('boardChart').innerHTML = '<div class="empty" style="padding:10px 0">暂无当日连板梯队统计</div>';
+        $('boardChart').innerHTML = '<div class="empty" style="padding:10px 0">今日暂无连板梯队数据</div>';
       } else {
         const maxB = Math.max(...bs.map((b) => Number(b.stock_count) || 0), 1);
         const cols = `grid-template-columns:repeat(${bs.length},minmax(0,1fr))`;
@@ -2158,8 +2408,8 @@
       $('alertListCount').textContent = histItems.length + ' 条';
       if (!histItems.length) {
         const hint = st && st.state === 'standby'
-          ? '尚未配置 Webhook，后台巡检处于待机态；可点右上角「试扫」预览，或在设置中配置 Webhook。'
-          : '今日暂无盘中触发记录，可点「试扫」查看当前命中候选。';
+          ? '尚未配置 Webhook，后台巡检处于待机状态；可点击右上角「试扫」预览或前往设置配置'
+          : '今日暂无盘中触发记录，可点击右上角「试扫」预览当前命中候选';
         listEl.innerHTML = `<div class="empty">${esc(hint)}</div>`;
         return;
       }
@@ -2168,7 +2418,7 @@
       $('alertListTitle').textContent = '近 14 日站内信号';
       $('alertListCount').textContent = a14.length + ' 条';
       if (!a14.length) {
-        listEl.innerHTML = '<div class="empty">近 14 个自然日内无买卖点触发。</div>';
+        listEl.innerHTML = '<div class="empty">近 14 个自然日内暂无买卖点触发</div>';
         return;
       }
       listEl.innerHTML = a14.slice(0, 40).map((it) => {
@@ -2204,7 +2454,7 @@
       const items = rd.items || [];
       $('alertListCount').textContent = `${rd.phase_label || ''} · ${items.length} 只`;
       if (!items.length) {
-        listEl.innerHTML = '<div class="empty">当前无突破或临近突破标的。</div>';
+        listEl.innerHTML = '<div class="empty">当前暂无突破或临近突破标的</div>';
         return;
       }
       listEl.innerHTML = items.slice(0, 35).map((it) => {
@@ -2339,7 +2589,7 @@
       $('pfListTitle').textContent = '当前持仓';
       $('pfListCount').textContent = holds.length + ' 只';
       if (!holds.length) {
-        $('pfList').innerHTML = '<div class="empty">当前空仓，可切换到「自选」观察或前往网页录入持仓。</div>';
+        $('pfList').innerHTML = '<div class="empty">当前暂无持仓，可切换「自选」或前往网页录入</div>';
         return;
       }
       $('pfList').innerHTML = holds.map((r) => {
@@ -2387,7 +2637,7 @@
       $('pfListTitle').textContent = '自选股行情';
       $('pfListCount').textContent = watch.length + ' 只';
       if (!watch.length) {
-        $('pfList').innerHTML = '<div class="empty">暂无自选股，请在完整网页添加关注标的。</div>';
+        $('pfList').innerHTML = '<div class="empty">暂无自选股，可在完整网页添加关注标的</div>';
         return;
       }
       $('pfList').innerHTML = watch.map((r) => {
@@ -2455,7 +2705,7 @@
     $('newsCount').textContent = filtered.length > 40 ? `显示最新 40 / ${filtered.length}` : `${filtered.length} 条`;
     const listEl = $('newsList');
     if (!shownNews.length) {
-      listEl.innerHTML = '<div class="empty">当前筛选条件下暂无资讯简报。</div>';
+      listEl.innerHTML = '<div class="empty">当前筛选条件下暂无资讯</div>';
       return;
     }
     listEl.innerHTML = shownNews.map((it) => {
@@ -2577,7 +2827,7 @@
     const runs = (j && j.runs) || [];
     const jrEl = $('jobRunsList');
     if (!runs.length) {
-      jrEl.innerHTML = '<div class="empty" style="padding:10px">暂无调度执行记录</div>';
+      jrEl.innerHTML = '<div class="empty" style="padding:10px">暂无调度记录</div>';
     } else {
       jrEl.innerHTML = runs.slice(0, 6).map((r) => {
         const st = String(r.status || '');
@@ -2639,6 +2889,8 @@
       state.loaded.market = true;
       updateHeaderAndFooter();
       renderMarket();
+      savePopoverCache();
+      dismissPopoverBoot();
     } finally {
       setBusy(-1);
     }
@@ -2917,7 +3169,10 @@
   $('btnOpenLog').addEventListener('click', () => postNative('openLog'));
   $('btnOpenRepo').addEventListener('click', () => postNative('openRepo'));
   $('btnServerConfig').addEventListener('click', () => postNative('openServerConfig'));
-  $('btnLogout').addEventListener('click', () => postNative('logout'));
+  $('btnLogout').addEventListener('click', () => {
+    clearPopoverCache();
+    postNative('logout');
+  });
   $('btnRestart').addEventListener('click', () => {
     showToast('正在重启后台服务…');
     postNative('restartServer');
@@ -2938,6 +3193,7 @@
   };
 
   window.__onNativeAuth = function (payload) {
+    if (!payload) clearPopoverCache();
     if (window.AStockAuth && window.AStockAuth.syncFromNative) {
       window.AStockAuth.syncFromNative(payload || null);
     }
@@ -2945,6 +3201,9 @@
 
   window.__onPopoverOpen = function () {
     popoverVisible = true;
+    updateHeaderAndFooter();
+    applyNativePrefs();
+    updateAlertBadge();
     if (state.tab === 'alerts') postNative('clearUnread');
     refreshAll(false);
   };
@@ -2981,8 +3240,33 @@
     }
   } catch (_) {}
 
-  renderThemeIcon(document.documentElement.dataset.theme || 'dark');
+  // Brand masthead micro-shuffle on hover
+  (function initBrandShuffle() {
+    const el = $('brandMasthead');
+    if (!el) return;
+    const prefix = 'AIStock';
+    const suffix = '4A';
+    el.innerHTML =
+      Array.from(prefix).map((ch, i) => `<span class="brand-glyph" aria-hidden="true" style="animation-delay:${i * 18}ms">${ch}</span>`).join('') +
+      `<span class="brand-accent" aria-hidden="true">${Array.from(suffix).map((ch, i) => `<span class="brand-glyph" style="animation-delay:${(prefix.length + i) * 18}ms">${ch}</span>`).join('')}</span>`;
+    el.addEventListener('mouseenter', () => {
+      el.classList.remove('shuffling');
+      void el.offsetWidth;
+      el.classList.add('shuffling');
+    });
+  })();
+
+  const bootTheme = document.documentElement.dataset.theme || 'dark';
+  renderThemeIcon(bootTheme);
+  postNative('setTheme', { theme: bootTheme });
   updateHeaderAndFooter();
+  if (hydratePopoverCache()) {
+    renderMarket();
+    updateAlertBadge();
+    dismissPopoverBoot();
+  } else {
+    setTimeout(dismissPopoverBoot, 1400);
+  }
   postNative('ready');
   refreshAll(false);
 })();

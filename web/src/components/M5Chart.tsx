@@ -93,9 +93,9 @@ export function M5Chart({
   const cw = Math.max(3, ((W - PL - PR) / validBars.length) * 0.6);
 
   const legendItems: { color: string; text: string; dash: string }[] = [];
-  if (showPc && pc != null) legendItems.push({ color: '#94a3b8', text: `昨收 ${pc.toFixed(2)}`, dash: '6 3' });
-  if (hang != null) legendItems.push({ color: '#f59e0b', text: `挂单 ${hang.toFixed(2)}`, dash: '3 3' });
-  legendItems.push({ color: '#3b82f6', text: '10:00 决策', dash: '3 3' });
+  if (showPc && pc != null) legendItems.push({ color: 'var(--muted)', text: `昨收 ${pc.toFixed(2)}`, dash: '6 3' });
+  if (hang != null) legendItems.push({ color: 'var(--warn)', text: `挂单 ${hang.toFixed(2)}`, dash: '3 3' });
+  legendItems.push({ color: 'var(--accent)', text: '10:00 决策', dash: '3 3' });
 
   let lgX = PL + 2;
   const legendNodes = legendItems.map((it) => {
@@ -125,104 +125,106 @@ export function M5Chart({
   };
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto min-w-[420px] select-none" preserveAspectRatio="xMidYMid meet">
-      {legendNodes}
-      <text x={W - PR} y={14} textAnchor="end" fontSize={8.5} fill="var(--muted)">
-        右轴 较昨收
-      </text>
+    <div className="w-full overflow-x-auto">
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto min-w-[420px] select-none" preserveAspectRatio="xMidYMid meet">
+        {legendNodes}
+        <text x={W - PR} y={14} textAnchor="end" fontSize={8.5} fill="var(--muted)">
+          右轴 较昨收
+        </text>
 
-      {ticks.map((v) => {
-        const gy = y(v);
-        const pt = pctTxt(v);
-        return (
-          <g key={v}>
-            <line x1={PL} y1={gy} x2={W - PR} y2={gy} stroke="var(--line)" strokeWidth={0.6} strokeDasharray="2 4" />
-            <text x={PL - 6} y={gy + 3.2} textAnchor="end" fontSize={9.5} fill="var(--muted)">
-              {v.toFixed(2)}
-            </text>
-            {pt && (
-              <text x={W - PR + 6} y={gy + 3.2} fontSize={9.5} fill={pctCol(v)}>
-                {pt}
+        {ticks.map((v) => {
+          const gy = y(v);
+          const pt = pctTxt(v);
+          return (
+            <g key={v}>
+              <line x1={PL} y1={gy} x2={W - PR} y2={gy} stroke="var(--line)" strokeWidth={0.6} strokeDasharray="2 4" />
+              <text x={PL - 6} y={gy + 3.2} textAnchor="end" fontSize={9.5} fill="var(--muted)">
+                {v.toFixed(2)}
               </text>
-            )}
-          </g>
-        );
-      })}
+              {pt && (
+                <text x={W - PR + 6} y={gy + 3.2} fontSize={9.5} fill={pctCol(v)}>
+                  {pt}
+                </text>
+              )}
+            </g>
+          );
+        })}
 
-      {showPc && pc != null && (
-        <line x1={PL} y1={y(pc)} x2={W - PR} y2={y(pc)} stroke="#94a3b8" strokeWidth={1} strokeDasharray="6 3" opacity={0.9} />
-      )}
+        {showPc && pc != null && (
+          <line x1={PL} y1={y(pc)} x2={W - PR} y2={y(pc)} stroke="var(--muted)" strokeWidth={1} strokeDasharray="6 3" opacity={0.9} />
+        )}
 
-      {hang != null &&
-        (() => {
-          const hy = y(hang);
-          if (hy >= PT - 1 && hy <= PT + priceH + 1) {
+        {hang != null &&
+          (() => {
+            const hy = y(hang);
+            if (hy >= PT - 1 && hy <= PT + priceH + 1) {
+              return (
+                <>
+                  <line x1={PL} y1={hy} x2={W - PR} y2={hy} stroke="var(--warn)" strokeWidth={1} strokeDasharray="3 3" opacity={0.9} />
+                  {renderTag(`挂单 ${hang.toFixed(2)}`, W - PR - 4, hy - 4, 'end', 'var(--warn)')}
+                </>
+              );
+            }
+            return renderTag(
+              `挂单 ${hang.toFixed(2)} 在区间${hy < PT - 1 ? '上方' : '下方'}`,
+              W - PR - 4,
+              hy < PT - 1 ? PT + 9 : PT + priceH - 3,
+              'end',
+              'var(--warn)',
+            );
+          })()}
+
+        <line x1={PL} y1={PT + priceH + gap} x2={W - PR} y2={PT + priceH + gap} stroke="var(--line)" strokeWidth={0.6} />
+
+        {validBars.map((b, i) => {
+          const cx = x(i);
+          const up = b.c >= b.o;
+          const col = up ? UP : DOWN;
+          const bh = (vh * (b.v || 0)) / maxV;
+          const tip = `${b.time}  开${b.o.toFixed(2)} 收${b.c.toFixed(2)} 高${b.h.toFixed(2)} 低${b.l.toFixed(2)}\n涨跌 ${pctTxt(b.c) || '—'}  量 ${vTxt(b.v)}`;
+          return (
+            <g key={`${b.time}-${i}`}>
+              <title>{tip}</title>
+              <line x1={cx} y1={y(b.h)} x2={cx} y2={y(b.l)} stroke={col} strokeWidth={0.9} />
+              <rect
+                x={cx - cw / 2}
+                y={Math.min(y(b.o), y(b.c))}
+                width={cw}
+                height={Math.max(1, Math.abs(y(b.o) - y(b.c)))}
+                fill={up ? col : 'transparent'}
+                stroke={col}
+                strokeWidth={0.9}
+              />
+              <rect x={cx - cw / 2} y={vbase - bh} width={cw} height={bh} fill={col} opacity={0.55} />
+              {(i % 6 === 0 || i === validBars.length - 1) && (
+                <text x={cx} y={H - 5} textAnchor="middle" fontSize={9} fill="var(--muted)">
+                  {b.time}
+                </text>
+              )}
+            </g>
+          );
+        })}
+
+        <text x={PL - 6} y={vbase - 2} textAnchor="end" fontSize={8.5} fill="var(--muted)" opacity={0.75}>
+          量
+        </text>
+
+        {y(validBars[hiI].h) > PT + 13 && renderTag(validBars[hiI].h.toFixed(2), x(hiI), y(validBars[hiI].h) - 4, 'middle', pctCol(validBars[hiI].h))}
+        {y(validBars[loI].l) < PT + priceH - 12 && renderTag(validBars[loI].l.toFixed(2), x(loI), y(validBars[loI].l) + 10, 'middle', pctCol(validBars[loI].l))}
+
+        {di >= 0 &&
+          (() => {
+            const db = validBars[di];
+            const txt = `${db.time} ${db.c.toFixed(2)} ${pctTxt(db.c)}`;
+            const toRight = x(di) + 6 + txt.length * 6 < W - PR;
             return (
               <>
-                <line x1={PL} y1={hy} x2={W - PR} y2={hy} stroke="#f59e0b" strokeWidth={1} strokeDasharray="3 3" opacity={0.9} />
-                {renderTag(`挂单 ${hang.toFixed(2)}`, W - PR - 4, hy - 4, 'end', '#f59e0b')}
+                <line x1={x(di)} y1={PT} x2={x(di)} y2={vbase} stroke="var(--accent)" strokeWidth={1} strokeDasharray="3 3" />
+                {renderTag(txt, x(di) + (toRight ? 4 : -4), PT + 9, toRight ? 'start' : 'end', 'var(--accent)')}
               </>
             );
-          }
-          return renderTag(
-            `挂单 ${hang.toFixed(2)} 在区间${hy < PT - 1 ? '上方' : '下方'}`,
-            W - PR - 4,
-            hy < PT - 1 ? PT + 9 : PT + priceH - 3,
-            'end',
-            '#f59e0b',
-          );
-        })()}
-
-      <line x1={PL} y1={PT + priceH + gap} x2={W - PR} y2={PT + priceH + gap} stroke="var(--line)" strokeWidth={0.6} />
-
-      {validBars.map((b, i) => {
-        const cx = x(i);
-        const up = b.c >= b.o;
-        const col = up ? UP : DOWN;
-        const bh = (vh * (b.v || 0)) / maxV;
-        const tip = `${b.time}  开${b.o.toFixed(2)} 收${b.c.toFixed(2)} 高${b.h.toFixed(2)} 低${b.l.toFixed(2)}\n涨跌 ${pctTxt(b.c) || '—'}  量 ${vTxt(b.v)}`;
-        return (
-          <g key={`${b.time}-${i}`}>
-            <title>{tip}</title>
-            <line x1={cx} y1={y(b.h)} x2={cx} y2={y(b.l)} stroke={col} strokeWidth={0.9} />
-            <rect
-              x={cx - cw / 2}
-              y={Math.min(y(b.o), y(b.c))}
-              width={cw}
-              height={Math.max(1, Math.abs(y(b.o) - y(b.c)))}
-              fill={up ? col : 'transparent'}
-              stroke={col}
-              strokeWidth={0.9}
-            />
-            <rect x={cx - cw / 2} y={vbase - bh} width={cw} height={bh} fill={col} opacity={0.55} />
-            {(i % 6 === 0 || i === validBars.length - 1) && (
-              <text x={cx} y={H - 5} textAnchor="middle" fontSize={9} fill="var(--muted)">
-                {b.time}
-              </text>
-            )}
-          </g>
-        );
-      })}
-
-      <text x={PL - 6} y={vbase - 2} textAnchor="end" fontSize={8.5} fill="var(--muted)" opacity={0.75}>
-        量
-      </text>
-
-      {y(validBars[hiI].h) > PT + 13 && renderTag(validBars[hiI].h.toFixed(2), x(hiI), y(validBars[hiI].h) - 4, 'middle', pctCol(validBars[hiI].h))}
-      {y(validBars[loI].l) < PT + priceH - 12 && renderTag(validBars[loI].l.toFixed(2), x(loI), y(validBars[loI].l) + 10, 'middle', pctCol(validBars[loI].l))}
-
-      {di >= 0 &&
-        (() => {
-          const db = validBars[di];
-          const txt = `${db.time} ${db.c.toFixed(2)} ${pctTxt(db.c)}`;
-          const toRight = x(di) + 6 + txt.length * 6 < W - PR;
-          return (
-            <>
-              <line x1={x(di)} y1={PT} x2={x(di)} y2={vbase} stroke="#3b82f6" strokeWidth={1} strokeDasharray="3 3" />
-              {renderTag(txt, x(di) + (toRight ? 4 : -4), PT + 9, toRight ? 'start' : 'end', '#3b82f6')}
-            </>
-          );
-        })()}
-    </svg>
+          })()}
+      </svg>
+    </div>
   );
 }
