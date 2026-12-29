@@ -19,7 +19,8 @@
   const toggle = active => `aria-pressed="${active}"`;
   const pending = stage => ['关联待核','风险','撤销'].includes(stage);
   const sample = e => e.kind==='sample';
-  const chip = e => `<span class="tag ${pending(e.stage)?'warn':''}">${esc(e.stage)}</span>`;
+  const chip = e => `<span class="tag ${pending(e.stage)?'warn':''}">${e.grade && e.grade!=='风险'?esc(e.grade)+' · ':''}${esc(e.stage)}</span>`;
+  let poll;
   function group(records) {
     const map = new Map();
     for (const e of records) {
@@ -44,7 +45,7 @@
     setBusy(!!action);
     $('error').hidden=true;
     if (action==='sync') {
-      $('notice').textContent='正在联网同步最新收盘日线、公告与公开主题资讯，约需 20–40 秒，请稍候…';
+      $('notice').textContent='正在检索行业资讯并核对公告原文…';
     }
     const url='/api/industry-watch'+(action?'/'+action:data.day?'?day='+encodeURIComponent(data.day):'');
     try {
@@ -68,6 +69,10 @@
         : action==='verify' ? (model.result?'已保留复核记录。':'相同证据已归档。')
         : action==='topic' ? '订阅已更新。历史原稿保持不变。' : '';
       render();
+      if (poll) clearTimeout(poll);
+      if (model.topics.some(t=>t.initializing)) {
+        poll=setTimeout(()=>request(),5000);
+      }
       if (action==='freeze' || data.day !== undefined) daily();
     } catch (e) {
       const error=$('modal').open ? $('error') : $('notice');
@@ -81,6 +86,9 @@
     const all=latest.filter(e=>t.links.includes(e.link));
     const groups=group(all);
     const count=groups.filter(g=>g.code).length;
+    const run=model.runs.find(r=>r.key===key);
+    const grades=['A 商业进展','B 业务或研发','C 观察','风险'].map(label=>
+      label+' '+all.filter(e=>e.grade===label.split(' ')[0]).length).join(' · ');
     $('themes').innerHTML=model.topics.map(v=>btn('select',esc(v.name)+(v.active?'':' · 暂停'),
       `data-key="${esc(v.key)}" ${toggle(key===v.key)}`)).join('')+btn('new','＋ 新主题');
     const links=['',...t.links];
@@ -88,7 +96,11 @@
     $('map').innerHTML=`<div class="row"><p class="thesis">${esc(t.thesis)}</p>
       ${btn('edit','管理订阅')}</div>
       <p class="minor">${t.months} 个月 · ${!model.started?'初始样本，整理资讯后开始留存':t.active?'追踪中':'已暂停'} · ${count} 家 A 股 · ${esc(t.routes.join(' / '))}</p>
-      ${model.started&&t.active?`<p class="minor ${t.review<=model.now.slice(0,10)?'warn':''}">复核日 ${date(t.review)} · 观察至 ${date(t.until)} ${t.review<=model.now.slice(0,10)?' · 已到复核节点，请在管理订阅中记录结论':''}</p>`:''}
+      ${t.active?`<p class="minor">${esc(model.schedule?.message)} ${t.initializing?'· 正在检索公司和核对首批公告…':''}
+        ${run?' · 上次更新 '+date(run.seen):''}</p>
+        <p class="minor">自动档案 · ${grades}</p>
+        ${run?.checked!=null?`<p class="minor">本轮核对 ${run.checked} 份公告 · 新发现 ${run.discovered} 家 · 更新 ${run.changes} 家</p>`:''}
+        ${run?.gaps?.length?`<p class="minor warn">${esc(run.gaps.slice(0,3).join(' · '))}</p>`:''}`:''}
       <div class="chain" aria-label="筛选环节">${links.map((link,i)=>{
         const n=link?group(all.filter(e=>e.link===link)).length:groups.length;
         return btn('filter',`<i aria-hidden="true"></i>${esc(link||'全部')} <b>${n}</b>`,
@@ -116,13 +128,12 @@
       const cb=g.code?`<input type="checkbox" data-code="${esc(g.code)}" aria-label="比对 ${esc(g.name)}" ${checked.has(g.code)?'checked':''}>`:'';
       return row+cb+btn('pick',`<span><strong>${esc(g.name)}</strong><small>${esc(g.code||'海外观察')}</small></span>
         <span class="meta">${e?chip(e):'待核实'}<small>${esc([...new Set(g.items.map(x=>x.link))].join(' / ')||'固定关注')}</small></span>`,attr)+'</div>';
-    }).join('') || `<p class="blank">${newsMode?'暂无线索。可整理本地资讯或录入公告。':'此环节暂无档案，可录入有出处的公司。'}</p>`;
+    }).join('') || `<p class="blank">${newsMode?'暂无线索。':'此环节暂无档案，采集后自动归档匹配的公司。'}</p>`;
     $('list').scrollTop=listY;
     drawFoot();
     $('detail').innerHTML=active ? (newsMode?newsDetail(active):company(active,records)) :
       `<h2>${esc(choice||t.name)}</h2><p class="bodytext">${esc(t.checkpoints)}</p>
        <p class="next">待核线索不会自动升级为订单或次日候选。</p>`;
-    const run=model.runs.find(r=>r.key===key);
     $('history').innerHTML=`<p class="bodytext">${run?date(run.seen)+' · '+esc(run.source)+' · 检查 '+run.scanned+' 条 · 新增 '+run.accepted+' 条 · 无效 '+run.invalid+' 条 · '+(run.healthy?'来源已检查':'主题来源未齐'):'未运行独立采集。可先整理本地资讯。'}</p>
       <p>${esc(run?.gaps.join(' · '))}</p>
       <p>月度复核 · ${esc(t.checkpoints)}</p>`+
@@ -151,7 +162,7 @@
       return `<article class="record">
         <div class="row">${chip(e)}<b>${esc(e.product)}</b><span class="minor">${esc(e.route)}</span></div>
         <p class="fact">${esc(e.fact)}</p>
-        <p class="minor">${sample(e)?'历史披露':'人工核实'} · ${date(e.published)} · ${external(e.url)}</p>
+        <p class="minor">${e.kind==='auto'?'自动分级 · '+esc(e.source):sample(e)?'历史披露':'人工核实'} · ${date(e.published)} · ${external(e.url)}</p>
         ${pairs([['影响路径',e.effect],['失效风险',e.risk]])}
         <div class="next"><strong>下一步</strong>${esc(e.check)} ${esc(e.due)}</div>
         <details><summary>项目资料与证据沿革 · ${versions.length} 版</summary>
@@ -189,14 +200,18 @@
   const submit=label=>`<div class="wide"><button type="submit" class="primary">${label}</button></div>`;
   const groups=['links','routes','keywords','exclude','pins','ignored'];
   function edit(create) {
-    const t=create?{links:['上游','中游','下游'],months:24,active:true}:topic();
-    open(create?'新增追踪主题':'管理订阅',`<form id="topicForm" data-create="${create}">
+    if (create) return open('新增追踪主题',`<form id="topicForm" data-create="true">
+      <label class="wide">行业名称<input name="name" placeholder="例如 液冷、人形机器人" maxlength="36" required autofocus></label>
+      <p class="wide">保存后立即检索公司和公告。A 级为商业进展，B 级为业务或研发，C 级仅作观察。</p>
+      <p class="wide minor">${esc(model.schedule?.message)}</p>${submit('开始追踪')}</form>`);
+    const t=topic();
+    open('管理订阅',`<form id="topicForm" data-create="false">
       ${field('name','主题名称',t.name)}${field('months','观察月数',t.months,'number')}
       ${field('thesis','看好的理由',t.thesis,'area')}
       ${field('checkpoints','每月要验证什么',t.checkpoints||'复核客户验证、订单与回款','area')}
       <small class="wide">多项用逗号分隔。固定公司仅用于发现线索。移除环节将隐藏该环节档案，恢复同名环节即可查看。</small>
       ${groups.map((f,i)=>field(f,['产业链环节','技术路线','检索词，默认主题名称','容易混淆的词','固定公司，如 sz300450','排除公司，如 sz300450'][i],t[f]?.join('，'),'text',f==='links')).join('')}
-      ${field('reason','调整理由',create?'新增研究主题':'')}
+      ${field('reason','调整理由','调整订阅')}
       <label><input name="active" type="checkbox" ${t.active?'checked':''}> 启用追踪</label>
       ${submit('保存订阅')}</form>`);
   }
@@ -276,7 +291,8 @@
     event.preventDefault();
     const form=event.target, data=Object.fromEntries(new FormData(form));
     if (form.id==='topicForm') {
-      if (form.dataset.create!=='true') Object.assign(data,{key,id:topic().id});
+      if (form.dataset.create==='true') return request('topic',{name:data.name.trim()});
+      Object.assign(data,{key,id:topic().id});
       for (const k of groups) data[k]=data[k].split(/[,，、\n]/).map(x=>x.trim()).filter(Boolean);
       if (!data.keywords.length) data.keywords=[data.name];
       data.months=Number(data.months); data.active=!!data.active;

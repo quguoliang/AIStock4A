@@ -120,7 +120,18 @@ class IndustryWatch(unittest.TestCase):
         self.assertGreaterEqual(len(solid_pool), 22)
         self.assertIn("sh601238", solid_pool)
         self.assertIn("sh603906", solid_pool)
-        self.assertGreaterEqual(len(dc_pool), 17)
+        # 监控覆盖与直接证据分开验收。备电和服务器业务不能替代 800V 证据。
+        self.assertEqual(len(info["result"][POWER]["codes"]), 23)
+        self.assertEqual(dc_pool, {
+            "sz002364", "sz002518", "sz002335", "sh688676", "sz300274", "sz002922",
+            "sh688208", "sh603050", "sz301031", "sz002851", "sz300593",
+        })
+        by_code = {e["code"]: e for e in info["evidence"]}
+        self.assertEqual(by_code["sz002594"]["stage"], "研发")
+        self.assertEqual(by_code["sz300750"]["stage"], "研发")
+        self.assertNotIn("2027", by_code["sz300750"]["fact"])
+        self.assertEqual(by_code["sz002733"]["stage"], "关联待核")
+        self.assertIn("800A", by_code["sz002706"]["fact"])
         self.assertIn("sh688676", dc_pool)
         self.assertIn("sz301031", dc_pool)
         self.assertIn("sh688208", dc_pool)

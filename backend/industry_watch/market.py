@@ -6,8 +6,9 @@ import json
 import math
 from pathlib import Path
 from statistics import mean
+from uuid import uuid4
 
-from scheduler.calendar import CN_TZ
+from scheduler.calendar import CN_TZ, prev_trading_day
 from .archive import read, stamp, time_cn
 
 
@@ -42,12 +43,24 @@ def quote_cache_path(root, day):
 
 
 def save_quotes(root, day, payload):
-    path = quote_cache_path(root, day)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    # 每批独立落盘，跨进程、跨订阅均不做共享文件的读改写。保留旧版单文件。
+    folder = quote_cache_path(root, day).with_suffix("")
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{uuid4().hex}.json"
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(path)
+    try:
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
     return path
+
+
+def _quote_versions(root, day, at):
+    path = quote_cache_path(root, day)
+    docs = (read(p) for p in [path, *sorted(path.with_suffix("").glob("*.json"))])
+    return sorted((d for d in docs if _post_close_cache(d, day, at)),
+                  key=lambda d: time_cn(d["generated_at"]), reverse=True)
 
 
 def _sector_lookup(root):
@@ -66,11 +79,9 @@ def _sector_lookup(root):
     return mapping
 
 
-def _bar_change(bars, offset):
-    if len(bars) <= offset:
-        return None
-    prev = bars[-1 - offset].get("close")
-    cur = bars[-1].get("close")
+def _bar_change(prices, dates, offset):
+    prev = prices.get(dates[offset])
+    cur = prices.get(dates[0])
     if number(prev) and number(cur) and prev > 0 and cur > 0:
         return round((cur / prev - 1) * 100, 4)
     return None
@@ -84,15 +95,24 @@ def fetch_closed_quotes(provider, codes, day, root, now, names=None):
     bars_map = provider.stock_bars_batch(["sh000300"] + target_codes, limit=25, end=day, fq="qfq") or {}
     sector_map = _sector_lookup(root)
     names = names or {}
-    idx_bars = [b for b in (bars_map.get("sh000300") or []) if b.get("date") <= day]
-    idx_ok = bool(idx_bars and idx_bars[-1].get("date") == day)
+    # 停牌或数据缺行时不能用更早的第 N 根 K 线冒充第 N 个交易日。
+    trading_day = date.fromisoformat(day)
+    dates = [day]
+    for _ in range(20):
+        trading_day = prev_trading_day(trading_day, Path(root) / "calendar" / "holidays.json")
+        dates.append(trading_day.isoformat())
+
+    def closes(code):
+        return {b["date"]: b.get("close") for b in bars_map.get(code) or []
+                if isinstance(b, dict) and b.get("date") in dates
+                and (b.get("volume") is None or (number(b["volume"]) and b["volume"] > 0))}
+
+    index = closes("sh000300")
     stocks = {}
     for code in target_codes:
-        bars = [b for b in (bars_map.get(code) or []) if b.get("date") <= day]
-        if not bars or bars[-1].get("date") != day:
-            continue
-        close = bars[-1].get("close")
-        chg = _bar_change(bars, 1)
+        prices = closes(code)
+        close = prices.get(day)
+        chg = _bar_change(prices, dates, 1)
         if not number(close) or close <= 0 or not number(chg):
             continue
         sec_name, sector = sector_map.get(code, ("", None))
@@ -103,18 +123,19 @@ def fetch_closed_quotes(provider, codes, day, root, now, names=None):
             industry=None,
             close=round(float(close), 4),
             chg=chg,
-            chg5=_bar_change(bars, 5),
-            chg20=_bar_change(bars, 20),
+            chg5=_bar_change(prices, dates, 5),
+            chg20=_bar_change(prices, dates, 20),
         )
-    if not stocks and not idx_ok:
+    if not stocks and not number(index.get(day)):
         return None
     payload = dict(
         date=day,
-        generated_at=stamp(now),
+        # 收到日线之后再取时间，跨过截止点的请求不得倒签。
+        generated_at=stamp(now() if callable(now) else now),
         source=getattr(provider, "__name__", "provider"),
-        index=_bar_change(idx_bars, 1) if idx_ok else None,
-        index5=_bar_change(idx_bars, 5) if idx_ok else None,
-        index20=_bar_change(idx_bars, 20) if idx_ok else None,
+        index=_bar_change(index, dates, 1),
+        index5=_bar_change(index, dates, 5),
+        index20=_bar_change(index, dates, 20),
         stocks=stocks,
     )
     save_quotes(root, day, payload)
@@ -160,13 +181,9 @@ def quotes(root, codes, day, previous, at):
                     chg20=m.get("chg20") if number(m.get("chg20")) else None,
                 )
 
-    # 若全局快照未更新、有成分缺口或缺少 5/20 日参考涨幅，用行业追踪独立收盘日线缓存补齐
-    need_cache = (not result["ready"] or bool(codes.difference(result["stocks"]))
-                  or result["index5"] is None or result["index20"] is None
-                  or any(s.get("chg5") is None or s.get("chg20") is None for s in result["stocks"].values()))
-    if need_cache:
-        cached = read(quote_cache_path(root, day))
-        if _post_close_cache(cached, day, at):
+    # 主站快照优先，其次按证券选取截止前的最新有效行情。
+    for cached in _quote_versions(root, day, at):
+        if isinstance(cached.get("stocks"), dict):
             result["date"] = day
             result["ready"] = True
             if result["index"] is None and number(cached.get("index")):
@@ -180,6 +197,8 @@ def quotes(root, codes, day, previous, at):
                     continue
                 if code in result["stocks"]:
                     existing = result["stocks"][code]
+                    if row.get("close") != existing["close"]:
+                        continue
                     if existing.get("chg5") is None and number(row.get("chg5")):
                         existing["chg5"] = row["chg5"]
                     if existing.get("chg20") is None and number(row.get("chg20")):
@@ -200,7 +219,11 @@ def quotes(root, codes, day, previous, at):
 def pool(topic, evidence):
     if not topic or not topic["active"]:
         return set()
+    blocked = {e["code"] for e in evidence if e["topic"] == topic["key"]
+               and e.get("kind") == "auto" and e["stage"] == "风险"}
     return {e["code"] for e in evidence if e["topic"] == topic["key"] and e["code"]
+            and e["code"] not in blocked
+            and (e.get("kind") != "auto" or e.get("grade") in ("A", "B"))
             and e["stage"] not in ("关联待核", "撤销", "风险")
             and e["code"] not in topic["ignored"] and e["link"] in topic["links"]}
 
@@ -235,7 +258,8 @@ def metrics(codes, market, pool_mode="prior_day"):
 
 def compound(history):
     def change(size, key):
-        series = [d.get(key) for d in history[:size]]
+        series = [d.get(key) if d.get("pool_mode") != "initial_reference" else None
+                  for d in history[:size]]
         if len(series) == size and all(number(n) for n in series):
             return round((math.prod(1 + n / 100 for n in series) - 1) * 100, 3)
     return {str(n): {k: change(n, k) for k in ("mean", "index", "industry")} for n in (5, 20)}

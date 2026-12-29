@@ -1,4 +1,4 @@
-"""提供本地归档、人工复核、预览与受鉴权的联网同步接口，无自动调度与消息投递。"""
+"""提供按账户隔离的订阅、后台首轮核验、联网同步和预览。"""
 from __future__ import annotations
 
 import os
@@ -7,9 +7,10 @@ import threading
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
+from starlette.background import BackgroundTask
 
 from data_paths import DATA_PATH
-from .collect import public_topic_search
+from .runner import Busy, first_scan, live_options as _live_sync_options, sync_lock
 from .service import board
 
 router = APIRouter(prefix="/api/industry-watch", tags=["行业追踪"])
@@ -26,15 +27,23 @@ def _owner_lock(owner: str) -> threading.Lock:
         return lock
 
 
-def _live_sync_options() -> dict:
-    provider = None
+def schedule_status():
+    from scheduler.api import _holder
+    scheduler = _holder.get("scheduler")
+    state = dict(enabled=False, time="19:10", message="每日调度未运行")
     try:
-        from datasource import hithink
-        if hithink.available():
-            provider = hithink
+        if scheduler and scheduler.backend.running:
+            if scheduler.dry_run:
+                state["message"] = "调度处于演练模式，不会自动联网"
+            else:
+                for job in scheduler.backend.list():
+                    if job["id"] == "industry_watch":
+                        state.update(enabled=True, message="每天 19:10 自动追踪（北京时间）",
+                                     next_run_at=job.get("next_run_at"))
+                        break
     except Exception:
-        provider = None
-    return dict(provider=provider, web_search=public_topic_search, fetch_quotes=bool(provider))
+        state["message"] = "调度状态不可用"
+    return state
 
 
 def handle(request, action, data):
@@ -53,10 +62,17 @@ def handle(request, action, data):
             return JSONResponse({"message": "联网同步正在进行中，请稍候"}, 409, headers=headers)
     try:
         if action == "sync":
-            payload = board(DATA_PATH, owner, "collect", data, **_live_sync_options())
+            with sync_lock(DATA_PATH, owner):
+                payload = board(DATA_PATH, owner, "collect", data, **_live_sync_options())
         else:
             payload = board(DATA_PATH, owner, action, data)
-        return JSONResponse(payload, headers=headers)
+        background = None
+        payload["schedule"] = schedule_status()
+        if action == "topic" and not data.get("key") and data.get("active", True):
+            background = BackgroundTask(first_scan, DATA_PATH, owner, payload["result"])
+        return JSONResponse(payload, headers=headers, background=background)
+    except Busy:
+        return JSONResponse({"message": "自动追踪正在进行中，请稍候"}, 409, headers=headers)
     except (ValueError, TypeError, OverflowError) as exc:
         return JSONResponse({"message": str(exc) if isinstance(exc, ValueError) else "参数格式错误"},
                             400, headers=headers)

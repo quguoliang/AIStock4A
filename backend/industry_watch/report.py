@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 from datetime import datetime, time, timedelta
+import re
 
 from scheduler import calendar
 from .archive import COMMERCIAL, DANGER, append, read, rows, stamp, topics
-from .collect import members
+from .collect import members, norm, off_topic, risk_text, statement
 from .market import compound, metrics, pool, quotes
 
 
@@ -129,6 +130,71 @@ def _observe_heading(report):
     return f'次日条件观察 · {report["next"]}'
 
 
+_MARKET_NEWS = re.compile(r"涨停|跌停|连板|涨超|跌超|盘初|盘中|早盘|午报|领涨|领跌|逆势涨|[0-9一二三四五]+板")
+_FUND_NEWS = re.compile("ETF|投资工具", re.I)
+_PROGRESS = re.compile(r"制备|中试|送样|验证|认证|量产|交付|融资|招标|中标|签约|订单|导入|研发|投产|发布")
+_STATEMENT = re.compile(r"互动平台|投资者关系|公司回复|公司回答|公司表示|答疑室|公告称")
+
+
+def _headline(e, tracked):
+    title = e["title"]
+    content = title + " " + e["summary"]
+    issuer = next((v["code"] for v in e.get("companies", [])
+                   if v["code"] in tracked and v.get("name") and v["name"] in title), None)
+    official = e.get("channel") == "news_notices"
+    response = _STATEMENT.search(content)
+    # 旧库可能只因提问中的“尚未”被标记。正文排序用答复复判，
+    # 原始风险、复核和候选拦截仍按归档记录处理。
+    risk = e["risk"] and DANGER.search(risk_text(title + " " + statement(e["summary"])))
+    if risk or e["version"] > 1 or e.get("late"):
+        return 6, ("revision", e["id"])
+    if official:
+        return 5, ("notice", e["url"])
+    if _FUND_NEWS.search(title):
+        return -1, ("fund", e["published"][:10])
+    if _MARKET_NEWS.search(title):
+        return 0, ("market", e["published"][:10])
+    if issuer and (response or _PROGRESS.search(title)):
+        return 4, ("issuer", issuer)
+    if e["hit"] in ("数据中心电压线索", "混合场景待核"):
+        return 3, ("issuer", issuer) if issuer else ("voltage", norm(title))
+    if _PROGRESS.search(title):
+        amount = re.search(r"(\d+(?:\.\d+)?)亿元.*?(pre-?ipo|[A-Z]\+?轮)", title, re.I)
+        firm = re.search(r"[\u4e00-\u9fff]{2,5}(?:新能源|科技|电子|电气)", content)
+        if amount and firm and "融资" in title:
+            return 2, ("financing", firm[0], amount[1], norm(amount[2]), e["published"][:7])
+        return 2, ("progress", norm(title))
+    return 1, ("other", issuer or norm(title))
+
+
+def _digest(events, tracked, used, limit=5):
+    """预览有限版面优先留给公告与公司进展，不丢弃明细或合并风险。"""
+    ranked = [(e, *_headline(e, tracked)) for e in events]
+    ranked.sort(key=lambda x: (x[1], x[1] == 0 and "概念" in x[0]["title"]
+                               and bool(x[0]["summary"]), x[0]["published"]), reverse=True)
+    selected = []
+    for event, priority, group in ranked:
+        if group in used or priority < 0:
+            continue
+        used.add(group)
+        selected.append(event)
+        if len(selected) == limit:
+            break
+    return selected
+
+
+def _summary(e):
+    summary = statement(e["summary"])
+    if not summary or norm(summary) == norm(e["title"]):
+        return ""
+    sentences = [s.strip() for s in re.split(r"(?<=[。！？])", summary) if s.strip()]
+    # 优先保留进度的限制条件，尤其是“仍需验证”等容易被截掉的后半句。
+    key = next((s for s in sentences if re.search("仍需|尚未|待验证|仍有差距|中试阶段|客户导入", s)), sentences[0])
+    if norm(key) in norm(e["title"]):
+        return ""
+    return " · " + key[:100] + ("…" if len(key) > 100 else "")
+
+
 def preview(report):
     session = report.get("session", "盘后")
     market_day = report.get("market_day") or report["day"]
@@ -152,6 +218,9 @@ def preview(report):
             coverage = "等待前一日名单"
         lines.append("")
         lines.append(f'【{r["name"]}】 等权 {pct(m["mean"])} · {breadth} · {coverage}')
+        if r.get("monitored") and r["monitored"] != r["eligible"]:
+            lines.append(f'当前监控 {r["monitored"]} 家 · 有直接依据 {r["eligible"]} 家'
+                         f' · 其余 {r["monitored"] - r["eligible"]} 家仅跟踪')
         w5, w20 = m["windows"]["5"]["mean"], m["windows"]["20"]["mean"]
         ref = m.get("ref_windows") or {}
         if initial and w5 is None and (ref.get("5", {}).get("mean") is not None or ref.get("20", {}).get("mean") is not None):
@@ -170,21 +239,22 @@ def preview(report):
             )
         if m["leader"]:
             lchg = f' {pct(m["leader_chg"])}' if m.get("leader_chg") is not None else ""
-            lines.append(f'涨幅居首 {m["leader"]}{lchg} · 剔除后 {pct(m["ex_leader"])}')
+            lead = "跌幅最小" if (m.get("leader_chg") or 0) < 0 else "涨幅居首"
+            lines.append(f'{lead} {m["leader"]}{lchg} · 剔除后 {pct(m["ex_leader"])}')
         if r["gaps"]:
             lines.append("暂停候选 · " + "，".join(r["gaps"]))
         for e in r["updates"][:3]:
             lines.extend([
-                f'{"迟到 · " if e["late"] else ""}{e["name"]} · {e["previous"] or "首次核实"} → {e["stage"]} · {e["fact"][:100]}',
+                f'{"迟到 · " if e["late"] else ""}{e["name"]} · {e.get("grade") or e["previous"] or "首次核实"} → {e["stage"]} · {e["fact"][:100]}',
                 f'传导 · {e["effect"]}  待查 · {e["check"]}',
                 e["url"],
             ])
-        for e in r["news"][:5]:
+        for e in r.get("headlines", r["news"][:5]):
             tag = "迟到待核" if e["late"] else "更正待核" if e["version"] > 1 else e.get("hit") or "待核"
-            lines.extend([f'{tag} · {e["published"][:10]} · {e["title"][:90]} · {e["summary"][:80]}', e["url"]])
+            lines.extend([f'{tag} · {e["published"][:10]} · {e["title"][:90]}{_summary(e)}', e["url"]])
         for e in (r.get("recent_news") or [])[:5]:
             tag = f'首跑回看 · {e.get("hit") or "待核"}'
-            lines.extend([f'{tag} · {e["published"][:10]} · {e["title"][:90]} · {e["summary"][:80]}', e["url"]])
+            lines.extend([f'{tag} · {e["published"][:10]} · {e["title"][:90]}{_summary(e)}', e["url"]])
         if not r["updates"] and not r["news"] and not r.get("recent_news"):
             lines.append("本次未收录新增事实。")
         lines.append("下一步 · " + r["checkpoints"])
@@ -221,56 +291,70 @@ def build(db, root, now, freeze=False):
     active = {k: t for k, t in topics(db, at).items() if t["active"]}
     if freeze and (now < cutoff or not covered or not active):
         raise ValueError("仅在日历覆盖的交易日 20:00 后归档截止前已启用的主题")
-    before = topics(db, since)
-    universe = list(rows(db, "evidence", since, latest=True))
+    # 新闻以报告期为准，收益的名单和历史窗口都只跟实际收盘日走。
+    roster_at = close_at(market_prev)
+    before = topics(db, roster_at)
+    universe = list(rows(db, "evidence", roster_at, latest=True))
     evidence = list(rows(db, "evidence", at, latest=True))
-    news = list(rows(db, "news", at, latest=True))
+    news = [e for e in rows(db, "news", at, latest=True) if not off_topic(e)]
     reviewed = {e.get("source_id") for e in rows(db, "evidence", at)}
     runs = {r["key"]: r for r in rows(db, "run", at, latest=True)}
     pools = {k: pool(before.get(k), universe) for k in active}
     current_pools = {k: pool(t, evidence) for k, t in active.items()}
     codes = set.union(set(), *pools.values(), *current_pools.values())
     market = quotes(root, codes, market_day.isoformat(), market_prev.isoformat(), at)
+    def archived_markets(trading_day):
+        iso = trading_day.isoformat()
+        record = next(rows(db, "daily", at, key=iso), None)
+        if not record:
+            return {}
+        original = record["report"]
+        if original.get("market_day", original["day"]) != iso:
+            return {}
+        return {t["key"]: t["market"] for t in original["topics"]}
+
+    # 周末、次日开盘前及盘中沿用上次封存的收盘记录，禁止再把它复合一次。
+    closed = archived_markets(market_day) if market_day != day else {}
     history = []
-    cursor = previous
+    cursor = market_prev
     for _ in range(19):
-        past = next(rows(db, "daily", key=cursor.isoformat()), None)
+        past = archived_markets(cursor)
         if not past:
             break
-        history.append({t["key"]: t["market"] for t in past["report"]["topics"]})
+        history.append(past)
         cursor = calendar.prev_trading_day(cursor, cal)
 
-    recent_floor = (market_day - timedelta(days=7)).isoformat()
+    recent_floor = (at.date() - timedelta(days=6)).isoformat()
     reports = []
     for k, t in active.items():
-        if pools[k]:
+        if k in closed:
+            stats = dict(closed[k])
+        elif pools[k]:
             stats = metrics(pools[k], market, pool_mode="prior_day")
         else:
             stats = metrics(current_pools[k], market, pool_mode="initial_reference")
         stats["windows"] = compound([stats] + [h.get(k, {}) for h in history])
         updates = [e for e in evidence if e["topic"] == k and visible(e, since, t["created"])
+                   and e.get("grade") != "C"
                    and e["code"] not in t["ignored"] and e["link"] in t["links"]]
         tracked = set(members(db, t, at))
 
-        def _clue_rank(e):
-            direct = e.get("hit") in ("公司风险", "数据中心电压线索", "混合场景待核")
-            in_pool = bool(tracked.intersection(e.get("codes") or ()))
-            return (1 if (direct or in_pool) else 0, e["published"])
-
         fresh = [e for e in news if e["topic"] == k and visible(e, since, t["created"])
                  and e["id"] not in reviewed and (not e["codes"] or set(e["codes"]).difference(t["ignored"]))]
-        fresh.sort(key=_clue_rank, reverse=True)
+        fresh.sort(key=lambda e: e["published"], reverse=True)
+        used = set()
+        headlines = _digest(fresh, tracked, used)
         fresh_ids = {e["id"] for e in fresh}
         recent_news = []
         if not pools[k] and t["created"] > stamp(since):
             recent_news = [
                 e for e in news
                 if e["topic"] == k and e["id"] not in reviewed and e["id"] not in fresh_ids
+                and e["hit"] != "公司风险"
                 and e["published"][:10] >= recent_floor and e["published"] <= stamp(since)
                 and (not e["codes"] or set(e["codes"]).difference(t["ignored"]))
             ]
-            recent_news.sort(key=_clue_rank, reverse=True)
-            recent_news = recent_news[:5]
+            recent_news = _digest(recent_news, tracked, used, limit=3)
         ongoing = [e for e in evidence if e["topic"] == k and e["code"] not in t["ignored"]
                    and e["link"] in t["links"]]
         unresolved = [e for e in news if e["topic"] == k and e["risk"] and e["id"] not in reviewed
@@ -307,7 +391,8 @@ def build(db, root, now, freeze=False):
             analysis.append(opportunity(e, market["stocks"].get(e["code"]), blockers, key, observe_day.isoformat()))
         reports.append(dict(
             key=k, name=t["name"], market=stats, gaps=gaps,
-            news=fresh, recent_news=recent_news, updates=updates,
+            monitored=len(tracked), eligible=len(current_pools[k]),
+            news=fresh, headlines=headlines, recent_news=recent_news, updates=updates,
             risks=risks, analysis=analysis, checkpoints=t["checkpoints"],
         ))
     status = "已归档" if freeze else {

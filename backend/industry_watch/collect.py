@@ -1,4 +1,4 @@
-"""独立主题检索。网页只允许读取已落盘的新闻，显式 CLI 才能访问资讯源。"""
+"""独立主题检索。自动同步和手动联网共享采集入口，离线导入仅留存线索。"""
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
@@ -11,9 +11,48 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 import urllib.request
 
 from scheduler.calendar import CN_TZ
-from .archive import (AUTO, CODE, DANGER, DC, VOLT, append, clauses, digest, link_url,
+from .archive import (AUTO, BATTERY_CONTEXT, CODE, DANGER, DC, VOLT, append, clauses, digest, link_url,
                       read, rows, stamp, subclauses, text, time_cn, topics)
-from .catalog import POWER
+from .catalog import BATTERY, POWER
+
+_WEAK_SOLID = {"全固态", "半固态", "混合固液", "固液混合", "温等静压"}
+_QUESTION = re.compile(r"有投资者|投资者提问|请问|[?？]")
+_ANSWER = re.compile(r"(?:公司(?:回答|答复|回复|回应)(?:表示|称)?|[\u4e00-\u9fff]{2,8}回应称)[，,:：]?")
+_NO_SALE = re.compile(r"不(?:会|再|拟)?(?:以任何方式|通过任何方式)?减持")
+_FUNDING_COMPANY = re.compile(r"^([\u4e00-\u9fffA-Za-z0-9]{2,14}?)(?:完成|获得|宣布|获投|获数|再获)")
+
+
+def statement(summary):
+    """只有提问、没有公司回答的摘要不能用来认定公司事实。"""
+    if not _QUESTION.search(summary):
+        return summary.strip()
+    parts = _ANSWER.split(summary, maxsplit=1)
+    return parts[1].strip() if len(parts) == 2 else ""
+
+
+def risk_text(content):
+    if "承诺" in content and not re.search("违[反约背]|未履行|解除|豁免|撤销", content):
+        return _NO_SALE.sub("", content)
+    return content
+
+
+def off_topic(item):
+    """隔离跨行业同名词及标题与摘要主体不同的融资快讯，保留原始历史。"""
+    title, summary = item["title"], item["summary"]
+    body = title + "\n" + summary
+    if item.get("version", 1) > 1:
+        return False
+    if item["hit"] == "公司风险" and _NO_SALE.search(body):
+        return not _COMPANY_RISK.search(risk_text(body)) and not DANGER.search(risk_text(body))
+    if item.get("risk"):
+        return False
+    if "融资" in title and item["topic"] in (POWER, BATTERY):
+        subject = _FUNDING_COMPANY.match(title)
+        context = (DC.search(title) or VOLT.search(title)) if item["topic"] == POWER else BATTERY_CONTEXT.search(title)
+        if subject and not context and subject[1] not in summary:
+            return True
+    return (item["topic"] == BATTERY and item["hit"] == "主题线索"
+            and ("混合固液" in body or "固液混合" in body) and not BATTERY_CONTEXT.search(body))
 
 _NOTICE_DETAIL_HINT = re.compile(
     "投资者|调研|问答|互动|合同|中标|项目|订单|进展|澄清|异动|问询|减持|终止|延期|半年度报告|年度报告"
@@ -39,10 +78,38 @@ def canonical(url):
     return parts.netloc.lower() + parts.path.rstrip("/") + "?" + urlencode(sorted(args))
 
 
+def observation_ok(topic, name, line, source):
+    """同名产品、第三方研报和否认性描述保留在线索区，不建立公司观察档。"""
+    if source == "本地行业成分":
+        return True
+    if re.search(r"不涉及|未涉及|不属于|未从事|未开展|未布局|未参与|没有.{0,5}业务|取消|终止|解除.{0,10}协议|"
+                 r"证券(?:研报|指出|预计|认为|表示)|研究报告指出|研报指出|市场空间|市场规模|请问|[?？]", line):
+        return False
+    if source == "资讯线索":
+        if re.search(r"有望|预计|行业观点|行业研报|政策脉络|建议关注|投资建议|评级|看好|研报|机构策略", line):
+            return False
+        # 仅接受明确的企业主语。通用词作股票简称时需代码或明确的公司署名。
+        if not re.search(r"(?:^|[，,:：\s])" + re.escape(name) +
+                         r"(?=[（(:：]|公告|表示|披露|发布|回应|称|已|在|与|正|的|拟|将|获|完成|签署|研发|推出)", line):
+            return False
+        if not re.search(r"公司|订单|出货|交付|送样|量产|研发|已研制|开发|中试|主营|生产|投产|项目|"
+                         r"签约|签署|扩产|客户|验证|布局|销售|收入|产品|供货|招标|中标|合作|产能", line):
+            return False
+    if topic == POWER and AUTO.search(line):
+        return any(DC.search(s) and VOLT.search(s) and not AUTO.search(s) for s in subclauses(line))
+    return True
+
+
+def visible_record(row):
+    return (row.get("kind") != "auto" or row.get("grade") != "C"
+            or observation_ok(row["topic"], row["name"], row["fact"], row.get("source")))
+
+
 def members(db, t, at=None):
     codes = set(t["pins"])
     codes.update(row["code"] for row in rows(db, "evidence", at, latest=True)
-                 if row["topic"] == t["key"] and row["code"] and row["link"] in t["links"])
+                 if row["topic"] == t["key"] and row["code"] and row["link"] in t["links"]
+                 and visible_record(row))
     return sorted(codes.difference(t["ignored"]))
 
 
@@ -61,7 +128,7 @@ def _has_any(line, terms):
 
 def match(t, content, known):
     """按句与分句识别场景。保留汽车与数据中心并列的混合线索，防误筛也防概念混入。"""
-    if known and _COMPANY_RISK.search(content):
+    if known and _COMPANY_RISK.search(risk_text(content)):
         return "公司风险"
     excl = t.get("exclude") or []
     kws = t.get("keywords") or []
@@ -88,12 +155,15 @@ def match(t, content, known):
         return best
 
     for sentence in clauses(content):
+        terms = kws
+        if t["key"] == BATTERY and not BATTERY_CONTEXT.search(sentence):
+            terms = [s for s in kws if s not in _WEAK_SOLID]
         for sub in subclauses(sentence):
             if _has_any(sub, excl):
                 continue
-            if _has_any(sub, kws):
+            if _has_any(sub, terms):
                 return "主题线索"
-        if not _has_any(sentence, excl) and _has_any(sentence, kws):
+        if not _has_any(sentence, excl) and _has_any(sentence, terms):
             return "主题线索"
     return ""
 
@@ -160,7 +230,7 @@ def _normalize_topic_item(row):
 
 
 def public_topic_search(topic_list, *, per_query=20, timeout=12):
-    """公开财经主题检索（东财相关性检索 + 新浪滚动），仅供显式 CLI 联网使用。"""
+    """公开财经主题检索（东财相关性检索 + 新浪滚动）。"""
     items, failures = [], []
     seen_urls = set()
     queries = []
@@ -350,9 +420,10 @@ def clean(raw, now):
                 codes=sorted({s for s in codes if isinstance(s, str) and CODE.fullmatch(s)}))
 
 
-def collect(db, root, now, retrieval=None, batch=None):
+def collect(db, root, now, retrieval=None, batch=None, scans=None, trigger=""):
     """first_seen 一律用当前采集时刻。标题相同的转载合并，同址修订保留原版。"""
-    active = [t for t in topics(db).values() if t["active"]]
+    active = [t for t in topics(db).values() if t["active"]
+              and (scans is None or t["key"] in scans)]
     known = {t["key"]: members(db, t) for t in active}
     names = {r["code"]: r["name"] for r in rows(db, "evidence") if r["code"]}
     catalogue = name_index(root)
@@ -382,7 +453,7 @@ def collect(db, root, now, retrieval=None, batch=None):
         if (retrieval and raw.get("channel") == "news_flash"
                 and item["published"] >= stamp(now)[:10] + "T15:00"):
             fresh_flash = True
-        content = item["title"] + "\n" + item["summary"]
+        content = item["title"] + "\n" + statement(item["summary"])
         url = canonical(item["url"])
         signature = digest([url, norm(item["title"]), norm(item["summary"])])
         for t in active:
@@ -406,18 +477,24 @@ def collect(db, root, now, retrieval=None, batch=None):
             title_key = (key, norm(item["title"]))
             if not old and title_key in by_title:
                 continue
-            event = dict(item, topic=key, codes=sorted(codes),
+            event = dict(item, topic=key, codes=sorted(codes), channel=raw.get("channel", ""),
                          companies=[{"code": c, "name": catalogue.get(c) or names.get(c) or ""}
                                     for c in sorted(codes)],
                          hit=hit or "原文变更", fingerprint=signature,
-                         risk=bool(old or DANGER.search(content)),
+                         risk=bool(old or DANGER.search(risk_text(content))),
                          version=(old["version"] + 1 if old else 1),
                          first_seen=old["first_seen"] if old else stamp(now))
+            if off_topic(event):
+                continue
             append(db, "news", digest([key, url]), now, event)
             by_url[key, url] = by_title[title_key] = event
             fingerprints.add((key, signature))
             accepted[key] = accepted.get(key, 0) + 1
     result = {}
+    if scans is not None:
+        from .automation import apply_scan
+        events = list(rows(db, "news", latest=True))
+    subscriptions = {t["key"]: t for t in active}
     for key, codes in known.items():
         gaps = [f for f in failures
                 if not CODE.fullmatch(f.split()[-1]) or f.split()[-1] in codes]
@@ -425,9 +502,17 @@ def collect(db, root, now, retrieval=None, batch=None):
             gaps.append("采集期间成分变化")
         if retrieval and not fresh_flash:
             gaps.append("缺少当日盘后快讯")
+        stats = {}
+        if scans is not None:
+            scan = scans[key]
+            stats = apply_scan(db, root, subscriptions[key], scan, catalogue, now, events)
+            gaps.extend(scan.gaps)
+            source = trigger or "联网同步"
+            if set(members(db, subscriptions[key])) - set(codes):
+                gaps.append("新发现公司将于下次同步跟踪个股资讯")
         run = dict(source=source, scanned=len(items), accepted=accepted.get(key, 0),
                    invalid=bad, gaps=gaps, codes=codes,
-                   healthy=bool(retrieval and not gaps and not bad and fetched))
+                   healthy=bool(retrieval and not gaps and not bad and fetched), **stats)
         append(db, "run", key, now, run)
         result[key] = run
     return result

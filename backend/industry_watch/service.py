@@ -6,8 +6,10 @@ from datetime import datetime
 from pathlib import Path
 
 from scheduler.calendar import CN_TZ
-from .archive import STAGES, archive, initialized, read, rows, save_topic, stamp, time_cn, topics, verify
-from .collect import collect, members, pull
+from .archive import (STAGES, archive, initialized, read, refresh_catalog, rows, save_topic,
+                      stamp, time_cn, topics, verify)
+from .collect import collect, members, name_index, off_topic, pull, visible_record
+from .disclosures import Scan
 from .market import fetch_closed_quotes
 from .report import build, recheck, schedule_context
 
@@ -21,26 +23,54 @@ def anniversary(timestamp, months):
 
 
 def board(root, owner, action="read", data=None, *, now=None, provider=None,
-          batch=None, web_search=None, fetch_quotes=False):
+          batch=None, web_search=None, fetch_quotes=False, disclosure_scan=None,
+          only_topic=None, trigger=""):
     root = Path(root)
     retrieval = None
-    if (provider or web_search) and action == "collect":
+    scans = None
+    if (provider or web_search or disclosure_scan) and action == "collect":
         # 网络等待不占写锁。收到响应之后才记首次可见时间，跨过 20 点的结果顺延。
         ref_now = (now or datetime.now(CN_TZ)).astimezone(CN_TZ)
-        with archive(root, owner, ref_now) as db:
-            active = [t for t in topics(db).values() if t["active"]]
+        # 老档在构造查询列表前升级。首次联网仍等采集完成才建立持久档案。
+        existing = initialized(root, owner)
+        with archive(root, owner, ref_now, write=existing) as db:
+            if existing:
+                refresh_catalog(db, ref_now)
+            active = [t for t in topics(db).values() if t["active"]
+                      and (not only_topic or only_topic == t["key"])]
             queried = sorted({c for t in active for c in members(db, t)})
+            checked = {r["key"]: r for r in rows(db, "checked", latest=True)} if disclosure_scan else {}
             ev_names = {r["code"]: r["name"] for r in rows(db, "evidence") if r.get("code")}
             ctx = schedule_context(db, root, ref_now)
+        if disclosure_scan:
+            catalogue = name_index(root)
+            scans = {}
+            for t in active:
+                try:
+                    scans[t["key"]] = disclosure_scan(t, catalogue, ref_now, checked)
+                except Exception:
+                    scans[t["key"]] = Scan(t["id"], gaps=["公告核验暂不可用"])
         if active:
+            fetched, failed = [], []
             if provider:
-                retrieval = (queried, *pull(provider, queried, topic_list=active, web_search=web_search, now=ref_now))
+                try:
+                    fetched, failed = pull(provider, queried, topic_list=active, web_search=web_search, now=ref_now)
+                except Exception:
+                    failed.append("个股资讯采集失败")
                 if fetch_quotes:
-                    fetch_closed_quotes(provider, queried, ctx["market_day"].isoformat(),
-                                        root, ref_now, names=ev_names)
+                    try:
+                        fetch_closed_quotes(provider, queried, ctx["market_day"].isoformat(),
+                                            root, lambda: now or datetime.now(CN_TZ), names=ev_names)
+                    except Exception:
+                        failed.append("行情采集失败")
             elif callable(web_search):
-                fetched, failed = web_search(active)
-                retrieval = (queried, fetched or [], failed or [])
+                try:
+                    fetched, failed = web_search(active)
+                except Exception:
+                    failed.append("公开资讯检索失败")
+            if not provider and disclosure_scan:
+                failed = [*(failed or []), "个股资讯源不可用"]
+            retrieval = (queried, fetched or [], failed or [])
     now = (now or datetime.now(CN_TZ)).astimezone(CN_TZ)
     data = data or {}
     if action not in ("read", "topic", "verify", "collect", "freeze"):
@@ -56,7 +86,9 @@ def board(root, owner, action="read", data=None, *, now=None, provider=None,
         if action == "topic":
             result = save_topic(db, now, data)
         elif action == "collect":
-            result = collect(db, root, now, retrieval=retrieval, batch=batch)
+            refresh_catalog(db, now)
+            result = collect(db, root, now, retrieval=retrieval, batch=batch,
+                             scans=scans, trigger=trigger)
         elif action == "verify":
             result = verify(db, now, data)
         day = data.get("day") if action == "read" else None
@@ -68,16 +100,22 @@ def board(root, owner, action="read", data=None, *, now=None, provider=None,
         else:
             report = build(db, root, now, freeze=action == "freeze")
         dates = [r[0] for r in db.execute("SELECT key FROM log WHERE kind='daily' ORDER BY key DESC")]
-        evidence = list(rows(db, "evidence"))
+        # 当前版本已判为误匹配时不可让旧版 C 级在线上重新出现。
+        hidden = {e["key"] for e in rows(db, "evidence", latest=True) if not visible_record(e)}
+        evidence = [e for e in rows(db, "evidence") if e["key"] not in hidden and visible_record(e)]
         linked = {e.get("source_id") for e in evidence}
-        pending = [e for e in rows(db, "news", latest=True) if e["id"] not in linked]
+        pending = [e for e in rows(db, "news", latest=True) if e["id"] not in linked and not off_topic(e)]
         for event in pending:
             if event["version"] > 1:
                 event["history"] = list(rows(db, "news", key=event["key"]))[1:]
         subscriptions = list(topics(db).values())
+        runs = list(rows(db, "run", latest=True))
+        ran = {r["key"] for r in runs}
         for t in subscriptions:
             t.update(review=anniversary(t["seen"], 1), until=anniversary(t["created"], t["months"]))
+            t["initializing"] = bool(t["active"] and t["key"] not in ran and len(t["key"]) == 32
+                                     and (now - time_cn(t["created"])).total_seconds() < 300)
         return dict(started=started, now=stamp(now), result=result, stages=STAGES,
                     topics=subscriptions, changes=list(rows(db, "topic")),
-                    evidence=evidence, pending=pending, runs=list(rows(db, "run", latest=True)),
+                    evidence=evidence, pending=pending, runs=runs,
                     report=report, dates=dates, recheck=list(recheck(db, report, now)))

@@ -77,7 +77,7 @@ class Scheduler:
             # 若用 trade_day，周六周日会共用上一个交易日 key 而互相判重。
             if j["job_type"] in ("news_round", "rumor_collect"):
                 j["dedupe"] = "slot"
-            elif j["job_type"] == "rumor_digest":
+            elif j["job_type"] == "rumor_digest" or j.get("dedupe") == "natural_day":
                 j["dedupe"] = "natural_day"
             else:
                 j["dedupe"] = "trade_day"
@@ -193,11 +193,15 @@ class Scheduler:
         「已过当天预定时刻」时补；没到点就交给正常调度。
         """
         results = []
-        day = cal.last_trading_day().isoformat()
+        trade_day = cal.last_trading_day().isoformat()
         now = datetime.now(cal.CN_TZ)
         today = now.date().isoformat()
         for j in self._fixed_defs():
-            if j["dedupe"] != "trade_day":
+            if j["dedupe"] == "natural_day" and j.get("catchup") is not False:
+                day = today
+            elif j["dedupe"] == "trade_day":
+                day = trade_day
+            else:
                 continue
             if j.get("catchup") is False:
                 results.append({"ok": True, "skipped": "catchup_disabled",
@@ -338,7 +342,7 @@ class Scheduler:
         today = now.date().isoformat()
         todo: list[str] = []
         for j in self._fixed_defs():
-            if j.get("dedupe") != "trade_day":
+            if j.get("dedupe") not in ("trade_day", "natural_day"):
                 continue
             if not int(j.get("enabled", 1)):
                 continue

@@ -1,4 +1,4 @@
-"""行业追踪独立手动入口。默认只读，未接入调度和消息通道。"""
+"""行业追踪。默认只读，--daily 按账户执行每日追踪，不投递消息。"""
 import argparse
 import json
 from pathlib import Path
@@ -14,12 +14,20 @@ def main():
     parser.add_argument("--no-web", action="store_true", help="配合 --hithink 时跳过公开财经主题检索")
     parser.add_argument("--no-quotes", action="store_true", help="配合 --hithink 时跳过独立收盘日线拉取")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--daily", action="store_true", help="扫描本机各独立研究档的活跃主题")
     mode.add_argument("--local", action="store_true", help="归档已有资讯")
     mode.add_argument("--file", type=Path, help="导入主题线索 JSON，格式同 news.items")
     mode.add_argument("--hithink", action="store_true", help="显式联网读取多频道快讯、公告、时间线、主题检索及收盘日线")
     mode.add_argument("--freeze", action="store_true", help="20 点后封存今日预览，重复执行返回原稿")
     mode.add_argument("--day", help="读取历史原稿")
     args = parser.parse_args()
+    if args.daily:
+        from industry_watch.runner import daily
+        summary = daily(DATA_PATH)
+        print(json.dumps(summary, ensure_ascii=False))
+        if summary["errors"]:
+            raise SystemExit(1)
+        return
     owner = "user:" + safe_slug(args.owner) if args.owner else "local"
     provider = batch = web_search = None
     fetch_quotes = False

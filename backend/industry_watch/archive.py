@@ -5,7 +5,9 @@ import hashlib
 import json
 import re
 import sqlite3
+from collections import Counter
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -24,10 +26,12 @@ DC = re.compile(
 )
 VOLT = re.compile(r"(?<!\d)(?:800(?:v|vdc|伏)|(?:±|\+/-)400(?:v|vdc|伏))", re.I)
 AUTO = re.compile("汽车|车载|整车|电驱|充电桩|超充|动力电池|车型|尊界|智界")
-SOLID = re.compile(r"全固态|固态电池|固态电解质|固态电芯|半固态|混合固液|固液混合|solid.statebatter", re.I)
+BATTERY_CONTEXT = re.compile("电池|锂电|电芯|电极|电解质|电解液|正极|负极|隔膜|极片|电化学|固态产线|电池包")
+SOLID = re.compile(r"固态电池|固态电解质|固态电芯|固态锂电|solid.statebatter|"
+                   r"(?=.*(?:全固态|半固态|混合固液|固液混合))(?=.*(?:" + BATTERY_CONTEXT.pattern + r"))", re.I)
 DANGER = re.compile("取消|澄清|更正|终止|延期|推迟|未通过|否认|无关|减持|撤回|下滑|亏损|辟谣|尚未|不涉及")
 COMMERCIAL = ("订单披露", "交付", "验收", "收入确认", "回款")
-STAGES = ("关联待核", "研发", "送样", "中试", "客户验证", "招标", *COMMERCIAL, "风险", "撤销")
+STAGES = ("关联待核", "业务披露", "研发", "送样", "中试", "客户验证", "招标", *COMMERCIAL, "风险", "撤销")
 
 
 def stamp(dt):
@@ -69,8 +73,17 @@ def project(row):
     return digest([row[k] for k in ("topic", "code", "product", "scene", "project", "route")])
 
 
+@dataclass(frozen=True)
+class ArchiveRef:
+    """仅供本地调度遍历已建档用户，不保存或反查登录名。"""
+    folder: str
+
+
 def db_path(root, owner):
-    return Path(root) / "industry_watch" / digest(owner) / "archive.sqlite3"
+    folder = owner.folder if isinstance(owner, ArchiveRef) else digest(owner)
+    if not re.fullmatch("[0-9a-f]{64}", folder):
+        raise ValueError("档案目录无效")
+    return Path(root) / "industry_watch" / folder / "archive.sqlite3"
 
 
 def initialized(root, owner):
@@ -131,6 +144,64 @@ def topics(db, at=None):
     return {t["key"]: t for t in reversed(list(rows(db, "topic", at, latest=True)))}
 
 
+_LEGACY_KEYWORDS = {
+    BATTERY: ["固态电池", "固态电解质", "全固态", "固态电芯", "半固态", "混合固液", "固液混合", "solid-state battery"],
+    POWER: ["800V", "800伏", "±400V", "HVDC", "Mt. Diablo", "固态变压器", "800 VDC"],
+}
+
+
+def refresh_catalog(db, now):
+    """采集时增量升级旧版默认环节和内置资料，保留原稿、人工结论和订阅设置。"""
+    current = topics(db)
+    builtins = defaults()
+    for key, topic in current.items():
+        template = builtins.get(key)
+        if not template:
+            # 老版新主题默认只有三个环节。仅首次保存后从未调整过的默认列表可自动补齐。
+            if (topic["links"] == ["上游", "中游", "下游"] and
+                    len(list(rows(db, "topic", key=key))) == 1):
+                body = {k: v for k, v in topic.items() if k not in ("id", "key", "seen")}
+                append(db, "topic", key, now, dict(body, links=[*topic["links"], "待分类"],
+                                                   reason="补齐旧版默认追踪环节"))
+            continue
+        body = {k: v for k, v in topic.items() if k not in ("id", "key", "seen")}
+        if "search_queries" not in topic and topic["keywords"] == _LEGACY_KEYWORDS[key]:
+            body.update(keywords=template["keywords"], search_queries=template["search_queries"])
+        if topic["links"] == template["links"][:-1] and topic["reason"] == "初始主题":
+            body["links"] = template["links"]
+        if any(topic.get(k) != v for k, v in body.items()):
+            append(db, "topic", key, now, dict(body, reason="升级内置追踪范围"))
+
+    # 同一家公司可有多个产品。产品更名时沿用其原档案键，人工复核版本优先。
+    slots = Counter(sample_slot(item) for item in SAMPLES)
+    latest = {}
+    samples = {}
+    for row in rows(db, "evidence"):
+        latest.setdefault(row["key"], row)
+        if row.get("kind") == "sample":
+            samples.setdefault(sample_slot(row), set()).add(row["key"])
+    for item in SAMPLES:
+        if item["topic"] not in current or item["published"] > stamp(now)[:10]:
+            continue
+        key = project(item)
+        slot = sample_slot(item)
+        existing = samples.get(slot, set())
+        # 有多种接线或产品时只按完整项目键匹配，避免把两条路线合并。
+        if key not in latest and slots[slot] == len(existing) == 1:
+            key = next(iter(existing))
+        old = latest.get(key)
+        if old and (old.get("kind") != "sample" or all(old.get(k) == v for k, v in item.items())):
+            continue
+        if old:
+            item = dict(item, version=old.get("version", 1) + 1, previous=old["stage"])
+        append(db, "evidence", key, now, item)
+
+
+def sample_slot(row):
+    """内置项目用稳定标识定位。首次升级时兼容尚无标识的历史样本。"""
+    return row["topic"], row["code"] or row["name"], row.get("slot", row["link"])
+
+
 def save_topic(db, now, data):
     current = topics(db)
     key = text(data.get("key", ""), 48, False)
@@ -147,18 +218,26 @@ def save_topic(db, now, data):
     months = data.get("months", 24)
     if type(months) is not int or not 1 <= months <= 120:
         raise ValueError("观察期为 1 至 120 个月")
-    body = dict(name=name, months=months, thesis=text(data.get("thesis"), 500),
-                reason=text(data.get("reason")), created=old["created"] if old else stamp(now),
+    quick = not old and not data.get("thesis")
+    thesis = f"跟踪{name}的产品研发、客户验证、商业交付和风险披露。"
+    body = dict(name=name, months=months, thesis=text(data.get("thesis", thesis), 500),
+                reason=text(data.get("reason", "新增行业" if not old else "调整订阅")),
+                created=old["created"] if old else stamp(now),
                 active=data.get("active", True), checkpoints=text(data.get("checkpoints", "复核客户验证、订单与回款"), 300))
     if type(body["active"]) is not bool:
         raise ValueError("请检查订阅状态")
-    for field, fallback in (("links", ["上游", "中游", "下游"]), ("keywords", [name]),
+    keywords = [name]
+    if quick:
+        short = re.sub(r"(?:产业链|行业|产业|板块)$", "", name).strip()
+        if len(short) >= 2 and short != name:
+            keywords.append(short)
+    for field, fallback in (("links", ["上游", "中游", "下游", "待分类"]), ("keywords", keywords),
                             ("routes", []), ("exclude", []), ("pins", []), ("ignored", [])):
         items = data.get(field, fallback)
         if not isinstance(items, list) or len(items) > 50:
             raise ValueError("每组最多 50 项")
         body[field] = list(dict.fromkeys(text(v, 40) for v in items))
-    if old and old.get("search_queries"):
+    if old and old.get("search_queries") and old["keywords"] == body["keywords"]:
         body["search_queries"] = list(old["search_queries"])
     if not body["links"] or not body["keywords"]:
         raise ValueError("至少保留一个环节和一个关键词")
@@ -179,7 +258,7 @@ def subclauses(value):
 
 
 def verify(db, now, data):
-    """公司级结论只接受手工复核，机器命中的资讯永远不能直接升级。"""
+    """手工复核入口。外部提交不能指定机器等级或伪造公告来源。"""
     topic = text(data.get("topic"))
     t = topics(db).get(topic)
     if not t or not t["active"]:
@@ -249,6 +328,9 @@ def verify(db, now, data):
             raise ValueError("风险线索请先按风险、撤销或关联待核留档")
         item.update(source_id=source["id"], first_seen=source["first_seen"])
     key = project(item)
+    # 若内置项目在升级时修正了产品名或技术路线，仍将复核写入原版本链。
+    key = next((e["key"] for e in rows(db, "evidence", latest=True)
+                if project(e) == key), key)
     previous = list(rows(db, "evidence", key=key))
     fields = set(item) - {"source_id", "first_seen"}
     if any(all(r.get(k) == item[k] for k in fields) and

@@ -2694,7 +2694,7 @@ if (os.getenv("AUTH_ENABLED") or "1").strip().lower() not in ("0", "false", "no"
         print(f"[auth] 挂载失败，服务照常运行：{type(_ae).__name__}: {_ae}")
 
 
-# 只读预览及独立研究档案，不注册任何调度任务。
+# 独立行业研究档案；每日追踪由可选调度层统一注册。
 from industry_watch.api import router as industry_watch_router
 app.include_router(industry_watch_router)
 

@@ -573,7 +573,13 @@ def h_system_health(params: dict, ctx: dict) -> dict:
     return {"ok": True, "as_of": report["as_of"]} if not issues else {"error": "、".join(issues)}
 
 
+def h_industry_watch(params: dict, ctx: dict) -> dict:
+    return (_guard(ctx, "jobs.industry_watch") or
+            _subprocess("jobs.industry_watch", ["--daily"], {**ctx, "timeout": 2400}))
+
+
 JOB_HANDLERS: dict[str, Callable[[dict, dict], dict]] = {
+    "industry_watch": h_industry_watch,
     "noop": h_noop,
     "system_health": h_system_health,
     "eod": h_eod,
@@ -599,6 +605,9 @@ JOB_HANDLERS: dict[str, Callable[[dict, dict], dict]] = {
 
 # 固定 job：数量恒定，新增标的只往表里插一行，不 add_job
 FIXED_JOBS: tuple[dict, ...] = (
+    {"id": "industry_watch", "job_type": "industry_watch", "cron": "10 19 * * *",
+     "params": {}, "all_days": True, "dedupe": "natural_day",
+     "note": "行业追踪：发现公司、核对公告原文并按证据等级归档，含休市日"},
     {"id": "health_preopen", "job_type": "system_health", "cron": "10 9 * * 1-5",
      "params": {"phase": "preopen"}, "catchup": False, "note": "盘前核验行情、持仓、止损和通知配置"},
     {"id": "health_close", "job_type": "system_health", "cron": "45 16 * * 1-5",

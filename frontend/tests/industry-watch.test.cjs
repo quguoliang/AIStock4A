@@ -46,6 +46,21 @@ test('行业追踪入口和日报预览只读，转义外部内容', async()=>{
   assert.match(read('mobile.html'),/\/static\/industry-watch\.html/);
 });
 
+test('新主题只需行业名称，显示调度状态、自动分级与原文来源', async()=>{
+  const {node,payload,click}=setup();
+  payload.schedule={enabled:true,message:'每天 19:10 自动追踪（北京时间）'};
+  payload.evidence[0]={...payload.evidence[0],kind:'auto',stage:'研发',grade:'B',source:'巨潮公告原文'};
+  await flush();
+  await click('new');
+  assert.match(node('inner').innerHTML,/行业名称/);
+  assert.match(node('inner').innerHTML,/开始追踪/);
+  assert.equal((node('inner').innerHTML.match(/<input /g)||[]).length,1);
+  assert.doesNotMatch(node('inner').innerHTML,/看好的理由|证券代码|调整理由/);
+  assert.match(node('map').innerHTML,/每天 19:10 自动追踪/);
+  assert.match(node('detail').innerHTML,/B · 研发/);
+  assert.match(node('detail').innerHTML,/自动分级 · 巨潮公告原文/);
+});
+
 test('情景计算不发请求，风险和过期提示优先于价格', async()=>{
   const {events,payload,requests}=setup();
   await flush();
