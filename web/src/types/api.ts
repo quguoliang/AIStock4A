@@ -267,26 +267,172 @@ export interface IndustryRun {
   gaps: string[];
 }
 
+export interface IndustryLinkBreakdown {
+  link: string;
+  total: number;
+  a_count: number;
+  b_count: number;
+  covered: number;
+  up: number;
+  mean_chg?: number | null;
+}
+
+export interface IndustryAnalysis {
+  company_grades?: Record<string, string>;
+  headline: string;
+  trend_regime: 'strong' | 'neutral' | 'weak' | 'divergent' | 'insufficient' | string;
+  breadth_ratio?: number | null;
+  excess_vs_index?: number | null;
+  excess_vs_sw?: number | null;
+  link_breakdown?: IndustryLinkBreakdown[];
+  key_drivers?: string[];
+  summary: string;
+}
+
+export interface IndustryBreakout {
+  source_kind?: string;
+  summary_source?: string;
+  code: string;
+  name: string;
+  topic: string;
+  topic_name?: string;
+  link?: string;
+  grade?: string;
+  stage?: string;
+  close?: number | null;
+  chg?: number | null;
+  chg5?: number | null;
+  chg20?: number | null;
+  pivot_price?: number | null;
+  lookback?: number;
+  breakout_type?: 'pivot_breakout' | 'recent_followthrough' | 'volume_surge_near_pivot' | string;
+  breakout_label?: string;
+  breakout_date?: string;
+  breakout_days_ago?: number;
+  vol_ratio?: number | null;
+  dist_to_pivot_pct?: number | null;
+  ma_status?: string;
+  has_risk?: boolean;
+  focus_summary?: string;
+}
+
+export interface IndustryOverallSummary {
+  headline: string;
+  topics_up: number;
+  topics_total: number;
+  breakout_total: number;
+  highlights?: string[];
+}
+
+export interface IndustryAnalysisMeta {
+  screened_count: number;
+  breakout_count: number;
+  focused_count: number;
+  indiscriminate_full_scan: boolean;
+}
+
+export interface IndustryPushLastPush {
+  day: string;
+  at: string;
+  status: string;
+  reason?: string;
+  topics?: number;
+  breakouts?: number;
+}
+
+export interface IndustryPushStatus {
+  owner_resolved?: boolean;
+  disabled_by_env?: boolean;
+  feishu_configured: boolean;
+  masked_webhook?: string;
+  has_secret?: boolean;
+  push_enabled: boolean;
+  schedule_time?: string;
+  scheduler_enabled?: boolean;
+  dry_run?: boolean;
+  today_status: 'sent' | 'skipped' | 'pending' | 'failed' | 'dry_run' | string;
+  last_push?: IndustryPushLastPush | null;
+}
+
+export interface IndustryPushTriggerResult {
+  status?: string;
+  ok: boolean;
+  dry_run?: boolean;
+  skipped?: string;
+  reason?: string;
+  card?: Record<string, unknown>;
+  markdown?: string;
+  title?: string;
+  stats?: {
+    day?: string;
+    market_day?: string;
+    topics?: number;
+    breakouts?: number;
+  };
+}
+
+export interface IndustryMarketStock {
+  code: string;
+  name: string;
+  close?: number | null;
+  chg?: number | null;
+  chg5?: number | null;
+  chg20?: number | null;
+  open?: number | null;
+  high?: number | null;
+  low?: number | null;
+  volume?: number | null;
+  amount?: number | null;
+  pivot60?: number | null;
+  pivot20?: number | null;
+  vol_ma50?: number | null;
+  vol_ma20?: number | null;
+  vol_win?: number | null;
+  vol_ratio?: number | null;
+  ma20?: number | null;
+  ma60?: number | null;
+  sector?: string | null;
+  industry?: number | null;
+}
+
 export interface IndustryReportTopic {
+  watch_stocks?: IndustryMarketStock[];
+  screened_count?: number;
   key: string;
   name: string;
+  checkpoints?: string;
+  monitored?: number;
+  eligible?: number;
+  gaps?: string[];
   market: {
     size: number;
     covered: number;
+    up?: number;
+    mean?: number | null;
+    index?: number | null;
+    industry?: number | null;
+    leader?: string | null;
+    leader_chg?: number | null;
+    ex_leader?: number | null;
     pool_mode?: string;
     missing: string[];
-    stocks: { code: string; name: string; close?: number; chg?: number; sector?: string; industry?: number | null }[];
-    windows: Record<string, { index?: number | null; industry?: number | null }>;
-    ref_windows?: Record<string, { mean?: number | null; index?: number | null }>;
+    stocks: IndustryMarketStock[];
+    windows: Record<string, { mean?: number | null; index?: number | null; industry?: number | null }>;
+    ref_windows?: Record<string, { mean?: number | null; index?: number | null; industry?: number | null }>;
   };
   analysis: { name: string; reaction: string; blocked: string[]; risk: string }[];
-  risks: { title: string; url: string }[];
+  risks: { title: string; url: string; codes?: string[] }[];
   news: { title: string; url: string }[];
   recent_news?: { published?: string; hit?: string; title: string; url: string }[];
+  updates?: IndustryEvidence[];
+  headlines?: { published?: string; hit?: string; title: string; url: string; late?: boolean; version?: number }[];
+  industry_analysis?: IndustryAnalysis;
+  breakouts?: IndustryBreakout[];
 }
 
 export interface IndustryWatchPayload {
   schedule?: { enabled: boolean; message: string; next_run_at?: string };
+  push_status?: IndustryPushStatus | null;
   now: string;
   started: boolean;
   stages: string[];
@@ -295,19 +441,47 @@ export interface IndustryWatchPayload {
   evidence: IndustryEvidence[];
   pending: IndustryPending[];
   runs: IndustryRun[];
-  changes: { key: string; seen: string; reason: string; active: boolean; links: string[] }[];
+  changes: {
+    key: string;
+    seen: string;
+    reason: string;
+    active: boolean;
+    links: string[];
+    name?: string;
+    months?: number;
+    pins?: string[];
+    ignored?: string[];
+  }[];
   recheck: { code: string; state: string }[];
   result?: Record<string, { accepted?: number }> | string | boolean;
   report: {
     day: string;
     as_of: string;
     status: string;
+    session?: string;
     market_day?: string;
     market_date?: string;
     next?: string;
     preview: string;
-    candidates: { name: string; lower: number; upper: number }[];
+    candidates: {
+      code?: string;
+      name: string;
+      lower: number;
+      upper: number;
+      topic?: string;
+      themes?: string[];
+      fact?: string;
+      effect?: string;
+      risk?: string;
+      check?: string;
+      url?: string;
+      reaction?: string;
+      expires?: string;
+    }[];
     topics: IndustryReportTopic[];
+    breakouts?: IndustryBreakout[];
+    overall_summary?: IndustryOverallSummary;
+    analysis_meta?: IndustryAnalysisMeta;
   };
 }
 

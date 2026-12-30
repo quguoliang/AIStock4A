@@ -83,7 +83,7 @@ class IndustryWatch(unittest.TestCase):
             members[missing]["last_date"] = "2026-12-18"
         self.put("snapshot/members/pt001.json",
                  dict(as_of=MON, name="测试申万", generated_at=stamp, members=list(members.values())))
-        self.put("snapshot/charts/pt001.json", dict(code="pt001", dates=["2026-12-18", MON],
+        self.put("snapshot/charts/pt001.json", dict(code="pt001", generated_at=stamp, dates=["2026-12-18", MON],
                                                    bars=[[100,100,99,101],[100,103,100,105]]))
 
     def prepare(self, missing=None, source=None):

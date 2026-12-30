@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import datetime
-import os
 from pathlib import Path
 import re
 import sqlite3
@@ -12,6 +11,7 @@ from scheduler.calendar import CN_TZ
 from .archive import ArchiveRef, append, archive, db_path, digest, topics
 from .collect import public_topic_search
 from .disclosures import scan
+from .feishu import protected_mode, push_daily
 from .service import board
 
 
@@ -46,7 +46,7 @@ def live_options():
     except Exception:
         pass
     return dict(provider=provider, web_search=public_topic_search,
-                fetch_quotes=bool(provider), disclosure_scan=scan)
+                fetch_quotes=True, disclosure_scan=scan)
 
 
 def first_scan(root, owner, key):
@@ -66,8 +66,7 @@ def subscriptions(root):
     base = Path(root) / "industry_watch"
     # 只访问本机已经创建的独立档案；单机模式首次调度也能启动内置主题。
     local = digest("local")
-    protected = (os.getenv("AUTH_REQUIRED", "").lower() in ("1", "yes", "true")
-                 or os.getenv("STORAGE_READ", "").lower() == "db")
+    protected = protected_mode()
     if not protected and not (base / local).is_symlink() and not (base / local / "archive.sqlite3").is_symlink():
         yield "local"
     for path in sorted(base.glob("*/archive.sqlite3")):
@@ -76,8 +75,9 @@ def subscriptions(root):
             yield ArchiveRef(path.parent.name)
 
 
-def daily(root, *, now=None):
+def daily(root, *, now=None, push=True, send_fn=None):
     summary = dict(archives=0, topics=0, discovered=0, changes=0, checked=0, gaps=0, errors=0)
+    collected = set()
     for owner in subscriptions(root):
         try:
             with sync_lock(root, owner, timeout=120):
@@ -91,7 +91,19 @@ def daily(root, *, now=None):
                     summary["gaps"] += int(bool(run["gaps"]))
                     for field in ("discovered", "changes", "checked"):
                         summary[field] += run.get(field, 0)
+                if payload["result"] and not payload.get("collection_failed"):
+                    collected.add(db_path(root, owner).parent.name)
         except Exception:
             # 调度日志只记录汇总，不将账户名、私有订阅或凭据写入共享日志。
             summary["errors"] += 1
+    if push:
+        try:
+            push_res = push_daily(root, now=now, send_fn=send_fn, collected=collected)
+            summary["push"] = {k: v for k, v in push_res.items() if k not in ("card", "markdown")}
+            if push_res.get("status") in ("failed", "unknown") and not push_res.get("skipped"):
+                summary["errors"] += 1
+        except Exception:
+            summary["errors"] += 1
+    else:
+        summary["push"] = {"ok": True, "skipped": "no_push", "status": "skipped", "reason": "本次跳过推送"}
     return summary

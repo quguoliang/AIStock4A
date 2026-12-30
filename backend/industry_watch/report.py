@@ -5,7 +5,9 @@ from datetime import datetime, time, timedelta
 import re
 
 from scheduler import calendar
+from .analysis import analyze_industry, restore_focus, screen_topic_breakouts, summarize_report
 from .archive import COMMERCIAL, DANGER, append, read, rows, stamp, topics
+from .catalog import SAMPLES
 from .collect import members, norm, off_topic, risk_text, statement
 from .market import compound, metrics, pool, quotes
 
@@ -201,12 +203,14 @@ def preview(report):
     head_note = (f'（{report["status"]} · 行情截至 {market_day} 收盘）'
                  if market_day != report["day"] else "")
     lines = [f'行业追踪  ·  {report["day"]}{head_note}  ·  飞书预览',
-             f'{report["status"]}  ·  北京时间 {report["as_of"][:16].replace("T", " ")}  ·  未发送']
+             f'{report["status"]}  ·  北京时间 {report["as_of"][:16].replace("T", " ")}  ·  仅预览']
     for r in report["topics"]:
         for item in r["risks"][:3]:
             lines.append(f'风险 | {r["name"]} · {item["title"][:90]}')
     if not report["topics"]:
         lines.append("本期无有效订阅。")
+    elif (report.get("overall_summary") or {}).get("headline"):
+        lines.append(report["overall_summary"]["headline"])
     for r in report["topics"]:
         m = r["market"]
         initial = m.get("pool_mode") == "initial_reference"
@@ -241,6 +245,13 @@ def preview(report):
             lchg = f' {pct(m["leader_chg"])}' if m.get("leader_chg") is not None else ""
             lead = "跌幅最小" if (m.get("leader_chg") or 0) < 0 else "涨幅居首"
             lines.append(f'{lead} {m["leader"]}{lchg} · 剔除后 {pct(m["ex_leader"])}')
+        ia = r.get("industry_analysis") or {}
+        if ia.get("headline"):
+            lines.append(f'整体分析 · {ia["headline"]}')
+        if ia.get("summary"):
+            lines.append(ia["summary"] if ia.get("headline") else f'整体分析 · {ia["summary"]}')
+        if r.get("breakouts"):
+            lines.append("突破聚焦 · " + "，".join(f'{b["name"]}({b["breakout_label"]})' for b in r["breakouts"][:3]))
         if r["gaps"]:
             lines.append("暂停候选 · " + "，".join(r["gaps"]))
         for e in r["updates"][:3]:
@@ -258,6 +269,10 @@ def preview(report):
         if not r["updates"] and not r["news"] and not r.get("recent_news"):
             lines.append("本次未收录新增事实。")
         lines.append("下一步 · " + r["checkpoints"])
+    if report.get("breakouts"):
+        lines.extend(["", f'近期突破公司摘要（{len(report["breakouts"])} 家）'])
+        for b in report["breakouts"]:
+            lines.append(f'{b["name"]} {b["code"]} · {b["topic_name"]}·{b["link"]} · {b["focus_summary"]}')
     lines.extend(["", _observe_heading(report)])
     if not report["candidates"]:
         lines.append("暂无符合条件的公司，继续观察。")
@@ -267,7 +282,7 @@ def preview(report):
             f'{c["effect"]} · {c["reaction"]}',
             f'仅在 {c["lower"]:g}–{c["upper"]:g} 元内复核，越界、不可交易或出现新风险则撤销。{c["risk"]}',
         ])
-    return "\n".join(lines + ["仅供研究。未接入交易与消息投递。"])
+    return "\n".join(lines + ["仅供研究。预览和归档不会触发交易或推送。"])
 
 
 def build(db, root, now, freeze=False):
@@ -301,7 +316,16 @@ def build(db, root, now, freeze=False):
     runs = {r["key"]: r for r in rows(db, "run", at, latest=True)}
     pools = {k: pool(before.get(k), universe) for k in active}
     current_pools = {k: pool(t, evidence) for k, t in active.items()}
-    codes = set.union(set(), *pools.values(), *current_pools.values())
+    tracked_by_topic = {k: set(members(db, t, at)) for k, t in active.items()}
+    # 上次采集后新公开的内置样本仅参与行情筛选，不追溯写入正式收益池。
+    existing = {(e["topic"], e["code"]) for e in evidence}
+    extra_samples = [s for s in SAMPLES if s["topic"] in active and s["code"]
+                     and (s["topic"], s["code"]) not in existing
+                     and s["published"] <= market_day.isoformat()
+                     and s["link"] in active[s["topic"]]["links"]
+                     and s["code"] not in active[s["topic"]]["ignored"]]
+    codes = set.union({s["code"] for s in extra_samples}, *pools.values(), *current_pools.values(),
+                      *tracked_by_topic.values())
     market = quotes(root, codes, market_day.isoformat(), market_prev.isoformat(), at)
     def archived_markets(trading_day):
         iso = trading_day.isoformat()
@@ -326,6 +350,7 @@ def build(db, root, now, freeze=False):
 
     recent_floor = (at.date() - timedelta(days=6)).isoformat()
     reports = []
+    total_screened = 0
     for k, t in active.items():
         if k in closed:
             stats = dict(closed[k])
@@ -337,7 +362,11 @@ def build(db, root, now, freeze=False):
         updates = [e for e in evidence if e["topic"] == k and visible(e, since, t["created"])
                    and e.get("grade") != "C"
                    and e["code"] not in t["ignored"] and e["link"] in t["links"]]
-        tracked = set(members(db, t, at))
+        tracked = tracked_by_topic[k]
+        # 观察股的行情只供展示，不能混入前日等权池或历史窗口。
+        watch_stocks = [{field: value for field, value in market["stocks"][code].items()
+                         if field not in ("bars_tail", "recent_breakout")}
+                        for code in sorted(tracked) if code in market["stocks"]]
 
         fresh = [e for e in news if e["topic"] == k and visible(e, since, t["created"])
                  and e["id"] not in reviewed and (not e["codes"] or set(e["codes"]).difference(t["ignored"]))]
@@ -389,12 +418,24 @@ def build(db, root, now, freeze=False):
             if e["published"] <= stamp(since):
                 blockers.append("历史修订仅复核")
             analysis.append(opportunity(e, market["stocks"].get(e["code"]), blockers, key, observe_day.isoformat()))
+        industry_analysis = analyze_industry(
+            t, stats, evidence=evidence, updates=updates, headlines=headlines, risks=risks,
+        )
+        topic_breakouts, topic_screened = screen_topic_breakouts(
+            t, market, market_day.isoformat(), evidence=evidence + extra_samples, risks=risks,
+            root=root, index_chg=market.get("index"),
+        )
+        restore_focus(db, at, market_day.isoformat(), topic_breakouts)
+        total_screened += topic_screened
         reports.append(dict(
             key=k, name=t["name"], market=stats, gaps=gaps,
-            monitored=len(tracked), eligible=len(current_pools[k]),
+            monitored=len(tracked), eligible=len(current_pools[k]), watch_stocks=watch_stocks,
+            screened_count=topic_screened,
             news=fresh, headlines=headlines, recent_news=recent_news, updates=updates,
             risks=risks, analysis=analysis, checkpoints=t["checkpoints"],
+            industry_analysis=industry_analysis, breakouts=topic_breakouts,
         ))
+    cross_breakouts, overall_summary, analysis_meta = summarize_report(reports, total_screened)
     status = "已归档" if freeze else {
         "盘前": "盘前预览", "盘中": "盘中预览", "休市": "休市预览",
     }.get(session, "草稿")
@@ -403,6 +444,9 @@ def build(db, root, now, freeze=False):
         market_day=market_day.isoformat(), as_of=stamp(at),
         market_date=market["date"], status=status, topics=reports,
         candidates=merge_candidates(reports),
+        breakouts=cross_breakouts,
+        overall_summary=overall_summary,
+        analysis_meta=analysis_meta,
     )
     result["preview"] = preview(result)
     if freeze:

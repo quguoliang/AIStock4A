@@ -278,7 +278,12 @@ function WorkspaceApp() {
               />
             )}
             {activeTab === 'industry' && (
-              <IndustryWatchPage onOpenRisk={openRisk} onCompareStocks={openCompareStocks} />
+              <IndustryWatchPage
+                onOpenRisk={openRisk}
+                onCompareStocks={openCompareStocks}
+                onOpenStock={openStock}
+                onOpenAI={openAiForStock}
+              />
             )}
             {activeTab === 'focus' && (
               <FocusPage

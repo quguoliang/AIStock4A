@@ -1813,13 +1813,76 @@ def _align_fq_signals(qrows, qseries, qpivots, qsigs, rows):
     return (series, pivots, sigs) if series else None
 
 
+def _short_history_series(qrows: list[dict], bench_by_date: dict[str, float] | list[dict]) -> list[dict]:
+    """不足 275 根日线（无法成形 MA250）时的降级图表序列（保留可用的 MA30/60/120）。"""
+    if isinstance(bench_by_date, list):
+        bench_map = {
+            b["date"]: b["close"]
+            for b in bench_by_date
+            if isinstance(b, dict) and b.get("date") and b.get("close")
+        }
+    elif isinstance(bench_by_date, dict):
+        bench_map = bench_by_date
+    else:
+        bench_map = {}
+    closes = [float(r["close"]) for r in qrows]
+    out = []
+    for i, r in enumerate(qrows):
+        p = closes[i]
+        ma30 = round(sum(closes[i - 29:i + 1]) / 30, 2) if i + 1 >= 30 else None
+        ma60 = round(sum(closes[i - 59:i + 1]) / 60, 2) if i + 1 >= 60 else None
+        ma120 = round(sum(closes[i - 119:i + 1]) / 120, 2) if i + 1 >= 120 else None
+        dev30 = round((p / ma30 - 1) * 100, 1) if ma30 else None
+        chg60 = (p / closes[i - 60] - 1) * 100 if i >= 60 else None
+        b0 = bench_map.get(r["date"])
+        b60 = bench_map.get(qrows[i - 60]["date"]) if i >= 60 else None
+        rs60 = round(chg60 - ((b0 / b60 - 1) * 100), 1) if (chg60 is not None and b0 and b60) else None
+        hi52 = max(closes[max(0, i - 249):i + 1])
+        dist52 = round((p / hi52 - 1) * 100, 1) if hi52 else None
+        out.append(dict(
+            date=r["date"], close=round(p, 2), volume=r.get("volume", 0),
+            ma30=ma30, ma60=ma60, ma120=ma120, ma250=None,
+            slope_5w=None, dev30=dev30, dev250=None,
+            rs60=rs60, dist52=dist52, sub="数据积累中", stage=None,
+        ))
+    return out
+
+
+def _fetch_clean_bars_for_chart(code: str, fq: str, src) -> tuple[list[dict], str]:
+    """取 K 线并保留 10~59 根短历史新股的同源数据，避免 clean_fq_bars 因 <60 误判为断层。"""
+    from datasource.base import clean_fq_bars, normalize_nodes
+
+    def _call(codes, limit=420, fq="qfq"):
+        try:
+            return src.fetch_kline(codes, limit=limit, fq=fq)
+        except TypeError:
+            if fq != "qfq":
+                raise
+            return src.fetch_kline(codes, limit=limit)
+
+    try:
+        raw_map = _call([code], limit=420, fq=fq)
+    except Exception:
+        return clean_fq_bars(code, 420, src.fetch_kline, fq=fq, verbose=True)
+
+    primary = normalize_nodes((raw_map or {}).get(code) or [])
+    if 10 <= len(primary) < 60:
+        if fq == "bfq":
+            return primary, "primary"
+        dates = [b["date"] for b in primary]
+        rows = [[b.get("open"), b.get("close"), b.get("low"), b.get("high")] for b in primary]
+        if not fq_break_date(dates, rows, code=code):
+            return primary, "primary"
+    return clean_fq_bars(code, 420, lambda *a, **kw: raw_map, fq=fq, verbose=True)
+
+
 def _build_chart(code: str, fq: str = "qfq") -> dict | None:
     """现场抓 K 线 → 补换手率 → 算阶段 → 产出图表 payload，并写缓存"""
     try:
         safe_slug(code, "股票代码")     # 写缓存文件名同样要过穿越校验
         fq = fq if fq in ("qfq", "bfq", "hfq") else "qfq"
-        from datasource.base import clean_fq_bars
-        bars, qsrc = clean_fq_bars(code, 420, _src().fetch_kline, fq=fq, verbose=True)
+        src = _src()
+        bars, qsrc = _fetch_clean_bars_for_chart(code, fq, src)
         if not bars or qsrc == "unclean":
             return None
         closed = integrity.expected_day()
@@ -1829,17 +1892,23 @@ def _build_chart(code: str, fq: str = "qfq") -> dict | None:
         _attach_turnover(code, bars)
         rows = bars
         bench = _bench()
+        if isinstance(bench, list):
+            bench = {b["date"]: b["close"] for b in bench if isinstance(b, dict) and b.get("date") and b.get("close")}
         if fq == "qfq":
             qrows = rows
         else:
-            qrows, qsrc0 = clean_fq_bars(code, 420, _src().fetch_kline, fq="qfq", verbose=True)
+            qrows, qsrc0 = _fetch_clean_bars_for_chart(code, "qfq", src)
             qrows = [bar for bar in qrows if bar["date"] <= closed]
             if not qrows or qsrc0 == "unclean":
                 return None
         qseries = compute_series(qrows, bench, keep=len(qrows))
         if not qseries:
-            return None
-        qpivots, qsigs = scan(qrows, qseries)
+            if len(qrows) < 10:
+                return None
+            qseries = _short_history_series(qrows, bench)
+            qpivots, qsigs = [], []
+        else:
+            qpivots, qsigs = scan(qrows, qseries)
         if fq == "qfq":
             series, pivots, sigs = qseries, qpivots, qsigs
         else:

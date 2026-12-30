@@ -31,6 +31,10 @@ def _flag(name: str, default: bool) -> bool:
     return v in ("1", "true", "yes", "on")
 
 
+def scheduler_dry_run() -> bool:
+    return _flag("SCHEDULER_DRY_RUN", True)
+
+
 def _int_env(name: str, default: int, minimum: int) -> int:
     try:
         return max(minimum, int((os.environ.get(name) or "").strip() or default))
@@ -45,7 +49,7 @@ class Scheduler:
         self.backend = backend or select_backend(
             os.environ.get("SCHEDULER_BACKEND", "auto"),
             misfire_grace_time=int(os.environ.get("SCHEDULER_MISFIRE", "7200")))
-        self.dry_run = _flag("SCHEDULER_DRY_RUN", True)
+        self.dry_run = scheduler_dry_run()
         self.catchup = _flag("SCHEDULER_CATCHUP", True)
         self.trading_days_only = _flag("SCHEDULER_TRADING_DAYS_ONLY", True)
         self.eod_cron = (os.environ.get("EOD_CRON") or "").strip()
