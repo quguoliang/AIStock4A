@@ -178,11 +178,14 @@ def search(q: str = "", limit: int = 24):
 
 
 @app.get("/api/market")
-def market():
+def market(response: Response):
+    if response is not None:
+        response.headers["Cache-Control"] = "no-store"
     data, _ = integrity.overview(SNAP)
     if not data.get("date"):
         raise HTTPException(503, "快照未生成：先运行 python -m jobs.build_snapshot")
     data.pop("holdings_missing", None)
+    _overlay_market_live_indices(data)
     return {"code": 0, "data": data, "meta": _meta()}
 
 
@@ -1588,24 +1591,177 @@ def _overlay_chart_live_bar(code: str, d: dict, *, fq: str = "qfq",
     }
 
 
-def _overlay_live_quotes(rows: list[dict], *, is_holding: bool) -> None:
-    """用最新实时盘口覆盖日线缓存价，保证盘中持仓/自选与盈亏实时更新。"""
+def _select_session_live_quote(
+    q: dict | None,
+    now_cn: datetime,
+    *,
+    session: str,
+    base_date: str = "",
+) -> tuple[dict, datetime] | None:
+    """按交易时段校验单条实时盘口：覆盖盘中、午休及当日收盘后 EOD 产出前窗口。"""
+    if not isinstance(q, dict) or not integrity.positive(q.get("price")):
+        return None
+    today = now_cn.date().isoformat()
+    if str(q.get("quote_date") or "")[:10] != today:
+        return None
+    tick = _parse_quote_tick(q, now_cn)
+    if tick is None or tick.date() != now_cn.date():
+        return None
+    age = (now_cn - tick).total_seconds()
+    if age < -5:
+        return None
+    if session == "盘中":
+        if age <= 120:
+            return q, tick
+        # 13:00 午后刚开盘首笔快照尚未推送前，允许短暂沿用早盘收盘盘口避免闪回昨收
+        if dtime(13, 0) <= now_cn.time() < dtime(13, 1) and tick.time() >= dtime(11, 25):
+            return q, tick
+        return None
+    if session == "午休":
+        return (q, tick) if tick.time() >= dtime(11, 25) else None
+    if session == "盘后":
+        if base_date and base_date >= today:
+            return None
+        return (q, tick) if tick.time() >= dtime(14, 55) else None
+    return None
+
+
+def _prev_trade_day_iso(now_cn: datetime) -> str:
+    try:
+        from scheduler.calendar import prev_trading_day
+        return prev_trading_day(now_cn.date()).isoformat()
+    except Exception:
+        return integrity.expected_day(now_cn)
+
+
+def _overlay_market_live_indices(data: dict, *, now: datetime | None = None) -> None:
+    """在内存副本上为 /api/market 的四大指数叠加当日实时盘口，不落盘、不改日线阶段。"""
+    if not isinstance(data, dict):
+        return
+    from scheduler.calendar import session_state
+    now_cn = _cn_now(now)
+    session = session_state(now_cn)
+    today = now_cn.date().isoformat()
+    data["session_state"] = session
+    data["indices_live"] = False
+    indices = data.get("indices")
+    if not isinstance(indices, list) or not indices:
+        return
+    if session not in ("盘中", "午休", "盘后"):
+        return
+    snap_date = str(data.get("date") or "")[:10]
+    if session == "盘后" and snap_date and snap_date >= today:
+        return
+    codes = [
+        str(r.get("code") or "").lower()
+        for r in indices
+        if isinstance(r, dict) and r.get("code") and not r.get("no_data")
+    ]
+    if not codes:
+        return
+    raw_quotes = _fetch_live_quotes(codes)
+    if not raw_quotes:
+        return
+    prev_day = _prev_trade_day_iso(now_cn)
+    updated: list[dict] = []
+    latest_tick: datetime | None = None
+    hit_any = False
+    for item in indices:
+        if not isinstance(item, dict):
+            updated.append(item)
+            continue
+        r = dict(item)
+        code = str(r.get("code") or "").lower()
+        matched = (
+            None
+            if r.get("no_data") or not code
+            else _select_session_live_quote(
+                raw_quotes.get(code), now_cn, session=session, base_date=snap_date
+            )
+        )
+        if not matched:
+            updated.append(r)
+            continue
+        q, tick = matched
+        price_raw = float(q["price"])
+        price = round(price_raw, 2)
+        last_close = r.get("price")
+        try:
+            prev = float(q.get("prev")) if q.get("prev") is not None else 0.0
+        except (TypeError, ValueError):
+            prev = 0.0
+        prev_close = None
+        chg = None
+        if prev > 0 and math.isfinite(prev):
+            prev_close = round(prev, 2)
+            chg = round((price_raw / prev - 1.0) * 100.0, 2)
+        else:
+            if snap_date == prev_day and integrity.positive(last_close):
+                prev_close = round(float(last_close), 2)
+                chg = round((price_raw / float(last_close) - 1.0) * 100.0, 2)
+            elif q.get("chg") is not None:
+                try:
+                    c_val = float(q["chg"])
+                    if math.isfinite(c_val):
+                        chg = round(c_val, 2)
+                except (TypeError, ValueError):
+                    pass
+        r["price"] = price
+        if prev_close is not None:
+            r["prev_close"] = prev_close
+        if chg is not None:
+            r["chg"] = chg
+        r["is_live"] = True
+        r["quote_date"] = today
+        r["quote_time"] = tick.strftime("%H:%M")
+        r["quote_at"] = tick.strftime("%Y%m%d%H%M%S")
+        hit_any = True
+        if latest_tick is None or tick > latest_tick:
+            latest_tick = tick
+        updated.append(r)
+    if hit_any:
+        data["indices"] = updated
+        data["indices_live"] = True
+        data["indices_quote_date"] = today
+        if latest_tick is not None:
+            data["indices_quote_time"] = latest_tick.strftime("%H:%M")
+
+
+def _overlay_live_quotes(rows: list[dict], *, is_holding: bool, now: datetime | None = None) -> None:
+    """用最新实时盘口覆盖日线缓存价，保证盘中、午休及当日 EOD 前持仓/自选与盈亏实时更新。"""
     if not rows:
         return
-    codes = [r.get("code") for r in rows if isinstance(r, dict) and r.get("code")]
     from scheduler.calendar import session_state
-    if session_state() != "盘中":
+    now_cn = _cn_now(now)
+    session = session_state(now_cn)
+    if session not in ("盘中", "午休", "盘后"):
         return
-    quotes = integrity.fresh_quotes(_fetch_live_quotes(codes), datetime.now(_CN_TZ))
-    if not quotes:
+    today = now_cn.date().isoformat()
+    codes = []
+    for r in rows:
+        if not isinstance(r, dict) or not r.get("code"):
+            continue
+        cur_date = str(r.get("as_of") or "")[:10]
+        if session == "盘后" and cur_date and cur_date >= today:
+            continue
+        codes.append(r["code"])
+    if not codes:
         return
+    raw_quotes = _fetch_live_quotes(codes)
+    if not raw_quotes:
+        return
+    prev_day = _prev_trade_day_iso(now_cn)
     for r in rows:
         if not isinstance(r, dict):
             continue
         code = str(r.get("code") or "").lower()
-        q = quotes.get(code)
-        if not q:
+        cur_date = str(r.get("as_of") or "")[:10]
+        matched = _select_session_live_quote(
+            raw_quotes.get(code), now_cn, session=session, base_date=cur_date
+        )
+        if not matched:
             continue
+        q, tick = matched
         try:
             price = float(q.get("price"))
         except (TypeError, ValueError):
@@ -1613,7 +1769,6 @@ def _overlay_live_quotes(rows: list[dict], *, is_holding: bool) -> None:
         if not (price > 0 and price == price):
             continue
         qdate = str(q.get("quote_date") or "")[:10]
-        cur_date = str(r.get("as_of") or "")[:10]
         if qdate and cur_date and qdate < cur_date:
             continue
         last_close = r.get("price")
@@ -1623,16 +1778,19 @@ def _overlay_live_quotes(rows: list[dict], *, is_holding: bool) -> None:
         except (TypeError, ValueError):
             prev = 0.0
         if qdate != cur_date:
-            r["prev_close"] = last_close if cur_date == integrity.expected_day() else None
+            r["prev_close"] = last_close if cur_date == prev_day else None
             r["chg"] = None
         if prev > 0 and prev == prev:
             r["prev_close"] = prev
             r["chg"] = round((price / prev - 1.0) * 100.0, 2)
         elif q.get("chg") is not None:
             r["chg"] = q.get("chg")
+        elif r.get("prev_close") and integrity.positive(r.get("prev_close")):
+            r["chg"] = round((price / float(r["prev_close"]) - 1.0) * 100.0, 2)
         if qdate:
             r["as_of"] = qdate
         r["is_live"] = True
+        r["quote_time"] = tick.strftime("%H:%M")
         if is_holding:
             cost = r.get("cost")
             qty = r.get("quantity")
@@ -2068,9 +2226,12 @@ def members_index():
 
 
 @app.get("/api/live/{code}")
-def live_bar(code: str):
+def live_bar(code: str, response: Response):
     """当日实时行情（含今开/最高/最低/量），供前端拼进 K 线最后一根（腾讯优先，同花顺兜底）"""
+    if response is not None:
+        response.headers["Cache-Control"] = "no-store"
     from datasource.tencent import TencentSource
+    from scheduler.calendar import session_state
     sym = code.lower()
     q = None
     last_err = None
@@ -2091,12 +2252,21 @@ def live_bar(code: str):
         if last_err is not None:
             raise HTTPException(status_code=502, detail=f"实时行情取数失败：{last_err}")
         raise HTTPException(status_code=404, detail="该代码暂无实时行情")
-    today = datetime.now().strftime("%Y-%m-%d")
+    now_cn = _cn_now()
+    today = now_cn.date().isoformat()
+    raw_qt = str(q.get("quote_time") or "")
+    if len(raw_qt) >= 12 and raw_qt[:12].isdigit():
+        time_hhmm = f"{raw_qt[8:10]}:{raw_qt[10:12]}"
+    else:
+        tick = _parse_quote_tick(q, now_cn)
+        time_hhmm = tick.strftime("%H:%M") if tick is not None else now_cn.strftime("%H:%M")
+    qdate = str(q.get("quote_date") or "")[:10] or None
+    is_today = (qdate == today) if qdate else (session_state(now_cn) in ("盘中", "午休", "盘后"))
     return {"code": 0, "data": {
         **q,
-        "date": q.get("quote_date") or today,
-        "time": datetime.now().strftime("%H:%M"),
-        "is_today": (q.get("quote_date") or today) == today,
+        "date": qdate or today,
+        "time": time_hhmm,
+        "is_today": is_today,
     }, "meta": _meta()}
 
 

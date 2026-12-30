@@ -191,7 +191,7 @@ export function M5Chart({
                 y={Math.min(y(b.o), y(b.c))}
                 width={cw}
                 height={Math.max(1, Math.abs(y(b.o) - y(b.c)))}
-                fill={up ? col : 'transparent'}
+                fill={col}
                 stroke={col}
                 strokeWidth={0.9}
               />

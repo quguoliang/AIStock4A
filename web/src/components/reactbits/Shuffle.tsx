@@ -144,12 +144,21 @@ export function Shuffle({
           const orig = el.dataset.origChar;
           if (orig !== undefined) el.textContent = orig;
           gsap.set(el, { clearProps: 'transform,color' });
+          if (el.style) el.style.willChange = '';
+          const parent = el.parentElement as HTMLElement | null;
+          if (parent?.style) parent.style.clipPath = '';
         }
       };
 
       if (reduced) {
         restoreAll();
         return;
+      }
+
+      for (const el of glyphs) {
+        if (el.style) el.style.willChange = 'transform';
+        const parent = el.parentElement as HTMLElement | null;
+        if (parent?.style) parent.style.clipPath = 'inset(0)';
       }
 
       const axisProp =
@@ -268,12 +277,11 @@ export function Shuffle({
                 key={idx}
                 aria-hidden="true"
                 className="inline-block align-baseline"
-                style={{ clipPath: 'inset(0)' }}
               >
                 <span
                   data-shuffle-glyph="true"
                   data-orig-char={ch}
-                  className="inline-block align-baseline will-change-transform"
+                  className="inline-block align-baseline"
                 >
                   {ch}
                 </span>

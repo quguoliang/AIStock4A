@@ -5,8 +5,8 @@ import { apiFetch } from '../lib/api';
 import { calcBOLL, calcKDJ, calcMA, calcMACD, calcRSI, type IndicatorType } from '../lib/indicators';
 import { fmtNum, fmtPct } from '../lib/format';
 import { useTheme } from '../context/ThemeContext';
-import { EChart, type EChartsOption } from './EChart';
-import { ChartSkeleton } from './ui';
+import { EChart, getBroadsheetChartPalette, type EChartsOption } from './EChart';
+import { CandlestickPulse, ChartSkeleton, EmptyState, ErrorState } from './ui';
 import {
   buildChartQueryUrl,
   readLiveBarPref,
@@ -19,10 +19,13 @@ import type { IntradayResponse, KlineData } from '../types/api';
 type PeriodKey = 'day' | 'week' | 'month' | 'year' | 'intraday';
 type FqKey = 'qfq' | 'bfq' | 'hfq';
 
+export type PriceLineTone = 'up' | 'down' | 'warn' | 'accent' | 'muted';
+
 export interface PriceLine {
   price: number;
   label: string;
-  color: string;
+  tone?: PriceLineTone;
+  color?: string;
   dashed?: boolean;
 }
 
@@ -62,6 +65,20 @@ export function KlineChart({
   const [indicator, setIndicator] = useState<IndicatorType>('VOL');
   const [hiddenMa, setHiddenMa] = useState<Set<string>>(() => new Set());
   const [fullscreen, setFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (!fullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFullscreen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [fullscreen]);
 
   useEffect(() => {
     if ((!canIntraday && period === 'intraday') || (!canMultiPeriod && period !== 'day' && period !== 'intraday')) {
@@ -118,20 +135,34 @@ export function KlineChart({
     });
   };
 
+  const palette = useMemo(() => getBroadsheetChartPalette(theme), [theme]);
+
   const option: EChartsOption | null = useMemo(() => {
-    const isDark = theme === 'dark';
-    const upColor = isDark ? '#ef6c59' : '#b42318';
-    const downColor = isDark ? '#4ab888' : '#126b48';
-    const accentColor = isDark ? '#8ec2d8' : '#1d4e63';
-    const warnColor = isDark ? '#e6aa4c' : '#9a5b13';
-    const axisColor = isDark ? '#a8a090' : '#5d574c';
-    const splitColor = isDark ? 'rgba(243,239,230,0.07)' : '#e9e4d9';
-    const lineColor = isDark ? '#25231e' : '#ddd7c9';
-    const panelBg = isDark ? '#161613' : '#faf8f2';
-    const textColor = isDark ? '#f3efe6' : '#161512';
-    const maColors = isDark
-      ? ['#e6aa4c', '#8ec2d8', '#b692d4', '#a8a090']
-      : ['#9a5b13', '#1d4e63', '#6b468c', '#5d574c'];
+    const {
+      isDark,
+      up: upColor,
+      down: downColor,
+      accent: accentColor,
+      warn: warnColor,
+      muted: axisColor,
+      split: splitColor,
+      line: lineColor,
+      lineStrong,
+      panel: panelBg,
+      text: textColor,
+      maColors,
+    } = palette;
+
+    const resolvePriceLineColor = (pl: PriceLine): string => {
+      if (pl.tone) {
+        if (pl.tone === 'up') return upColor;
+        if (pl.tone === 'down') return downColor;
+        if (pl.tone === 'warn') return warnColor;
+        if (pl.tone === 'accent') return accentColor;
+        return axisColor;
+      }
+      return pl.color || axisColor;
+    };
 
     if (period === 'intraday') {
       const idata = intradayQ.data;
@@ -309,21 +340,22 @@ export function KlineChart({
                   const closeAbove = prev != null && prev.price - pl.price < span * 0.065;
                   const closeBelow = next != null && pl.price - next.price < span * 0.065;
                   const dy = closeAbove && !closeBelow ? 7 : !closeAbove && closeBelow ? -6 : closeAbove && closeBelow ? 1 : 0;
+                  const resolvedColor = resolvePriceLineColor(pl);
                   return {
                     yAxis: pl.price,
                     lineStyle: {
-                      color: pl.color,
+                      color: resolvedColor,
                       width: 1.4,
                       type: pl.dashed ? 'dashed' : 'solid',
                     },
                     label: {
                       formatter: pl.label,
-                      color: pl.color,
-                      fontSize: 10,
+                      color: resolvedColor,
+                      fontSize: 10.5,
                       position: 'end',
                       distance: 4,
                       offset: [0, dy],
-                      backgroundColor: isDark ? 'rgba(18,18,16,0.92)' : 'rgba(246,243,236,0.94)',
+                      backgroundColor: isDark ? 'rgba(18,18,16,0.94)' : 'rgba(246,243,236,0.94)',
                       padding: [1, 4],
                       borderRadius: 2,
                     },
@@ -461,14 +493,29 @@ export function KlineChart({
           height: 16,
           start: zoomStart,
           end: 100,
+          backgroundColor: 'transparent',
           borderColor: lineColor,
           fillerColor: isDark ? 'rgba(142,194,216,0.16)' : 'rgba(29,78,99,0.10)',
+          dataBackground: {
+            lineStyle: { color: lineColor, width: 1 },
+            areaStyle: { color: isDark ? 'rgba(243,239,230,0.05)' : 'rgba(22,21,18,0.05)' },
+          },
+          selectedDataBackground: {
+            lineStyle: { color: accentColor, width: 1 },
+            areaStyle: { color: isDark ? 'rgba(142,194,216,0.14)' : 'rgba(29,78,99,0.10)' },
+          },
+          handleStyle: { color: panelBg, borderColor: lineStrong, borderWidth: 1 },
+          moveHandleStyle: { color: lineStrong, opacity: 0.6 },
+          emphasis: {
+            handleStyle: { color: textColor, borderColor: textColor },
+            moveHandleStyle: { color: accentColor, opacity: 0.85 },
+          },
           textStyle: { color: axisColor, fontSize: 11 },
         },
       ],
       series: [...mainSeries, ...subSeries],
     };
-  }, [klineQ.data, intradayQ.data, period, indicator, hiddenMa, priceLines, theme]);
+  }, [klineQ.data, intradayQ.data, period, indicator, hiddenMa, priceLines, palette]);
 
   const activeData = klineQ.data;
   const lastBar = activeData?.bars?.length ? activeData.bars[activeData.bars.length - 1] : null;
@@ -493,8 +540,8 @@ export function KlineChart({
   const content = (
     <div className="space-y-2">
       {/* Controls Bar */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-tdline pb-2 text-[12px]">
-        <div className="inline-flex items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-tdline pb-2 text-[12px]">
+        <div className="inline-flex items-center gap-2">
           {(
             [
               ['day', '日K'],
@@ -512,7 +559,7 @@ export function KlineChart({
               key={k}
               type="button"
               onClick={() => setPeriod(k)}
-              className={`border-b-[1.5px] pb-0.5 text-[12px] transition-colors ${
+              className={`border-b-[1.5px] pb-0.5 text-[12px] whitespace-nowrap transition-colors ${
                 period === k
                   ? 'border-ink font-semibold text-ink'
                   : 'border-transparent text-muted hover:text-ink'
@@ -524,7 +571,7 @@ export function KlineChart({
         </div>
 
         {canFq && period !== 'intraday' && (
-          <div className="inline-flex items-center gap-2 border-l border-line pl-3">
+          <div className="inline-flex items-center gap-1.5 border-l border-line pl-2.5">
             {(
               [
                 ['qfq', '前复权'],
@@ -536,8 +583,10 @@ export function KlineChart({
                 key={k}
                 type="button"
                 onClick={() => setFq(k)}
-                className={`text-[11.5px] transition-colors ${
-                  fq === k ? 'font-semibold text-ink underline underline-offset-4' : 'text-muted hover:text-ink'
+                className={`border-b-[1.5px] pb-0.5 text-[11.5px] whitespace-nowrap transition-colors ${
+                  fq === k
+                    ? 'border-ink font-semibold text-ink'
+                    : 'border-transparent text-muted hover:text-ink'
                 }`}
               >
                 {lbl}
@@ -547,16 +596,16 @@ export function KlineChart({
         )}
 
         {period !== 'intraday' && (
-          <div className="inline-flex items-center gap-2 border-l border-line pl-3">
+          <div className="inline-flex items-center gap-1.5 border-l border-line pl-2.5">
             {(['VOL', 'MACD', 'KDJ', 'RSI', 'BOLL'] as IndicatorType[]).map((ind) => (
               <button
                 key={ind}
                 type="button"
                 onClick={() => setIndicator(ind)}
-                className={`text-[11.5px] transition-colors ${
+                className={`border-b-[1.5px] pb-0.5 text-[11.5px] whitespace-nowrap transition-colors ${
                   indicator === ind
-                    ? 'font-semibold text-ink underline underline-offset-4'
-                    : 'text-muted hover:text-ink'
+                    ? 'border-ink font-semibold text-ink'
+                    : 'border-transparent text-muted hover:text-ink'
                 }`}
               >
                 {ind}
@@ -566,7 +615,7 @@ export function KlineChart({
         )}
 
         {!isSector && period === 'day' && (
-          <div className="inline-flex items-center border-l border-line pl-3">
+          <div className="inline-flex items-center border-l border-line pl-2.5">
             <button
               type="button"
               aria-pressed={liveBar}
@@ -579,7 +628,7 @@ export function KlineChart({
                     ? '已开启盘中实时日K柱（交易时段每30秒自动刷新）'
                     : '开启盘中实时日K柱'
               }
-              className={`editorial-btn inline-flex h-6 items-center gap-1.5 border px-2 text-[11.5px] disabled:cursor-not-allowed disabled:opacity-45 ${
+              className={`editorial-btn inline-flex h-6 items-center gap-1.5 border px-2 text-[11.5px] whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-45 ${
                 liveBar && fq !== 'hfq'
                   ? 'border-up/45 bg-up/10 font-semibold text-up'
                   : 'border-line text-muted hover:border-ink hover:text-ink'
@@ -596,15 +645,17 @@ export function KlineChart({
           </div>
         )}
 
-        <button
-          type="button"
-          onClick={() => setFullscreen((v) => !v)}
-          title={fullscreen ? '退出全屏' : '全屏看图'}
-          className="editorial-btn ml-auto inline-flex h-6 items-center gap-1 border border-line px-2 text-[11.5px] text-metric hover:border-ink hover:text-ink"
-        >
-          {fullscreen ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
-          <span>{fullscreen ? '退出' : '全屏'}</span>
-        </button>
+        {!fullscreen && (
+          <button
+            type="button"
+            onClick={() => setFullscreen(true)}
+            title="全屏看图"
+            className="editorial-btn ml-auto inline-flex h-6 shrink-0 items-center gap-1 border border-line px-2 text-[11.5px] whitespace-nowrap text-metric hover:border-ink hover:text-ink"
+          >
+            <Maximize2 className="h-3 w-3" />
+            <span>全屏</span>
+          </button>
+        )}
       </div>
 
       {/* Latest Bar & MA Legend (fixed min-height prevents vertical jitter across toggles) */}
@@ -673,11 +724,17 @@ export function KlineChart({
                     <button
                       key={key}
                       type="button"
+                      aria-pressed={on}
                       onClick={() => toggleMa(key)}
-                      className={`rounded-[2px] px-1.5 py-[1px] text-[11px] font-medium leading-4 border transition-colors ${
+                      className={`inline-flex items-center gap-1 rounded-[2px] px-1.5 py-[1px] text-[11px] font-medium leading-4 border transition-colors ${
                         on ? 'border-line bg-panel2 text-ink' : 'border-transparent text-muted opacity-50 line-through'
                       }`}
                     >
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 shrink-0 rounded-[1px]"
+                        style={{ backgroundColor: palette.maColors[idx] || palette.muted }}
+                      />
                       MA{len}
                     </button>
                   );
@@ -702,11 +759,7 @@ export function KlineChart({
             aria-live="polite"
             className="pointer-events-none absolute right-3 top-2 z-10 inline-flex items-center gap-1.5 rounded-[2px] border border-line bg-panel/92 px-2 py-0.5 text-[11px] text-muted"
           >
-            <span className="inline-flex h-2.5 items-center gap-[2px]" aria-hidden="true">
-              <span className="kline-candle-body h-2 w-[2.5px] bg-up" style={{ animationDelay: '0ms' }} />
-              <span className="kline-candle-body h-2.5 w-[2.5px] bg-down" style={{ animationDelay: '120ms' }} />
-              <span className="kline-candle-body h-2 w-[2.5px] bg-up" style={{ animationDelay: '240ms' }} />
-            </span>
+            <CandlestickPulse size="sm" />
             <span>更新中</span>
           </div>
         )}
@@ -716,15 +769,19 @@ export function KlineChart({
             height="100%"
           />
         ) : errObj && !option ? (
-          <div className="flex h-full flex-col items-center justify-center gap-1 border-y border-tdline bg-panel2/30 px-4 text-center text-[12.5px] text-muted">
-            <div className="font-semibold text-ink">暂无可用图表数据</div>
-            <div>{errObj instanceof Error ? errObj.message : '加载失败'}</div>
+          <div className="flex h-full items-center justify-center border-y border-tdline bg-panel2/25 px-4">
+            <ErrorState
+              className="w-full max-w-md"
+              title="图表数据读取失败"
+              message={errObj instanceof Error ? errObj.message : '加载失败'}
+              onRetry={() => void (period === 'intraday' ? intradayQ.refetch() : klineQ.refetch())}
+            />
           </div>
         ) : option ? (
           <EChart option={option} style={{ height: '100%' }} />
         ) : (
-          <div className="flex h-full items-center justify-center border-y border-tdline bg-panel2/30 text-[12.5px] text-muted">
-            该标的暂无历史 K 线快照
+          <div className="flex h-full items-center justify-center border-y border-tdline bg-panel2/25">
+            <EmptyState title="暂无历史 K 线快照" description="该标的暂无可用周期行情数据。" />
           </div>
         )}
       </div>
@@ -733,7 +790,12 @@ export function KlineChart({
 
   if (fullscreen) {
     return (
-      <div className="fixed inset-0 z-[160] flex flex-col bg-panel p-4 md:p-6">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${name || code} 全屏 K 线图`}
+        className="fixed inset-0 z-[160] flex flex-col bg-panel p-4 md:p-6"
+      >
         <div className="mb-3 flex items-center justify-between border-b border-line pb-2.5">
           <div className="font-display text-[16px] font-bold text-ink">
             {name || code} <span className="ml-1.5 text-[12.5px] font-normal text-muted">{code}</span>
@@ -741,9 +803,10 @@ export function KlineChart({
           <button
             type="button"
             onClick={() => setFullscreen(false)}
-            className="editorial-btn border border-line bg-panel2 px-3 py-1 text-[12px] font-medium text-ink hover:border-ink"
+            className="editorial-btn inline-flex items-center gap-1 border border-line bg-panel2 px-3 py-1 text-[12px] font-medium text-ink hover:border-ink"
           >
-            关闭全屏
+            <Minimize2 className="h-3.5 w-3.5" />
+            退出全屏
           </button>
         </div>
         <div className="flex-1 min-h-0">{content}</div>

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  BookOpen,
   GitCompare,
   RefreshCw,
   Search,
@@ -14,6 +13,7 @@ import { applySortClick, boardOf, multiSort, type SortRule } from '../lib/indica
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import {
+  AiActionButton,
   EmptyState,
   ErrorState,
   FilterBar,
@@ -351,10 +351,10 @@ export function FocusPage({
   const priceLines = useMemo<PriceLine[]>(() => {
     const lines: PriceLine[] = [];
     if (activeStock?.pivot) {
-      lines.push({ price: activeStock.pivot, label: `关键点 ${activeStock.pivot.toFixed(2)}`, color: '#9a5b13', dashed: true });
+      lines.push({ price: activeStock.pivot, label: `关键点 ${activeStock.pivot.toFixed(2)}`, tone: 'warn', dashed: true });
     }
     if (activeStock?.stop) {
-      lines.push({ price: activeStock.stop, label: `止损 ${activeStock.stop.toFixed(2)}`, color: '#b42318', dashed: true });
+      lines.push({ price: activeStock.stop, label: `止损 ${activeStock.stop.toFixed(2)}`, tone: 'up', dashed: true });
     }
     return lines;
   }, [activeStock?.pivot, activeStock?.stop]);
@@ -433,7 +433,7 @@ export function FocusPage({
       </div>
 
       {/* Main Split Workspace */}
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(510px,1.08fr)_minmax(0,1.12fr)]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(460px,1.02fr)_minmax(0,1.15fr)]">
         {/* Left Table Panel */}
         <Panel>
           {mode === 'pool' ? (
@@ -517,28 +517,28 @@ export function FocusPage({
                 />
               ) : (
                 <div className="overflow-x-auto max-h-[620px]">
-                  <table className="w-full min-w-[460px] border-collapse text-[12px] tabular-nums">
-                    <thead className="sticky top-0 z-10 border-b border-line bg-canvas text-[11px] font-semibold text-muted">
+                  <table className="editorial-table min-w-[460px] [&_th]:px-1.5 [&_td]:px-1.5">
+                    <thead className="sticky top-0 z-10">
                       <tr>
-                        <th className="w-6 px-1 py-2 text-center whitespace-nowrap">比</th>
-                        <th className="px-1.5 py-2 text-left whitespace-nowrap">股票</th>
-                        <th className="px-1.5 py-2 text-left whitespace-nowrap">信号 / 阶段</th>
+                        <th className="w-6 text-center">比</th>
+                        <th className="text-left">股票</th>
+                        <th className="text-left">信号 / 阶段</th>
                         <th
                           onClick={() => setSorts((s) => applySortClick(s, 'price'))}
-                          className="cursor-pointer px-1.5 py-2 text-right hover:text-ink whitespace-nowrap"
+                          className="cursor-pointer text-right hover:text-ink"
                         >
                           现价 / 涨跌{sortArrow('price')}
                         </th>
                         <th
                           onClick={() => setSorts((s) => applySortClick(s, 'rs60'))}
-                          className="cursor-pointer px-1.5 py-2 text-right hover:text-ink whitespace-nowrap"
+                          className="cursor-pointer text-right hover:text-ink"
                         >
                           RS60{sortArrow('rs60')}
                         </th>
-                        <th className="px-1.5 py-2 text-right whitespace-nowrap">关键点 / 止损</th>
+                        <th className="text-right">关键点 / 止损</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-tdline">
+                    <tbody>
                       {filteredSignals.length === 0 ? (
                         <tr>
                           <td colSpan={6} className="py-10 text-center text-muted">
@@ -553,13 +553,13 @@ export function FocusPage({
                             <tr
                               key={r.code}
                               onClick={() => setSelectedCode(r.code)}
-                              className={`cursor-pointer transition-colors ${
-                                active ? 'bg-panel2/80' : 'hover:bg-panel2/55'
+                              className={`cursor-pointer ${
+                                active ? 'bg-panel2/80' : ''
                               }`}
                             >
                               <td
-                                className={`px-1 py-2 text-center ${
-                                  active ? 'border-l-2 border-l-ink' : ''
+                                className={`text-center border-l-2 ${
+                                  active ? 'border-l-ink' : 'border-l-transparent'
                                 }`}
                               >
                                 <input
@@ -568,6 +568,7 @@ export function FocusPage({
                                   onClick={(e) => e.stopPropagation()}
                                   onChange={() => toggleCheck(r.code)}
                                   aria-label={`比对 ${r.name}`}
+                                  className="accent-ink"
                                 />
                               </td>
                               <td className="px-1.5 py-2 whitespace-nowrap">
@@ -672,20 +673,20 @@ export function FocusPage({
                 />
               ) : (
                 <div className="overflow-x-auto max-h-[560px]">
-                  <table className="w-full min-w-[500px] border-collapse text-[12px] tabular-nums">
-                    <thead className="sticky top-0 z-10 border-b border-line bg-canvas text-[11px] font-semibold text-muted">
+                  <table className="editorial-table min-w-[500px] [&_th]:px-1.5 [&_td]:px-1.5">
+                    <thead className="sticky top-0 z-10">
                       <tr>
-                        <th className="px-1.5 py-2 text-left whitespace-nowrap">股票</th>
-                        <th className="px-1.5 py-2 text-left whitespace-nowrap">状态</th>
-                        <th className="px-1.5 py-2 text-right whitespace-nowrap">现价</th>
-                        <th className="px-1.5 py-2 text-right whitespace-nowrap">涨跌</th>
-                        <th className="px-1.5 py-2 text-right whitespace-nowrap">关键点</th>
-                        <th className="px-1.5 py-2 text-right whitespace-nowrap">距临界</th>
-                        <th className="px-1.5 py-2 text-right whitespace-nowrap">量比(估)</th>
-                        <th className="px-1.5 py-2 text-right whitespace-nowrap">质量</th>
+                        <th className="text-left">股票</th>
+                        <th className="text-left">状态</th>
+                        <th className="text-right">现价</th>
+                        <th className="text-right">涨跌</th>
+                        <th className="text-right">关键点</th>
+                        <th className="text-right">距临界</th>
+                        <th className="text-right">量比(估)</th>
+                        <th className="text-right">质量</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-tdline">
+                    <tbody>
                       {filteredLive.length === 0 ? (
                         <tr>
                           <td colSpan={8} className="py-10 text-center text-muted">
@@ -699,13 +700,13 @@ export function FocusPage({
                             <tr
                               key={r.code}
                               onClick={() => setSelectedCode(r.code)}
-                              className={`cursor-pointer transition-colors ${
-                                active ? 'bg-panel2/80' : 'hover:bg-panel2/55'
+                              className={`cursor-pointer ${
+                                active ? 'bg-panel2/80' : ''
                               }`}
                             >
                               <td
-                                className={`px-1.5 py-2 whitespace-nowrap ${
-                                  active ? 'border-l-2 border-l-ink pl-2' : ''
+                                className={`whitespace-nowrap border-l-2 ${
+                                  active ? 'border-l-ink' : 'border-l-transparent'
                                 }`}
                               >
                                 <div className="font-semibold text-ink">
@@ -768,7 +769,7 @@ export function FocusPage({
         </Panel>
 
         {/* Right Detail Workstation */}
-        <div className="space-y-4 lg:sticky lg:top-[76px]">
+        <div className="space-y-4 xl:sticky xl:top-[76px] xl:max-h-[calc(100dvh-96px)] xl:overflow-y-auto">
           <Panel className="space-y-4">
             {(mode === 'pool' ? poolQ.isLoading : liveQ.isLoading) && !activeStock ? (
               <LoadingBlock variant="chart" label="正在绘制标的明细与 K 线…" />
@@ -846,14 +847,9 @@ export function FocusPage({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
+                          <AiActionButton
                             onClick={() => onOpenAI({ code: activeStock.code, name: activeStock.name })}
-                            className="editorial-btn inline-flex h-8 items-center gap-1 border border-line bg-panel2/70 px-2.5 text-[12px] font-semibold text-ink hover:border-ink"
-                          >
-                            <BookOpen className="h-3.5 w-3.5 text-up" />
-                            AI 研判
-                          </button>
+                          />
                           <button
                             type="button"
                             onClick={() => {
@@ -1079,6 +1075,12 @@ export function FocusPage({
                 )
               ) : researchQ.isLoading ? (
                 <LoadingBlock compact label="正在加载深度研究档案…" />
+              ) : researchQ.isError ? (
+                <ErrorState
+                  title="深度研究档案读取失败"
+                  message={researchQ.error instanceof Error ? researchQ.error.message : '请求异常'}
+                  onRetry={() => void researchQ.refetch()}
+                />
               ) : researchQ.data?.sections && researchQ.data.sections.length > 0 ? (
                 (() => {
                   const secs = researchQ.data!.sections!;

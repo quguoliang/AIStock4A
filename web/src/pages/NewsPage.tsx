@@ -62,18 +62,24 @@ function newsSig(idx?: NewsIndexResponse): string {
 }
 
 export function NewsPage({
+  initialDate,
   onOpenStock,
   onOpenSector,
 }: {
+  initialDate?: string;
   onOpenStock: (code: string) => void;
   onOpenSector: (code: string) => void;
 }) {
   const { toast } = useToast();
-  const [selectedDate, setSelectedDate] = useState('');
+  const [selectedDate, setSelectedDate] = useState(initialDate || '');
   const [cat, setCat] = useState('all');
   const [impact, setImpact] = useState('all');
   const [lang, setLang] = useState('all');
   const lastSigRef = useRef('');
+
+  useEffect(() => {
+    if (initialDate) setSelectedDate(initialDate);
+  }, [initialDate]);
 
   const idxQ = useQuery({
     queryKey: ['news-index'],
@@ -317,7 +323,7 @@ export function NewsPage({
                         className="relative py-4 pl-4 first:pt-1"
                       >
                         <span
-                          className="absolute bottom-4 left-0 top-4 w-[2px] first:top-1"
+                          className={`absolute bottom-4 left-0 w-[2px] ${idx === 0 ? 'top-1' : 'top-4'}`}
                           style={{ background: tone.bar }}
                         />
                         <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-muted">

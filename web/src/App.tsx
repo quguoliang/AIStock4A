@@ -58,6 +58,7 @@ function parseUrlState(): {
   focusSector?: string;
   holdCode?: string;
   riskCode?: string;
+  newsDate?: string;
   compareCodes?: string[];
 } {
   const qs = new URLSearchParams(window.location.search);
@@ -65,6 +66,7 @@ function parseUrlState(): {
   const focusSector = qs.get('focusSector') || undefined;
   const hold = qs.get('hold') || undefined;
   const riskCode = qs.get('riskCode') || undefined;
+  const newsDate = qs.get('news') || undefined;
   const compareCodes = parseCompareCodes(qs.get('industryCompare'));
   const rawTab = (qs.get('tab') || '') as NavTabId;
 
@@ -74,8 +76,9 @@ function parseUrlState(): {
   else if (focus || compareCodes) tab = 'focus';
   else if (focusSector) tab = 'sector';
   else if (riskCode) tab = 'risk';
+  else if (newsDate) tab = 'news';
 
-  return { tab, focusCode: focus, focusSector, holdCode: hold, riskCode, compareCodes };
+  return { tab, focusCode: focus, focusSector, holdCode: hold, riskCode, newsDate, compareCodes };
 }
 
 function PageLoader() {
@@ -97,6 +100,7 @@ function WorkspaceApp() {
   const [compareCodes, setCompareCodes] = useState<string[] | undefined>(initial.compareCodes);
   const [holdCode, setHoldCode] = useState<string | undefined>(initial.holdCode);
   const [riskCode, setRiskCode] = useState<string | undefined>(initial.riskCode);
+  const [newsDate, setNewsDate] = useState<string | undefined>(initial.newsDate);
   const [sectorCode, setSectorCode] = useState<string | undefined>(initial.focusSector);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [aiTarget, setAiTarget] = useState<{ code: string; name?: string } | null>(null);
@@ -121,6 +125,7 @@ function WorkspaceApp() {
       setCompareCodes(next.compareCodes);
       setHoldCode(next.holdCode);
       setRiskCode(next.riskCode);
+      setNewsDate(next.newsDate);
       setSectorCode(next.focusSector);
     };
     window.addEventListener('popstate', onPop);
@@ -320,7 +325,11 @@ function WorkspaceApp() {
             )}
             {activeTab === 'lab' && <StrategyLabPage onOpenRisk={openRisk} />}
             {activeTab === 'news' && (
-              <NewsPage onOpenStock={openStock} onOpenSector={openSector} />
+              <NewsPage
+                initialDate={newsDate}
+                onOpenStock={openStock}
+                onOpenSector={openSector}
+              />
             )}
             {activeTab === 'rumors' && <RumorsPage />}
             {activeTab === 'hithink' && <HithinkPage onOpenStock={openStock} />}

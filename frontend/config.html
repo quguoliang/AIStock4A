@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>系统设置 · AIStock4A</title>
-<script src="/static/auth.js"></script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='2' fill='%23161512'/%3E%3Cpath d='M6 22l6-7 5 4 9-11' fill='none' stroke='%23B42318' stroke-width='2.6' stroke-linecap='square'/%3E%3C/svg%3E">
+<script src="/static/auth.js?v=2"></script>
 <script>
   // 首屏先按本地缓存上色，随后由 fill() 用服务端配置校准。
   try {
@@ -12,7 +13,7 @@
     if (__t === 'light' || __t === 'dark') document.documentElement.dataset.theme = __t;
   } catch (e) {}
 </script>
-<link rel="stylesheet" href="/static/workspace.css?v=4">
+<link rel="stylesheet" href="/static/workspace.css?v=5">
 <style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -62,8 +63,8 @@ label{display:block;margin-bottom:6px;font-size:13px;font-weight:550;color:var(-
 label b{font-size:12px;color:var(--muted);font-weight:400;margin-left:4px}
 button,input,select{color:var(--text);border:1px solid var(--line);background:var(--panel);border-radius:2px;font-size:13.5px;padding:8px 12px;min-height:38px}
 input,select{width:100%;min-width:0;border-color:var(--line);background:var(--bg)}
-input:focus,select:focus{border-color:var(--text);box-shadow:none;outline:none!important}
-input[type=password],input[type=number],#llm_base_url,#llm_model{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+input:focus,select:focus{border-color:var(--text);box-shadow:none}
+input[type=password],#llm_base_url,#llm_model{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
 button{font-weight:550;white-space:nowrap}
 button:hover:not(:disabled){color:var(--text);border-color:var(--line-strong);background:var(--panel2)}
 button:disabled{opacity:.55;cursor:not-allowed}
@@ -91,6 +92,8 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--metric)
 .subhead,.regime-bar{font-size:12.5px;line-height:1.8;color:var(--metric);margin:12px 0}
 .subhead span{display:block}
 .regime-bar{background:var(--panel2);border:1px solid var(--tdline);border-left:2px solid var(--line-strong);border-radius:2px;padding:11px 14px}
+.regime-bar.s4{border-left-color:var(--up);background:var(--up-bg);color:var(--up)}
+.regime-bar.s2{border-left-color:var(--down);background:var(--down-bg);color:var(--down)}
 #ntHistory{overflow-wrap:anywhere;color:var(--muted)}
 @media(max-width:1020px){
  body.settings{padding-left:176px}
@@ -168,6 +171,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--metric)
     <h1>系统设置</h1>
     <div class="connection"><i class="dot" id="apiDot"></i><span id="apiText">正在连接</span></div>
     <span id="inst"></span>
+    <button type="button" class="theme-btn" id="themeToggleBtn" title="切换深浅纸色" aria-label="切换深浅纸色"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z"/></svg></button>
   </header>
   <main>
     <div id="alert" role="alert"></div>
@@ -582,10 +586,10 @@ function fill(s) {
     ? ('已保存：' + s.hithink.masked + '（留空不改）') : '未设置，粘贴后保存';
 
   const theme = (s.ui && s.ui.theme) || 'light';
-  $('theme').value = theme;
-  document.documentElement.dataset.theme = theme;
-  try { localStorage.setItem('astock_theme', theme); } catch (_) {}
+  window.AStockTheme.apply(theme, { buttonId: 'themeToggleBtn', selectId: 'theme' });
 }
+
+window.AStockTheme.bind({ buttonId: 'themeToggleBtn', selectId: 'theme', apiBase: API_BASE });
 
 function applyPreset() {
   if (!STATE) return;
@@ -1139,7 +1143,7 @@ function selectView(view) {
   }
   for (const panel of sections) panel.hidden = panel.dataset.section !== view;
   $('form').hidden = view === 'notify';
-  document.title = views.find(a=>a.dataset.view === view).textContent.trim()+' · 系统设置';
+  document.title = views.find(a=>a.dataset.view === view).textContent.trim()+' · 系统设置 · AIStock4A';
   window.scrollTo(0,0);
 }
 function openHash() {

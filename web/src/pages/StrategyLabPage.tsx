@@ -395,23 +395,7 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
   const equityChartOption: EChartsOption | null = useMemo(() => {
     if (!merged || merged.days.length < 2) return null;
     const pal = getBroadsheetChartPalette(theme);
-    const colors: Record<BookKey, string> = pal.isDark
-      ? {
-          core: '#7fb2c7',
-          early_one: '#b692d4',
-          follow: '#3da377',
-          filtered: '#d89a3c',
-          tail_guard: '#df5b48',
-          profit_guard: '#67a7bd',
-        }
-      : {
-          core: '#1d4e63',
-          early_one: '#6b468c',
-          follow: '#126b48',
-          filtered: '#9a5b13',
-          tail_guard: '#b42318',
-          profit_guard: '#2b6e82',
-        };
+    const colors: Record<BookKey, string> = pal.bookColors;
 
     return {
       animation: false,
@@ -901,11 +885,12 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
           }
         />
 
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-2 border-b border-line">
           <SegmentedControl
             ariaLabel="账本视图"
             value={ledgerView}
             onChange={setLedgerView}
+            className="border-b-0"
             options={[
               { value: 'decisions', label: '每日决策' },
               { value: 'holdings', label: '当前持仓' },
@@ -914,7 +899,7 @@ export function StrategyLabPage({ onOpenRisk }: { onOpenRisk: (code?: string) =>
           />
 
           {ledgerView === 'decisions' && dayObj && (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 pb-2">
               <select
                 aria-label="决策日期"
                 value={dayIdx}

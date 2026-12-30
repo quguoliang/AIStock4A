@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, BookOpen, ExternalLink, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, ExternalLink, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { dirClass, fmtPct, safeExternalUrl } from '../lib/format';
 import { useTheme } from '../context/ThemeContext';
 import {
+  AiActionButton,
   EmptyState,
   ErrorState,
   FilterBar,
@@ -272,24 +273,24 @@ export function RadarPage({
           <LoadingBlock variant="split" label="正在加载资金雷达与催化分析…" />
         </Panel>
       ) : (
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(520px,1.1fr)_minmax(0,1.1fr)]">
+        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(460px,1.02fr)_minmax(0,1.15fr)]">
           {/* Left Sector Flow Table */}
           <Panel>
             <div className="overflow-x-auto max-h-[calc(100dvh-220px)]">
-              <table className="w-full min-w-[490px] border-collapse text-[12px] tabular-nums">
-                <thead className="sticky top-0 z-10 border-b border-line bg-canvas text-[11px] font-semibold text-muted">
+              <table className="editorial-table min-w-[490px] [&_th]:px-1.5 [&_td]:px-1.5">
+                <thead className="sticky top-0 z-10">
                   <tr>
-                    <th className="px-1.5 py-2 text-left whitespace-nowrap">板块</th>
-                    <th className="px-1 py-2 text-left whitespace-nowrap">阶段</th>
-                    <th className="px-1 py-2 text-right whitespace-nowrap">涨跌</th>
-                    <th className="px-1 py-2 text-right whitespace-nowrap">今日主力</th>
-                    <th className="px-1 py-2 text-right whitespace-nowrap">5 日</th>
-                    <th className="px-1 py-2 text-right whitespace-nowrap">20 日</th>
-                    <th className="px-1 py-2 text-right whitespace-nowrap">强势股</th>
-                    <th className="px-1.5 py-2 text-left whitespace-nowrap">催化</th>
+                    <th className="text-left">板块</th>
+                    <th className="text-left">阶段</th>
+                    <th className="text-right">涨跌</th>
+                    <th className="text-right">今日主力</th>
+                    <th className="text-right">5 日</th>
+                    <th className="text-right">20 日</th>
+                    <th className="text-right">强势股</th>
+                    <th className="text-left">催化</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-tdline">
+                <tbody>
                   {filteredRows.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="py-12 text-center text-muted">
@@ -304,13 +305,13 @@ export function RadarPage({
                         <tr
                           key={r.bk}
                           onClick={() => setSelectedBk(r.bk)}
-                          className={`cursor-pointer transition-colors ${
-                            active ? 'bg-panel2/80' : 'hover:bg-panel2/55'
+                          className={`cursor-pointer ${
+                            active ? 'bg-panel2/80' : ''
                           }`}
                         >
                           <td
-                            className={`max-w-[104px] truncate px-1.5 py-2 font-semibold text-ink whitespace-nowrap ${
-                              active ? 'border-l-2 border-l-ink pl-2' : ''
+                            className={`max-w-[104px] truncate font-semibold text-ink whitespace-nowrap border-l-2 ${
+                              active ? 'border-l-ink' : 'border-l-transparent'
                             }`}
                             title={r.name}
                           >
@@ -363,7 +364,7 @@ export function RadarPage({
           </Panel>
 
           {/* Right Causal Detail Sheet */}
-          <Panel className="space-y-5 lg:sticky lg:top-[76px] lg:max-h-[calc(100dvh-96px)] lg:overflow-y-auto">
+          <Panel className="space-y-5 xl:sticky xl:top-[76px] xl:max-h-[calc(100dvh-96px)] xl:overflow-y-auto">
             {!activeRow ? (
               <EmptyState ambient title="请选择左侧板块" description="点击任意板块查看催化理由、领涨股 5min 承接及近 30 日主力资金流。" />
             ) : (
@@ -541,21 +542,17 @@ export function RadarPage({
                         </div>
                         <div className="flex items-center gap-1.5">
                           {onOpenAI && (
-                            <button
-                              type="button"
+                            <AiActionButton
                               onClick={() => onOpenAI({ code: selectedLeader.code, name: selectedLeader.name })}
-                              className="editorial-btn inline-flex h-7 items-center gap-1 border border-line bg-panel2/70 px-2.5 text-[11.5px] font-semibold text-ink hover:border-ink"
-                            >
-                              <BookOpen className="h-3 w-3 text-up" />
-                              AI 研判
-                            </button>
+                            />
                           )}
                           <button
                             type="button"
                             onClick={() => onOpenStock(selectedLeader.code)}
-                            className="editorial-btn h-7 border border-line px-2.5 text-[11.5px] font-medium text-metric hover:border-ink hover:text-ink"
+                            className="editorial-btn inline-flex h-8 items-center gap-1 border border-line px-2.5 text-[12px] font-medium text-metric hover:border-ink hover:text-ink"
                           >
-                            查看 K 线图 →
+                            档案
+                            <ArrowUpRight className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </div>

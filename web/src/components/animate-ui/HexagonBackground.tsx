@@ -118,14 +118,27 @@ export function HexagonBackground({
       stepX = hexW + margin;
       stepY = hexH * 0.75 + margin;
       cols = Math.max(1, Math.ceil(box.width / stepX) + 2);
-      rows = Math.max(1, Math.min(Math.ceil(box.height / stepY) + 2, Math.floor(MAX_HEX_CELLS / cols)));
+      rows = Math.max(1, Math.ceil(box.height / stepY) + 2);
+      while (rows * cols > MAX_HEX_CELLS && hexW < 10000) {
+        hexW = Math.ceil(hexW * 1.08) + 1;
+        hexH = Math.round(hexW * 1.15);
+        stepX = hexW + margin;
+        stepY = hexH * 0.75 + margin;
+        cols = Math.max(1, Math.ceil(box.width / stepX) + 2);
+        rows = Math.max(1, Math.ceil(box.height / stepY) + 2);
+      }
+      rows = Math.max(1, Math.min(rows, Math.floor(MAX_HEX_CELLS / cols)));
     }
 
     return { cols, rows, hexW, hexH, stepX, stepY };
   }, [box.width, box.height, hexagonSize, hexagonMargin]);
 
   useEffect(() => {
-    if (!interactive || grid.rows <= 0 || grid.cols <= 0) {
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!interactive || prefersReduced || grid.rows <= 0 || grid.cols <= 0) {
       setHoverState((prev) =>
         prev.activeKey === null && prev.pointer === null && prev.nearKeys.size === 0
           ? prev
@@ -140,8 +153,10 @@ export function HexagonBackground({
 
     const { cols, rows, hexW, hexH, stepX, stepY } = grid;
     const top0 = -hexH * 0.25;
+    let rafId: number | null = null;
+    let pendingEvent: PointerEvent | null = null;
 
-    const onPointerMove = (e: PointerEvent) => {
+    const processPointer = (e: PointerEvent) => {
       const rect = el.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
@@ -203,7 +218,29 @@ export function HexagonBackground({
       });
     };
 
+    const onPointerMove = (e: PointerEvent) => {
+      if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+        processPointer(e);
+        return;
+      }
+      pendingEvent = e;
+      if (rafId != null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        if (pendingEvent) {
+          const ev = pendingEvent;
+          pendingEvent = null;
+          processPointer(ev);
+        }
+      });
+    };
+
     const onPointerLeave = () => {
+      pendingEvent = null;
+      if (rafId != null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       setHoverState((prev) =>
         prev.activeKey === null && prev.pointer === null && prev.nearKeys.size === 0
           ? prev
@@ -214,6 +251,10 @@ export function HexagonBackground({
     host.addEventListener('pointermove', onPointerMove, { passive: true });
     host.addEventListener('pointerleave', onPointerLeave, { passive: true });
     return () => {
+      pendingEvent = null;
+      if (rafId != null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rafId);
+      }
       host.removeEventListener('pointermove', onPointerMove);
       host.removeEventListener('pointerleave', onPointerLeave);
     };

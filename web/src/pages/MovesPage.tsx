@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowUpRight,
-  BookOpen,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -13,6 +12,7 @@ import { dirClass, fmtNum, fmtPct } from '../lib/format';
 import { applySortClick, boardOf, multiSort, type SortRule } from '../lib/indicators';
 import { useAuth } from '../context/AuthContext';
 import {
+  AiActionButton,
   EmptyState,
   ErrorState,
   FilterBar,
@@ -592,8 +592,8 @@ export function MovesPage({
                           className={`cursor-pointer ${active ? 'bg-panel2/80' : ''}`}
                         >
                           <td
-                            className={`whitespace-nowrap ${
-                              active ? 'border-l-2 border-l-ink pl-2' : ''
+                            className={`whitespace-nowrap border-l-2 ${
+                              active ? 'border-l-ink' : 'border-l-transparent'
                             }`}
                           >
                             <div className="font-semibold text-ink">{r.name}</div>
@@ -659,7 +659,7 @@ export function MovesPage({
                             {r.stage ? <StageBadge stage={r.stage} sub={r.sub} /> : '—'}
                           </td>
                           <td className={`text-right font-semibold whitespace-nowrap ${dirClass(r.rs60)}`}>
-                            {r.rs60 == null ? '—' : fmtPct(r.rs60)}
+                            {fmtNum(r.rs60, 1)}
                           </td>
                         </tr>
                       );
@@ -671,7 +671,7 @@ export function MovesPage({
           </Panel>
 
           {/* Right Stock Detail + Live K-Line */}
-          <Panel className="space-y-4 lg:sticky lg:top-[76px]">
+          <Panel className="space-y-4 lg:sticky lg:top-[76px] lg:max-h-[calc(100dvh-96px)] lg:overflow-y-auto">
             {!activeStock ? (
               <EmptyState ambient title="请选择异动标的" description="点击左侧任意异动股票查看实时 K 线、技术指标与 AI 解读。" />
             ) : (
@@ -739,14 +739,9 @@ export function MovesPage({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
+                          <AiActionButton
                             onClick={() => onOpenAI({ code: activeStock.code, name: activeStock.name })}
-                            className="editorial-btn inline-flex h-8 items-center gap-1 border border-line bg-panel2/70 px-2.5 text-[12px] font-semibold text-ink hover:border-ink"
-                          >
-                            <BookOpen className="h-3.5 w-3.5 text-up" />
-                            AI 研判
-                          </button>
+                          />
                           <button
                             type="button"
                             onClick={() => {
@@ -795,10 +790,10 @@ export function MovesPage({
                       height={420}
                       priceLines={[
                         ...(activeStock.pivot
-                          ? [{ price: activeStock.pivot, label: `关键点 ${activeStock.pivot.toFixed(2)}`, color: '#9a5b13', dashed: true }]
+                          ? [{ price: activeStock.pivot, label: `关键点 ${activeStock.pivot.toFixed(2)}`, tone: 'warn' as const, dashed: true }]
                           : []),
                         ...(activeStock.stop
-                          ? [{ price: activeStock.stop, label: `止损 ${activeStock.stop.toFixed(2)}`, color: '#b42318', dashed: true }]
+                          ? [{ price: activeStock.stop, label: `止损 ${activeStock.stop.toFixed(2)}`, tone: 'up' as const, dashed: true }]
                           : []),
                       ]}
                     />

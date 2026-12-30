@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, RefreshCw, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react';
+import { ArrowUpRight, RefreshCw, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { dirClass, fmtNum, fmtPct } from '../lib/format';
 import {
+  AiActionButton,
   EmptyState,
   ErrorState,
   FilterBar,
@@ -370,7 +371,7 @@ export function DragonPage({
 
       {/* VIEW 1: DRAGON POOL */}
       {view === 'pool' && (
-        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(470px,1.02fr)_minmax(0,1.18fr)]">
+        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(450px,1.02fr)_minmax(0,1.15fr)]">
           <Panel>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <SegmentedControl
@@ -494,7 +495,7 @@ export function DragonPage({
             )}
           </Panel>
 
-          <Panel className="space-y-4 lg:sticky lg:top-[76px]">
+          <Panel className="space-y-4 xl:sticky xl:top-[76px] xl:max-h-[calc(100dvh-96px)] xl:overflow-y-auto">
             {dragonQ.isLoading && !activeDragon ? (
               <LoadingBlock variant="chart" label="正在绘制潜龙 K 线与四支柱拆解…" />
             ) : !activeDragon ? (
@@ -561,15 +562,10 @@ export function DragonPage({
                         </MetricNumberGroup>
                       )}
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <AiActionButton
                         onClick={() => onOpenAI({ code: activeDragon.code, name: activeDragon.name })}
-                        className="editorial-btn inline-flex h-8 items-center gap-1 border border-line bg-transparent px-2.5 text-[12px] font-semibold text-ink hover:border-ink"
-                      >
-                        <BookOpen className="h-3.5 w-3.5 text-up" />
-                        AI 研判
-                      </button>
+                      />
                       <button
                         type="button"
                         onClick={() => onOpenRisk(activeDragon.code)}
@@ -577,6 +573,14 @@ export function DragonPage({
                       >
                         <ShieldAlert className="h-3.5 w-3.5" />
                         风险
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenStock(activeDragon.code)}
+                        className="editorial-btn inline-flex h-8 items-center gap-1 border border-line bg-transparent px-2.5 text-[12px] text-metric hover:border-ink hover:text-ink"
+                      >
+                        档案
+                        <ArrowUpRight className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
@@ -591,7 +595,7 @@ export function DragonPage({
 
       {/* VIEW 2: TOMORROW WATCH (FIRST-BOARD LOW-ABSORB) */}
       {view === 'tomorrow' && (
-        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(480px,1.04fr)_minmax(0,1.16fr)]">
+        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(460px,1.02fr)_minmax(0,1.15fr)]">
           <Panel>
             <PanelHeader
               title="首板低吸 · 明日关注池"
@@ -724,7 +728,7 @@ export function DragonPage({
             )}
           </Panel>
 
-          <Panel className="space-y-4 lg:sticky lg:top-[76px]">
+          <Panel className="space-y-4 xl:sticky xl:top-[76px] xl:max-h-[calc(100dvh-96px)] xl:overflow-y-auto">
             {twQ.isLoading && !activeTw ? (
               <LoadingBlock variant="chart" label="正在绘制 5min 承接与 K 线…" />
             ) : !activeTw ? (
@@ -747,14 +751,27 @@ export function DragonPage({
                         <p className="mt-0.5 text-[12px] text-metric">{twVerdicts[activeTw.code].reason}</p>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onOpenAI({ code: activeTw.code, name: activeTw.name })}
-                      className="editorial-btn inline-flex h-8 items-center gap-1 border border-line bg-transparent px-2.5 text-[12px] font-semibold text-ink hover:border-ink"
-                    >
-                      <BookOpen className="h-3.5 w-3.5 text-up" />
-                      AI 研判
-                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <AiActionButton
+                        onClick={() => onOpenAI({ code: activeTw.code, name: activeTw.name })}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => onOpenRisk(activeTw.code)}
+                        className="editorial-btn inline-flex h-8 items-center gap-1 border border-line bg-transparent px-2.5 text-[12px] text-metric hover:border-ink hover:text-ink"
+                      >
+                        <ShieldAlert className="h-3.5 w-3.5" />
+                        风险
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenStock(activeTw.code)}
+                        className="editorial-btn inline-flex h-8 items-center gap-1 border border-line bg-transparent px-2.5 text-[12px] text-metric hover:border-ink hover:text-ink"
+                      >
+                        档案
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -782,14 +799,18 @@ export function DragonPage({
                   </div>
                   {m5Q.isLoading ? (
                     <LoadingBlock variant="chart" compact label="正在绘制 5min 分时承接…" />
+                  ) : m5Q.isError ? (
+                    <ErrorState
+                      title="5min 分时承接读取失败"
+                      message={m5Q.error instanceof Error ? m5Q.error.message : '请求异常'}
+                      onRetry={() => void m5Q.refetch()}
+                    />
                   ) : m5Q.data?.bars && m5Q.data.bars.length > 0 ? (
-                    <div className="overflow-x-auto">
-                      <M5Chart
-                        bars={m5Q.data.bars}
-                        prevClose={m5Q.data.prev_close}
-                        hangPrice={m5Q.data.metrics?.hang_price}
-                      />
-                    </div>
+                    <M5Chart
+                      bars={m5Q.data.bars}
+                      prevClose={m5Q.data.prev_close}
+                      hangPrice={m5Q.data.metrics?.hang_price}
+                    />
                   ) : (
                     <div className="py-3 text-[12px] text-muted">
                       {m5Q.data?.error ||

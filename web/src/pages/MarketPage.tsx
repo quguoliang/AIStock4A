@@ -14,6 +14,7 @@ import {
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import {
+  ConfirmModal,
   EmptyState,
   ErrorState,
   LoadingBlock,
@@ -69,12 +70,15 @@ export function MarketPage({
   const [sugOpen, setSugOpen] = useState(false);
   const [selectedFlowBk, setSelectedFlowBk] = useState<string>('');
   const [activeIndex, setActiveIndex] = useState<MarketIndex | null>(null);
+  const [confirmRemoveWatch, setConfirmRemoveWatch] = useState<{ code: string; name: string } | null>(null);
   const addSeqRef = useRef(0);
 
   const marketQ = useQuery({
     queryKey: ['market'],
     queryFn: () => apiFetch<MarketData>('/api/market'),
-    staleTime: 60_000,
+    staleTime: 15_000,
+    refetchInterval: (query) =>
+      query.state.data?.session_state === '盘中' ? 20_000 : false,
   });
 
   const watchQ = useQuery({
@@ -101,10 +105,18 @@ export function MarketPage({
 
   const sparkQueries = useQueries({
     queries: indices.map((idx) => ({
-      queryKey: ['index-chart', idx.code, marketDate],
-      queryFn: () => apiFetch<ChartResponse>(`/api/chart/${encodeURIComponent(idx.code)}`),
+      queryKey: [
+        'index-chart',
+        idx.code,
+        marketDate,
+        idx.is_live ? idx.quote_date || 'live' : 'eod',
+      ],
+      queryFn: () =>
+        apiFetch<ChartResponse>(
+          `/api/chart/${encodeURIComponent(idx.code)}${idx.is_live ? '?live=1' : ''}`,
+        ),
       enabled: Boolean(!idx.no_data && /^(sh|sz)\d{6}$/.test(idx.code) && marketDate),
-      staleTime: 300_000,
+      staleTime: idx.is_live ? 20_000 : 300_000,
     })),
   });
 
@@ -373,20 +385,54 @@ export function MarketPage({
   const m = marketQ.data;
   const s = m?.sentiment;
   const sectorTotal = m?.coverage?.sectors_current || m?.distribution?.reduce((a, b) => a + b.count, 0) || 0;
+  const modalIndex = useMemo(
+    () => (activeIndex ? indices.find((x) => x.code === activeIndex.code) || activeIndex : null),
+    [activeIndex, indices],
+  );
+  const livePhaseLabel =
+    m?.session_state === '午休'
+      ? '早盘收盘'
+      : m?.session_state === '盘后'
+        ? '当日收盘'
+        : '盘中实时';
 
   return (
     <div className="page-frame space-y-5">
       {/* Broadsheet Edition Dateline */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5 text-[12px] text-muted">
         <div className="flex flex-wrap items-center gap-3">
-          <span>
-            <b className="font-display text-[13.5px] font-bold text-ink">
-              <ShuffleText text={m?.date || '加载中…'} triggerKey={m?.date} duration={0.28} stagger={0.02} />
-            </b>
-            {m?.date ? ' · 收盘简报' : ''}
-          </span>
-          {m?.generated_at && (
-            <span className="border-l border-line pl-3">快照 {m.generated_at}</span>
+          {m?.indices_live ? (
+            <>
+              <span className="inline-flex items-center gap-1.5 text-ink">
+                <span
+                  className="h-1.5 w-1.5 rounded-[1px]"
+                  style={{ background: 'var(--up)' }}
+                  aria-hidden="true"
+                />
+                <b className="font-display text-[13.5px] font-bold">
+                  指数{livePhaseLabel} {m.indices_quote_date?.slice(5) || ''}{' '}
+                  {m.indices_quote_time || ''}
+                </b>
+              </span>
+              {m.date && (
+                <span className="border-l border-line pl-3">
+                  阶段与情绪基准 {m.date}
+                  {m.generated_at ? ` · 快照 ${m.generated_at}` : ''}
+                </span>
+              )}
+            </>
+          ) : (
+            <>
+              <span>
+                <b className="font-display text-[13.5px] font-bold text-ink">
+                  <ShuffleText text={m?.date || '加载中…'} triggerKey={m?.date} duration={0.28} stagger={0.02} />
+                </b>
+                {m?.date ? ' · 收盘简报' : ''}
+              </span>
+              {m?.generated_at && (
+                <span className="border-l border-line pl-3">快照 {m.generated_at}</span>
+              )}
+            </>
           )}
         </div>
         {m?.health && (() => {
@@ -477,11 +523,11 @@ export function MarketPage({
           </Panel>
         ) : (
           <div
-            className="border-t border-b border-line"
+            className="overflow-hidden border-t border-b border-line"
             style={{ borderTopColor: 'var(--line-strong)' }}
           >
             <MetricNumberGroup>
-              <div className="grid grid-cols-1 divide-y sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 xl:divide-x divide-line">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 -ml-px -mt-px">
                 {indices.map((idx: MarketIndex, i: number) => {
                   const chg = idx.chg ?? 0;
                   const dir = chg > 0 ? 'up' : chg < 0 ? 'down' : 'flat';
@@ -513,7 +559,7 @@ export function MarketPage({
                           setActiveIndex(idx);
                         }
                       }}
-                      className={`group relative px-4 py-4 transition-colors ${
+                      className={`group relative border-l border-t border-line px-4 py-4 transition-colors ${
                         canOpenIndex
                           ? 'cursor-pointer hover:bg-panel2/55 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent'
                           : ''
@@ -524,10 +570,17 @@ export function MarketPage({
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="truncate font-display text-[15px] font-bold text-ink">{idx.name}</span>
+                          {idx.is_live && (
+                            <span
+                              className="inline-block h-1.5 w-1.5 shrink-0 rounded-[1px]"
+                              style={{ background: 'var(--up)' }}
+                              title={`当日行情 ${idx.quote_date || ''} ${idx.quote_time || ''}（阶段指标沿用 ${m?.date || ''} 收盘确认）`}
+                            />
+                          )}
                           {!idx.no_data ? (
                             <StageBadge stage={idx.stage} sub={idx.sub} confirmed={idx.sub_confirmed} />
                           ) : (
-                            <StageBadge stage={4} sub="数据积累中" />
+                            <StageBadge stage={0} sub="数据积累中" />
                           )}
                         </div>
                         {!idx.no_data && (
@@ -588,7 +641,7 @@ export function MarketPage({
                           </div>
                           <div className="flex items-center justify-between gap-1">
                             <span>距52周高</span>
-                            <b className="font-semibold text-down">
+                            <b className={`font-semibold ${dirClass(idx.dist52)}`}>
                               <MetricNumber value={idx.dist52} mode="pct" digits={2} />
                             </b>
                           </div>
@@ -824,59 +877,45 @@ export function MarketPage({
           <div className="overflow-x-auto max-h-[410px] overflow-y-auto">
             {watchQ.isLoading && watchRows.length === 0 ? (
               <LoadingBlock variant="table" label="正在加载自选与持仓快览…" />
+            ) : watchQ.isError && watchRows.length === 0 ? (
+              <ErrorState
+                title="自选股加载失败"
+                message={watchQ.error instanceof Error ? watchQ.error.message : '请检查服务状态后重试'}
+                onRetry={() => void watchQ.refetch()}
+              />
             ) : watchRows.length === 0 ? (
               <EmptyState title="暂无自选股" description="在右上角输入股票名称或代码添加观察标的。" />
             ) : (
-              <table className="w-full min-w-[660px] border-collapse text-[12px] tabular-nums">
-                <thead className="sticky top-0 z-10 border-b border-line bg-canvas text-[11px] font-semibold text-muted">
+              <table className="editorial-table min-w-[660px] [&_th]:px-1.5 [&_td]:px-1.5">
+                <thead className="sticky top-0 z-10">
                   <tr>
-                    <th className="w-8 px-1 py-2 text-center whitespace-nowrap">移除</th>
-                    <th className="px-1.5 py-2 text-left whitespace-nowrap">代码</th>
-                    <th className="px-1.5 py-2 text-left whitespace-nowrap">名称</th>
-                    <th className="px-1.5 py-2 text-left whitespace-nowrap">来源</th>
-                    <th className="px-1.5 py-2 text-right whitespace-nowrap">现价</th>
-                    <th className="px-1.5 py-2 text-right whitespace-nowrap">涨跌幅</th>
-                    <th className="px-1.5 py-2 text-left whitespace-nowrap">细分态</th>
-                    <th className="px-1.5 py-2 text-right whitespace-nowrap">距52周高</th>
-                    <th className="px-1.5 py-2 text-right whitespace-nowrap">RS60</th>
-                    <th className="px-1.5 py-2 text-right whitespace-nowrap">关键点</th>
-                    <th className="px-1.5 py-2 text-left whitespace-nowrap">最近信号</th>
+                    <th className="text-left">代码</th>
+                    <th className="text-left">名称</th>
+                    <th className="text-left">来源</th>
+                    <th className="text-right">现价</th>
+                    <th className="text-right">涨跌幅</th>
+                    <th className="text-left">细分态</th>
+                    <th className="text-right">距52周高</th>
+                    <th className="text-right">RS60</th>
+                    <th className="text-right">关键点</th>
+                    <th className="text-left">最近信号</th>
+                    <th className="w-10 text-center">操作</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-tdline">
+                <tbody>
                   {watchRows.map((r) => {
                     const sig = r.alert || r.last_signal;
                     return (
                       <tr
                         key={r.code}
                         onClick={() => onOpenStock(r.code)}
-                        className="cursor-pointer transition-colors hover:bg-panel2/60"
+                        className="cursor-pointer"
                       >
-                        <td className="px-1 py-2 text-center whitespace-nowrap">
-                          {r._src === '自选' ? (
-                            <button
-                              type="button"
-                              title={`移出自选 ${r.name || r.code}`}
-                              aria-label={`移出自选 ${r.name || r.code}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (window.confirm(`确定把「${r.name || r.code}」移出自选？`)) {
-                                  delWatchMut.mutate(r.code);
-                                }
-                              }}
-                              className="editorial-btn inline-grid h-5 w-5 place-items-center text-muted hover:text-up"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          ) : (
-                            <span className="text-muted">—</span>
-                          )}
-                        </td>
-                        <td className="px-1.5 py-2 text-[11.5px] text-muted whitespace-nowrap">{r.code}</td>
-                        <td className="px-1.5 py-2 font-semibold text-ink whitespace-nowrap">
+                        <td className="text-[11.5px] text-muted whitespace-nowrap">{r.code}</td>
+                        <td className="font-semibold text-ink whitespace-nowrap">
                           {r.name || r.code}
                         </td>
-                        <td className="px-1.5 py-2 text-[11.5px] font-medium whitespace-nowrap">
+                        <td className="text-[11.5px] font-medium whitespace-nowrap">
                           <span
                             className="inline-block whitespace-nowrap"
                             style={{ color: r._src === '持仓' ? 'var(--up)' : 'var(--accent)' }}
@@ -884,27 +923,27 @@ export function MarketPage({
                             {r._src}
                           </span>
                         </td>
-                        <td className={`px-1.5 py-2 text-right font-semibold whitespace-nowrap ${dirClass(r.chg)}`}>
+                        <td className={`text-right font-semibold whitespace-nowrap ${dirClass(r.chg)}`}>
                           {fmtNum(r.price, 2)}
                         </td>
-                        <td className={`px-1.5 py-2 text-right font-semibold whitespace-nowrap ${dirClass(r.chg)}`}>
+                        <td className={`text-right font-semibold whitespace-nowrap ${dirClass(r.chg)}`}>
                           {fmtPct(r.chg)}
                         </td>
-                        <td className="px-1.5 py-2 whitespace-nowrap">
+                        <td className="whitespace-nowrap">
                           {r.sub ? (
                             <StageBadge stage={r.stage} sub={r.sub} confirmed={r.sub_confirmed} />
                           ) : (
                             <span className="text-[11px] text-muted whitespace-nowrap">待快照</span>
                           )}
                         </td>
-                        <td className="px-1.5 py-2 text-right text-down whitespace-nowrap">{fmtPct(r.dist52)}</td>
-                        <td className={`px-1.5 py-2 text-right font-semibold whitespace-nowrap ${dirClass(r.rs60)}`}>
+                        <td className={`text-right whitespace-nowrap ${dirClass(r.dist52)}`}>{fmtPct(r.dist52)}</td>
+                        <td className={`text-right font-semibold whitespace-nowrap ${dirClass(r.rs60)}`}>
                           {fmtNum(r.rs60, 1)}
                         </td>
-                        <td className="px-1.5 py-2 text-right text-metric whitespace-nowrap">
+                        <td className="text-right text-metric whitespace-nowrap">
                           {fmtNum(r.pivot ?? sig?.pivot, 2)}
                         </td>
-                        <td className="px-1.5 py-2 whitespace-nowrap text-[11.5px]">
+                        <td className="whitespace-nowrap text-[11.5px]">
                           {sig ? (
                             <span
                               className="font-semibold whitespace-nowrap"
@@ -912,6 +951,24 @@ export function MarketPage({
                             >
                               {sig.type === 'buy' ? '买点' : '卖点'} {(sig.date || '').slice(5)}
                             </span>
+                          ) : (
+                            <span className="text-muted">—</span>
+                          )}
+                        </td>
+                        <td className="text-center whitespace-nowrap">
+                          {r._src === '自选' ? (
+                            <button
+                              type="button"
+                              title={`移出自选 ${r.name || r.code}`}
+                              aria-label={`移出自选 ${r.name || r.code}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmRemoveWatch({ code: r.code, name: r.name || r.code });
+                              }}
+                              className="editorial-btn inline-grid h-5 w-5 place-items-center text-muted hover:text-up"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
                           ) : (
                             <span className="text-muted">—</span>
                           )}
@@ -1052,12 +1109,19 @@ export function MarketPage({
               <div className="mt-2 h-[240px]">
                 {flowHistQ.isLoading ? (
                   <LoadingBlock variant="chart" compact label="正在绘制资金流历史…" className="h-full" />
+                ) : flowHistQ.isError ? (
+                  <div className="flex h-full items-center justify-center">
+                    <ErrorState
+                      className="w-full"
+                      title="资金流历史读取失败"
+                      message={flowHistQ.error instanceof Error ? flowHistQ.error.message : '请求异常'}
+                      onRetry={() => void flowHistQ.refetch()}
+                    />
+                  </div>
                 ) : flowChartOption ? (
                   <EChart option={flowChartOption} className="h-full" />
                 ) : (
-                  <div className="flex h-full items-center justify-center text-[12px] text-muted">
-                    点击左侧行业查看主力资金柱图
-                  </div>
+                  <EmptyState title="暂无资金流走势" description="点击左侧行业查看主力资金柱图。" />
                 )}
               </div>
             </div>
@@ -1070,75 +1134,94 @@ export function MarketPage({
       </footer>
 
       <ModalShell
-        open={Boolean(activeIndex)}
+        open={Boolean(modalIndex)}
         onClose={() => setActiveIndex(null)}
         maxWidthClass="max-w-[960px]"
-        title={activeIndex ? `${activeIndex.name} · 指数 K 线结构` : ''}
+        title={modalIndex ? `${modalIndex.name} · 指数 K 线结构` : ''}
         subtitle={
-          activeIndex
-            ? `${activeIndex.code} · ${m?.date || ''} · 综合仓位建议 ${stagePosAdvice(activeIndex.stage).pct}（${stagePosAdvice(activeIndex.stage).act}）`
+          modalIndex
+            ? `${modalIndex.code} · ${
+                modalIndex.is_live
+                  ? `当日行情 ${modalIndex.quote_date || ''} ${modalIndex.quote_time || ''}（阶段基准 ${m?.date || ''}）`
+                  : m?.date || ''
+              } · 综合仓位建议 ${stagePosAdvice(modalIndex.stage).pct}（${stagePosAdvice(modalIndex.stage).act}）`
             : undefined
         }
       >
-        {activeIndex && (
+        {modalIndex && (
           <div className="space-y-4">
             <MetricNumberGroup>
               <div className="flex flex-wrap items-center justify-between gap-4 border-y border-line py-3">
                 <div className="flex flex-wrap items-baseline gap-3">
                   <span className="font-display text-[26px] font-bold leading-none tracking-[-0.03em] text-ink">
-                    <MetricNumber value={activeIndex.price} mode="number" digits={2} />
+                    <MetricNumber value={modalIndex.price} mode="number" digits={2} />
                   </span>
                   <span
                     className="inline-flex items-center rounded-[2px] px-1.5 py-[2px] text-[12.5px] font-semibold tabular-nums"
                     style={
-                      (activeIndex.chg ?? 0) > 0
+                      (modalIndex.chg ?? 0) > 0
                         ? { color: 'var(--up)', background: 'var(--up-bg)' }
-                        : (activeIndex.chg ?? 0) < 0
+                        : (modalIndex.chg ?? 0) < 0
                           ? { color: 'var(--down)', background: 'var(--down-bg)' }
                           : { color: 'var(--muted)', background: 'transparent' }
                     }
                   >
-                    <MetricNumber value={activeIndex.chg} mode="pct" digits={2} />
+                    <MetricNumber value={modalIndex.chg} mode="pct" digits={2} />
                   </span>
                   <StageBadge
-                    stage={activeIndex.stage}
-                    sub={activeIndex.sub}
-                    confirmed={activeIndex.sub_confirmed}
+                    stage={modalIndex.stage}
+                    sub={modalIndex.sub}
+                    confirmed={modalIndex.sub_confirmed}
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] text-muted">
                   <span>
                     距年线{' '}
-                    <b className={`font-semibold ${dirClass(activeIndex.dev250)}`}>
-                      <MetricNumber value={activeIndex.dev250} mode="pct" digits={2} />
+                    <b className={`font-semibold ${dirClass(modalIndex.dev250)}`}>
+                      <MetricNumber value={modalIndex.dev250} mode="pct" digits={2} />
                     </b>
                   </span>
                   <span>
                     5周斜率{' '}
-                    <b className={`font-semibold ${dirClass(activeIndex.slope_5w)}`}>
-                      <MetricNumber value={activeIndex.slope_5w} mode="pct" digits={2} />
+                    <b className={`font-semibold ${dirClass(modalIndex.slope_5w)}`}>
+                      <MetricNumber value={modalIndex.slope_5w} mode="pct" digits={2} />
                     </b>
                   </span>
                   <span>
                     RS60{' '}
-                    <b className={`font-semibold ${dirClass(activeIndex.rs60)}`}>
-                      <MetricNumber value={activeIndex.rs60} mode="number" digits={1} />
+                    <b className={`font-semibold ${dirClass(modalIndex.rs60)}`}>
+                      <MetricNumber value={modalIndex.rs60} mode="number" digits={1} />
                     </b>
                   </span>
                   <span>
                     距52周高{' '}
-                    <b className="font-semibold text-down">
-                      <MetricNumber value={activeIndex.dist52} mode="pct" digits={2} />
+                    <b className={`font-semibold ${dirClass(modalIndex.dist52)}`}>
+                      <MetricNumber value={modalIndex.dist52} mode="pct" digits={2} />
                     </b>
                   </span>
                 </div>
               </div>
             </MetricNumberGroup>
 
-            <KlineChart code={activeIndex.code} name={activeIndex.name} height={420} allowFq={false} />
+            <KlineChart code={modalIndex.code} name={modalIndex.name} height={420} allowFq={false} />
           </div>
         )}
       </ModalShell>
+
+      <ConfirmModal
+        open={Boolean(confirmRemoveWatch)}
+        title="移出自选股"
+        message={confirmRemoveWatch ? `确定把「${confirmRemoveWatch.name}」移出自选列表？` : ''}
+        confirmLabel="移出"
+        pending={delWatchMut.isPending}
+        onCancel={() => setConfirmRemoveWatch(null)}
+        onConfirm={() => {
+          if (!confirmRemoveWatch) return;
+          const code = confirmRemoveWatch.code;
+          setConfirmRemoveWatch(null);
+          delWatchMut.mutate(code);
+        }}
+      />
     </div>
   );
 }

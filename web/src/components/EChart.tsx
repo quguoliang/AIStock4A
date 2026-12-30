@@ -24,6 +24,8 @@ echarts.use([
 
 export type EChartsOption = echarts.EChartsCoreOption;
 
+export type ChartBookKey = 'core' | 'early_one' | 'follow' | 'filtered' | 'tail_guard' | 'profit_guard';
+
 export interface BroadsheetChartPalette {
   isDark: boolean;
   bg: string;
@@ -40,6 +42,8 @@ export interface BroadsheetChartPalette {
   down: string;
   warn: string;
   seriesColors: string[];
+  maColors: string[];
+  bookColors: Record<ChartBookKey, string>;
   tooltip: {
     backgroundColor: string;
     borderColor: string;
@@ -76,6 +80,26 @@ export function getBroadsheetChartPalette(theme: 'light' | 'dark'): BroadsheetCh
     seriesColors: isDark
       ? ['#8ec2d8', '#ef6c59', '#e6aa4c', '#4ab888', '#b692d4', '#a8a090']
       : ['#1d4e63', '#b42318', '#9a5b13', '#126b48', '#6b468c', '#5d574c'],
+    maColors: isDark
+      ? ['#e6aa4c', '#8ec2d8', '#b692d4', '#a8a090']
+      : ['#9a5b13', '#1d4e63', '#6b468c', '#5d574c'],
+    bookColors: isDark
+      ? {
+          core: '#7fb2c7',
+          early_one: '#b692d4',
+          follow: '#3da377',
+          filtered: '#d89a3c',
+          tail_guard: '#df5b48',
+          profit_guard: '#67a7bd',
+        }
+      : {
+          core: '#1d4e63',
+          early_one: '#6b468c',
+          follow: '#126b48',
+          filtered: '#9a5b13',
+          tail_guard: '#b42318',
+          profit_guard: '#2b6e82',
+        },
     tooltip: {
       backgroundColor: panel,
       borderColor: line,

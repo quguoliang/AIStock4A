@@ -487,7 +487,7 @@
       +   'color:var(--muted,var(--_muted));font-size:18px;cursor:pointer;text-align:center;'
       +   'transition:color 150ms cubic-bezier(.22,1,.36,1)}'
       + '.auth-x:hover{color:var(--text,var(--_text))}'
-      + '.auth-title{margin:0 0 6px;font-family:var(--font-display,"Iowan Old Style","New York",Georgia,"PingFang SC",sans-serif);'
+      + '.auth-title{margin:0 0 6px;font-family:var(--font-display,"SF Pro Display",-apple-system,BlinkMacSystemFont,"Helvetica Neue","PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",sans-serif);'
       +   'font-size:21px;padding-right:28px;font-weight:700;letter-spacing:-0.02em;line-height:1.3;color:var(--text,var(--_text))}'
       + '.auth-desc{font-size:12.5px;color:var(--muted,var(--_muted));margin-bottom:16px;line-height:1.6}'
       + '.auth-tabs{display:flex;gap:20px;margin-bottom:18px;border-bottom:1px solid var(--line,var(--_line))}'
@@ -514,6 +514,67 @@
       +   'text-align:center;font-size:11.5px;color:var(--muted,var(--_muted))}'
       + '@media (prefers-reduced-motion:reduce){.auth-x,.auth-tabs button,.auth-box input,.auth-submit{transition:none}}';
   }
+
+  var THEME_SUN_SVG = '<svg width="15" height="15" class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>';
+  var THEME_MOON_SVG = '<svg width="15" height="15" class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z"/></svg>';
+
+  function applyTheme(mode, opts) {
+    var next = mode === 'dark' ? 'dark' : 'light';
+    var root = document.documentElement;
+    if (root.dataset.theme !== next) {
+      root.classList.add('theme-switching');
+      root.dataset.theme = next;
+      void root.offsetHeight;
+      requestAnimationFrame(function () { root.classList.remove('theme-switching'); });
+    }
+    try { localStorage.setItem('astock_theme', next); } catch (_) {}
+    var btn = opts && opts.buttonId ? document.getElementById(opts.buttonId) : null;
+    if (btn) btn.innerHTML = next === 'dark' ? THEME_SUN_SVG : THEME_MOON_SVG;
+    var sel = opts && opts.selectId ? document.getElementById(opts.selectId) : null;
+    if (sel && sel.value !== next) sel.value = next;
+    return next;
+  }
+
+  function bindTheme(opts) {
+    opts = opts || {};
+    var base = opts.apiBase || '';
+    var cur = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+    applyTheme(cur, opts);
+    var btn = opts.buttonId ? document.getElementById(opts.buttonId) : null;
+    if (btn) {
+      btn.addEventListener('click', function () {
+        var next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+        applyTheme(next, opts);
+        fetch(base + '/api/ui/theme', {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, authHeaders()),
+          body: JSON.stringify({ theme: next })
+        }).catch(function () {});
+        if (typeof opts.onToggle === 'function') opts.onToggle(next);
+      });
+    }
+    var sel = opts.selectId ? document.getElementById(opts.selectId) : null;
+    if (sel) {
+      sel.addEventListener('change', function () {
+        if (sel.value === 'light' || sel.value === 'dark') applyTheme(sel.value, opts);
+      });
+    }
+    if (opts.sync !== false) {
+      fetch(base + '/api/ui/theme', { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) {
+          var t = j && j.data && j.data.theme;
+          if (t === 'light' || t === 'dark') {
+            var changed = document.documentElement.dataset.theme !== t;
+            applyTheme(t, opts);
+            if (changed && typeof opts.onSync === 'function') opts.onSync(t);
+          }
+        })
+        .catch(function () {});
+    }
+  }
+
+  window.AStockTheme = { apply: applyTheme, bind: bindTheme };
 
   window.AStockAuth = {
     token: token, refreshToken: refreshToken, setTokens: setTokens, clear: clear,

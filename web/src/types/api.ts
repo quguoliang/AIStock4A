@@ -59,7 +59,12 @@ export interface MarketIndex {
   code: string;
   name: string;
   price?: number | null;
+  prev_close?: number | null;
   chg?: number | null;
+  is_live?: boolean;
+  quote_date?: string;
+  quote_time?: string;
+  quote_at?: string;
   stage?: number;
   sub?: string;
   sub_confirmed?: string;
@@ -94,6 +99,10 @@ export interface StageDistItem {
 export interface MarketData {
   date?: string;
   generated_at?: string;
+  session_state?: string;
+  indices_live?: boolean;
+  indices_quote_date?: string;
+  indices_quote_time?: string;
   indices: MarketIndex[];
   sentiment?: MarketSentiment;
   distribution?: StageDistItem[];

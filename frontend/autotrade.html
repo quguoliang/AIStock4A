@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>自动交易 · 股票跟踪分析平台</title>
-<script src="/static/auth.js"></script>
+<title>自动交易 · AIStock4A</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='2' fill='%23161512'/%3E%3Cpath d='M6 22l6-7 5 4 9-11' fill='none' stroke='%23B42318' stroke-width='2.6' stroke-linecap='square'/%3E%3C/svg%3E">
+<script src="/static/auth.js?v=2"></script>
 <script>
   // 首屏按本地缓存上色，随后由服务端配置校准，避免刷新闪一下。
   try {
@@ -12,7 +13,7 @@
     if (__t === 'light' || __t === 'dark') document.documentElement.dataset.theme = __t;
   } catch (e) {}
 </script>
-<link rel="stylesheet" href="/static/workspace.css?v=4">
+<link rel="stylesheet" href="/static/workspace.css?v=5">
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:13.5px/1.55 var(--font-sans)}
@@ -74,10 +75,11 @@ footer{margin-top:18px;color:var(--muted);font-size:11.5px;line-height:1.7;borde
   <span class="badge"><i class="dot" id="apiDot"></i><span id="apiText">检查中…</span></span>
   <span class="badge">实例 <span id="inst">—</span></span>
   <span class="grow"></span>
-  <a href="/static/config.html"><button>Key 配置</button></a>
-  <a href="/static/jobs.html"><button>调度管理</button></a>
-  <a href="/static/ops.html"><button>运行监控</button></a>
-  <a href="/"><button>返回主界面</button></a>
+  <button type="button" class="theme-btn" id="themeToggleBtn" title="切换深浅纸色" aria-label="切换深浅纸色"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z"/></svg></button>
+  <a class="nav-btn" href="/static/config.html">系统设置</a>
+  <a class="nav-btn" href="/static/jobs.html">调度任务</a>
+  <a class="nav-btn" href="/static/ops.html">运行监控</a>
+  <a class="nav-btn" href="/">返回主界面</a>
 </header>
 
 <div id="alert"></div>
@@ -105,73 +107,73 @@ footer{margin-top:18px;color:var(--muted);font-size:11.5px;line-height:1.7;borde
     <div class="row">
       <div>
         <label>总开关 <b>enabled</b>（默认关）</label>
-        <select id="at_enabled" class="mono">
+        <select id="at_enabled">
           <option value="false">关闭</option>
           <option value="true">开启</option>
         </select>
       </div>
       <div>
         <label>单票金额模式 <b>auto_amount</b></label>
-        <select id="at_auto_amount" class="mono">
+        <select id="at_auto_amount">
           <option value="true">自动（总金额 ÷ 股票池数量）</option>
           <option value="false">手动（自己填金额）</option>
         </select>
       </div>
       <div>
         <label>每只买入金额 <b>amount_per_stock</b>（元）<span id="atAmtTag" class="chip" style="margin-left:6px"></span></label>
-        <input id="at_amount" type="number" min="100" max="10000000" step="1000" class="mono" placeholder="50000">
+        <input id="at_amount" type="number" min="100" max="10000000" step="1000" placeholder="50000">
       </div>
       <div>
         <label>止损阈值 <b>stop_loss_pct</b>（百分点）</label>
-        <input id="at_pct" type="number" min="0.5" max="50" step="0.5" class="mono" placeholder="8">
+        <input id="at_pct" type="number" min="0.5" max="50" step="0.5" placeholder="8">
       </div>
       <div>
         <label>回撤止盈门槛 <b>peak_trail_min_gain</b>（峰值需 &gt; 此值才启用）</label>
-        <input id="at_min_gain" type="number" min="0" max="100" step="0.5" class="mono" placeholder="8">
+        <input id="at_min_gain" type="number" min="0" max="100" step="0.5" placeholder="8">
       </div>
     </div>
     <div class="row" style="margin-top:11px">
       <div>
         <label>最大持仓数 / 股票池数量 <b>max_positions</b>（只）</label>
-        <input id="at_max_pos" type="number" min="1" max="500" step="1" class="mono" placeholder="12">
+        <input id="at_max_pos" type="number" min="1" max="500" step="1" placeholder="12">
       </div>
       <div>
         <label>最大占用金额 <b>max_total_amount</b>（元，账户按 100 万）</label>
-        <input id="at_max_amt" type="number" min="10000" max="1000000000" step="10000" class="mono" placeholder="600000">
+        <input id="at_max_amt" type="number" min="10000" max="1000000000" step="10000" placeholder="600000">
       </div>
       <div>
         <label>同票冷却 <b>cooldown_days</b>（清仓后 N 天内不再买）</label>
-        <input id="at_cooldown" type="number" min="0" max="365" step="1" class="mono" placeholder="30">
+        <input id="at_cooldown" type="number" min="0" max="365" step="1" placeholder="30">
       </div>
     </div>
     <div class="row" style="margin-top:11px">
       <div>
         <label>时间止损天数 <b>time_stop_days</b>（持有满 N 天收益不达标则出）</label>
-        <input id="at_ts_days" type="number" min="0" max="365" step="1" class="mono" placeholder="10">
+        <input id="at_ts_days" type="number" min="0" max="365" step="1" placeholder="10">
       </div>
       <div>
         <label>时间止损收益门槛 <b>time_stop_min_gain</b>（百分点）</label>
-        <input id="at_ts_gain" type="number" min="-50" max="100" step="0.5" class="mono" placeholder="3">
+        <input id="at_ts_gain" type="number" min="-50" max="100" step="0.5" placeholder="3">
       </div>
     </div>
     <div class="row" style="margin-top:11px">
       <div>
         <label>启用换仓 <b>swap_enabled</b></label>
-        <select id="at_swap_on" class="mono">
+        <select id="at_swap_on">
           <option value="true">启用（满仓时换新票）</option>
           <option value="false">关闭（满仓只跳过）</option>
         </select>
       </div>
       <div>
         <label>换仓前提醒确认 <b>swap_reminder</b></label>
-        <select id="at_swap_remind" class="mono">
+        <select id="at_swap_remind">
           <option value="true">提醒（出提案等我确认）</option>
           <option value="false">不提醒（默认直接换）</option>
         </select>
       </div>
       <div>
         <label>每日最多换仓 <b>swap_max_per_day</b>（只）</label>
-        <input id="at_swap_max" type="number" min="0" max="50" step="1" class="mono" placeholder="1">
+        <input id="at_swap_max" type="number" min="0" max="50" step="1" placeholder="1">
       </div>
     </div>
     <div class="actions">
@@ -242,6 +244,7 @@ const API_BASE = (() => {
 })();
 const apiSuffix = () => API_BASE ? ('?api=' + encodeURIComponent(API_BASE)) : '';
 document.querySelectorAll('header a[href^="/static/"]').forEach(a => { a.href += apiSuffix(); });
+window.AStockTheme.bind({ buttonId: 'themeToggleBtn', apiBase: API_BASE });
 
 async function getJson(path) {
   const r = await fetch(API_BASE + path, {cache:'no-store'});

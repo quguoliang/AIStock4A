@@ -564,7 +564,7 @@ export function IndustryWatchPage({
       lines.push({
         price: pivot,
         label: `${activeBreakout?.lookback || 60}日关键点 ${pivot.toFixed(2)}`,
-        color: '#9a5b13',
+        tone: 'warn',
         dashed: true,
       });
     }
@@ -576,7 +576,7 @@ export function IndustryWatchPage({
         lines.push({
           price: cand.lower,
           label: `观察下沿 ${cand.lower.toFixed(2)}`,
-          color: '#1d4e63',
+          tone: 'accent',
           dashed: true,
         });
       }
@@ -584,7 +584,7 @@ export function IndustryWatchPage({
         lines.push({
           price: cand.upper,
           label: `观察上沿 ${cand.upper.toFixed(2)}`,
-          color: '#b42318',
+          tone: 'up',
           dashed: true,
         });
       }
@@ -1165,10 +1165,10 @@ export function IndustryWatchPage({
       </Panel>
 
       {/* Main Split Workstation: Left Filtered Table | Right Sticky K-Line & Evidence */}
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(420px,0.92fr)_minmax(0,1.25fr)]">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(330px,0.85fr)_minmax(0,1.3fr)] xl:grid-cols-[minmax(400px,0.92fr)_minmax(0,1.25fr)]">
         {/* Left List Panel */}
         <section className="desk-card overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 pt-2.5">
             <SegmentedControl
               ariaLabel="列表视图"
               value={mode}
@@ -1176,6 +1176,7 @@ export function IndustryWatchPage({
                 setMode(v);
                 setSelectedId('');
               }}
+              className="border-b-0"
               options={[
                 { value: 'pool', label: `公司档案 (${allPoolCompanies.length})` },
                 { value: 'breakouts', label: `近期突破 (${topicBreakouts.length})` },
@@ -1189,7 +1190,7 @@ export function IndustryWatchPage({
                   setVerifySeed({ ev: { link: linkFilter || activeTopic.links[0] } });
                   setModalMode('verify');
                 }}
-                className="editorial-btn inline-flex h-7 items-center gap-1 px-2 text-[12px] font-semibold text-accent hover:bg-panel2"
+                className="editorial-btn mb-1.5 inline-flex h-7 items-center gap-1 px-2 text-[12px] font-semibold text-accent hover:bg-panel2"
               >
                 <Plus className="h-3.5 w-3.5" />
                 录入
@@ -1313,7 +1314,7 @@ export function IndustryWatchPage({
                             </span>
                             {bo && (
                               <span
-                                className="rounded-[2px] px-1 py-[1px] text-[10px] font-semibold leading-tight"
+                                className="rounded-[2px] px-1 py-[1px] text-[10.5px] font-semibold leading-tight"
                                 style={{ color: 'var(--up)', background: 'var(--up-bg)' }}
                               >
                                 突破
@@ -1403,7 +1404,7 @@ export function IndustryWatchPage({
         </section>
 
         {/* Right Sticky Workstation Panel */}
-        <Panel className="space-y-4 lg:sticky lg:top-[76px]">
+        <Panel className="space-y-4 lg:sticky lg:top-[76px] lg:max-h-[calc(100dvh-96px)] lg:overflow-y-auto">
           {mode !== 'news' && activeCompany ? (
             (() => {
               const quoteDay = model.report.market_day || model.report.day;
@@ -2203,11 +2204,19 @@ export function IndustryWatchPage({
       {/* Topic Edit / Create Modal */}
       <ModalShell
         open={modalMode === 'topicNew' || modalMode === 'topicEdit'}
-        onClose={() => setModalMode('none')}
+        onClose={() => {
+          setModalError('');
+          setModalMode('none');
+        }}
         title={modalMode === 'topicNew' ? '新增追踪主题' : '管理订阅'}
         maxWidthClass="max-w-[680px]"
       >
         <form onSubmit={handleTopicSubmit} className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+          {modalError && (
+            <div className="editorial-notice editorial-notice-up text-[12px] sm:col-span-2">
+              {modalError}
+            </div>
+          )}
           {modalMode === 'topicNew' ? (
             <>
               <label className="text-[13px] text-metric sm:col-span-2">
@@ -2329,7 +2338,10 @@ export function IndustryWatchPage({
       {/* Verify Evidence Modal */}
       <ModalShell
         open={modalMode === 'verify'}
-        onClose={() => setModalMode('none')}
+        onClose={() => {
+          setModalError('');
+          setModalMode('none');
+        }}
         title="录入核实证据"
         maxWidthClass="max-w-[680px]"
       >

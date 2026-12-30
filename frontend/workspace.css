@@ -1021,20 +1021,74 @@ body .auth-box .auth-submit, html[data-theme] .utility button.primary {
   flex-wrap: wrap;
 }
 .utility .card h2:before { display: none; }
-.utility :is(.card .desc, .card h2 .sub, label, table, button, input, select, textarea) { font-size: 13px; }
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
+.utility :where(.card .desc, .card h2 .sub, label, table, button, input, select, textarea) { font-size: 13px; }
 .utility .card .desc { line-height: 1.65; color: var(--muted); }
 .utility .card .sub { font-family: var(--font-sans); font-size: 12px; font-weight: 400; color: var(--muted); }
-.utility :is(input, select, textarea) {
+.utility :where(input, select, textarea) {
   border-radius: 2px;
   border: 1px solid var(--line);
   background: var(--bg);
   color: var(--text);
   max-width: 100%;
 }
-.utility :is(input, select, textarea):focus {
+.utility :where(input, select, textarea):focus {
   border-color: var(--text);
   box-shadow: none;
-  outline: none;
+}
+.utility a.nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 2px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 550;
+  padding: 7px 14px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.utility a.nav-btn:hover {
+  border-color: var(--line-strong);
+  background: var(--panel2);
+  color: var(--text);
+}
+.utility .theme-btn,
+body.settings .theme-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 2px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--metric);
+  cursor: pointer;
+}
+.utility .theme-btn:hover,
+body.settings .theme-btn:hover {
+  border-color: var(--text);
+  color: var(--text);
+  background: var(--panel2);
+}
+.utility .theme-btn svg,
+body.settings .theme-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .utility button {
   border-radius: 2px;

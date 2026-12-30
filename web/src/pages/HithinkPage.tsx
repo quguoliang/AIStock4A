@@ -5,7 +5,7 @@ import { apiFetch } from '../lib/api';
 import { dirClass, fmtBillion, fmtNum, fmtPct, safeExternalUrl } from '../lib/format';
 import { ShuffleText } from '../components/reactbits/Shuffle';
 import { MetricNumber, MetricNumberGroup } from '../components/MetricNumber';
-import { EmptyState, ErrorState, LoadingBlock, Panel, PanelHeader, SegmentedControl, useToast } from '../components/ui';
+import { EmptyState, ErrorState, FilterBar, LoadingBlock, Panel, PanelHeader, SegmentedControl, useToast } from '../components/ui';
 import type {
   HithinkConceptListResponse,
   HithinkConceptStocksResponse,
@@ -158,7 +158,8 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
       {sub === 'hot' && (
         <Panel>
           <div className="mb-3 flex flex-wrap items-center gap-3">
-            <SegmentedControl
+            <FilterBar
+              label="榜单"
               value={hotKind}
               onChange={setHotKind}
               options={[
@@ -166,7 +167,8 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
                 { value: 'skyrocket', label: '飙升榜' },
               ]}
             />
-            <SegmentedControl
+            <FilterBar
+              label="周期"
               value={hotPeriod}
               onChange={setHotPeriod}
               options={[
@@ -178,7 +180,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
               type="button"
               disabled={hotQuery.isFetching}
               onClick={() => void hotQuery.refetch()}
-              className="editorial-btn ml-auto inline-flex h-7 items-center gap-1.5 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink disabled:opacity-60"
+              className="editorial-btn ml-auto inline-flex h-8 items-center gap-1.5 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink disabled:opacity-60"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               {hotQuery.isFetching ? '刷新中…' : '刷新'}
@@ -497,7 +499,7 @@ export function HithinkPage({ onOpenStock }: { onOpenStock: (code: string) => vo
                       <h3 className="font-display text-[15px] font-bold text-ink">
                         <ShuffleText
                           text={dtSelection.name}
-                          triggerKey={sub + (selectedConcept?.thscode || dtSelection?.code || '')}
+                          triggerKey={`dt-${dtSelection.code}`}
                           duration={0.28}
                           stagger={0.02}
                         />

@@ -1,9 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>AIStock4A 菜单栏简报</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='2' fill='%23161512'/%3E%3Cpath d='M6 22l6-7 5 4 9-11' fill='none' stroke='%23B42318' stroke-width='2.6' stroke-linecap='square'/%3E%3C/svg%3E" />
 <script>
   try {
     var qp = new URLSearchParams(location.search).get('theme');
@@ -13,6 +14,10 @@
 </script>
 <style>
   /* Institutional Research Broadsheet — Exact Palette Parity with Main Web App */
+  html.theme-switching *,
+  html.theme-switching *::before,
+  html.theme-switching *::after { transition: none !important; }
+
   html[data-theme="dark"] {
     --bg: #121210;
     --rail-bg: #0d0d0b;
@@ -1269,7 +1274,12 @@
     white-space: pre-wrap;
     word-break: break-all;
     user-select: text;
+    scrollbar-width: thin;
+    scrollbar-color: var(--sb-thumb) transparent;
   }
+  .log-box::-webkit-scrollbar { width: 5px; }
+  .log-box::-webkit-scrollbar-track { background: transparent; }
+  .log-box::-webkit-scrollbar-thumb { background: var(--sb-thumb); border-radius: 0; }
   .log-box.hidden { display: none; }
 
   .quick-links {
@@ -1714,12 +1724,13 @@
       <div class="card">
         <div class="card-head">
           <span class="card-title">最近调度任务</span>
-          <button class="link-btn" data-open="/static/jobs.html">调度管理 ↗</button>
+          <button class="link-btn" data-open="/static/jobs.html">调度任务 ↗</button>
         </div>
         <div class="row-list" id="jobRunsList"></div>
         <div class="quick-links">
+          <button class="mini-btn" data-open="/static/config.html">系统设置</button>
+          <button class="mini-btn" data-open="/static/autotrade.html">自动交易</button>
           <button class="mini-btn" data-open="/static/ops.html">运行监控</button>
-          <button class="mini-btn" data-open="/static/config.html">密钥配置</button>
           <button class="mini-btn native-only" id="btnOpenLog">查看日志</button>
           <button class="mini-btn native-only" id="btnOpenRepo">项目目录</button>
           <button class="mini-btn native-only hidden" id="btnServerConfig">服务器设置</button>
@@ -1790,6 +1801,7 @@
     sync: null,
     jobs: null,
     syncTimer: null,
+    marketLiveTimer: null,
     lastRefreshAt: null,
     loaded: { market: false, alerts: false, portfolio: false, news: false, service: false },
   };
@@ -2077,7 +2089,13 @@
 
   function applyTheme(t) {
     const theme = t === 'light' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = theme;
+    const root = document.documentElement;
+    if (root.dataset.theme !== theme) {
+      root.classList.add('theme-switching');
+      root.dataset.theme = theme;
+      void root.offsetHeight;
+      requestAnimationFrame(() => root.classList.remove('theme-switching'));
+    }
     renderThemeIcon(theme);
     try { localStorage.setItem('astock_theme', theme); } catch (_) {}
     postNative('setTheme', { theme });
@@ -2124,7 +2142,15 @@
     const label = state.native.serverLabel || (':' + (state.native.port || 8100));
     const parts = [label];
     if (state.lastRefreshAt) parts.push('刷新 ' + state.lastRefreshAt);
-    if (state.market && state.market.date) parts.push('数据 ' + state.market.date.slice(5));
+    if (state.market && state.market.indices_live && state.market.indices_quote_date) {
+      parts.push(
+        '实时 ' +
+          state.market.indices_quote_date.slice(5) +
+          (state.market.indices_quote_time ? ' ' + state.market.indices_quote_time : '')
+      );
+    } else if (state.market && state.market.date) {
+      parts.push('数据 ' + state.market.date.slice(5));
+    }
     $('footerMeta').textContent = parts.join(' · ');
 
     if (!hasNative) {
@@ -2189,25 +2215,62 @@
     $('content').scrollTop = 0;
     postNative('setTab', { tab });
     if (tab === 'alerts') postNative('clearUnread');
+    syncMarketLivePolling();
     if (!(opts && opts.skipLoad)) loadTab(tab, false);
+  }
+
+  function syncMarketLivePolling() {
+    const shouldPoll =
+      popoverVisible &&
+      !document.hidden &&
+      state.tab === 'market' &&
+      !!(state.market && state.market.session_state === '盘中');
+    if (shouldPoll && !state.marketLiveTimer) {
+      state.marketLiveTimer = setInterval(() => {
+        if (!popoverVisible || document.hidden || state.tab !== 'market') {
+          clearInterval(state.marketLiveTimer);
+          state.marketLiveTimer = null;
+          return;
+        }
+        loadMarket();
+      }, 20000);
+    } else if (!shouldPoll && state.marketLiveTimer) {
+      clearInterval(state.marketLiveTimer);
+      state.marketLiveTimer = null;
+    }
   }
 
   function renderIndexKpiStrip(m) {
     const gen = safeTimeHHMM(m.generated_at);
     const lq = state.native.liveQuote;
-    let meta = '数据日 ' + (m.date || '—') + (gen ? ' · 快照 ' + gen : '');
-    if (lq && lq.isLive && lq.time) meta += ' · 上证实时 ' + lq.time;
+    let meta = '';
+    if (m.indices_live) {
+      const qd = m.indices_quote_date ? m.indices_quote_date.slice(5) : '';
+      const qt = m.indices_quote_time || '';
+      const phase = m.session_state === '午休' ? '早盘收' : m.session_state === '盘后' ? '当日收' : '实时';
+      meta = '指数' + phase + (qd ? ' ' + qd : '') + (qt ? ' ' + qt : '');
+      if (m.date) meta += ' · 阶段基准 ' + m.date.slice(5);
+    } else {
+      meta = '数据日 ' + (m.date || '—') + (gen ? ' · 快照 ' + gen : '');
+      if (lq && lq.isLive && lq.time) meta += ' · 上证实时 ' + lq.time;
+    }
     $('marketMeta').textContent = meta;
 
     const indices = (m.indices || []).slice(0, 4);
     $('indexKpi').innerHTML = indices.map((idx) => {
       let price = idx.price;
       let chg = idx.chg;
-      let liveTag = false;
+      let liveTag = !!idx.is_live;
+      let liveTip = idx.is_live
+        ? ('当日实时盘口' + (idx.quote_time ? ' ' + idx.quote_time : ''))
+        : '盘中实时';
       if (idx.code === 'sh000001' && lq && lq.price != null && lq.chg != null && lq.isLive) {
-        price = lq.price;
-        chg = lq.chg;
-        liveTag = true;
+        if (!idx.is_live || !lq.time || !idx.quote_time || lq.time >= idx.quote_time) {
+          price = lq.price;
+          chg = lq.chg;
+          liveTag = true;
+          if (lq.time) liveTip = '当日实时盘口 ' + lq.time;
+        }
       }
       const st = idx.sub_confirmed || idx.sub || (idx.stage ? 'S' + idx.stage : '');
       const dir = Number(chg) > 0 ? 'is-up' : Number(chg) < 0 ? 'is-down' : '';
@@ -2217,7 +2280,7 @@
       const tickCls = changed ? ' num-tick' : '';
       return `<div class="index-tile ${dir}" data-open="/?tab=market" title="${esc(idx.name)} ${esc(idx.stage_name || '')}">
         <div class="index-tile-top">
-          <span class="index-tile-name">${esc(idx.name)}${liveTag ? '<span class="index-tile-live" title="盘中实时"></span>' : ''}</span>
+          <span class="index-tile-name">${esc(idx.name)}${liveTag ? `<span class="index-tile-live" title="${esc(liveTip)}"></span>` : ''}</span>
           <span class="badge ${stageCls(idx.stage, st)}">${esc(st || '—')}</span>
         </div>
         <div class="index-tile-body">
@@ -2889,6 +2952,7 @@
       state.loaded.market = true;
       updateHeaderAndFooter();
       renderMarket();
+      syncMarketLivePolling();
       savePopoverCache();
       dismissPopoverBoot();
     } finally {
@@ -3214,12 +3278,24 @@
       clearInterval(state.syncTimer);
       state.syncTimer = null;
     }
+    if (state.marketLiveTimer) {
+      clearInterval(state.marketLiveTimer);
+      state.marketLiveTimer = null;
+    }
   };
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && state.syncTimer) {
-      clearInterval(state.syncTimer);
-      state.syncTimer = null;
+    if (document.hidden) {
+      if (state.syncTimer) {
+        clearInterval(state.syncTimer);
+        state.syncTimer = null;
+      }
+      if (state.marketLiveTimer) {
+        clearInterval(state.marketLiveTimer);
+        state.marketLiveTimer = null;
+      }
+    } else {
+      syncMarketLivePolling();
     }
   });
 
@@ -3256,7 +3332,7 @@
     });
   })();
 
-  const bootTheme = document.documentElement.dataset.theme || 'dark';
+  const bootTheme = document.documentElement.dataset.theme || 'light';
   renderThemeIcon(bootTheme);
   postNative('setTheme', { theme: bootTheme });
   updateHeaderAndFooter();

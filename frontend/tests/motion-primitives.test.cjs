@@ -1084,6 +1084,8 @@ test('KpiRibbon routes numeric integers cleanly and HoldingsPage privacy masks s
       '../lib/api': { apiFetch: async () => ({}) },
       '../lib/format': await loadModuleFromFile(FORMAT_TS),
       '../components/ui': {
+        AiActionButton: () => null,
+        ConfirmModal: () => null,
         EmptyState: () => null,
         ErrorState: () => null,
         FilterBar: () => null,
@@ -1122,6 +1124,7 @@ test('KpiRibbon routes numeric integers cleanly and HoldingsPage privacy masks s
     assert.equal(shufflesWhenMasked[0].props.text, '持仓A');
     assert.equal(extractText(tree).includes('贵州茅台'), false);
     assert.equal(extractText(tree).includes('sh600519'), false);
+    assert.equal(extractText(tree).includes('1500'), false);
 
     // Toggle privacy OFF via button click and verify real name & unmasked MetricNumbers appear
     const privacyBtn = collectNodes(

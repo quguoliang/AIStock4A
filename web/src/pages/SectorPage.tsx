@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, BookOpen, Search } from 'lucide-react';
+import { ArrowUpRight, Search } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { dirClass, fmtNum, fmtPct } from '../lib/format';
 import {
+  AiActionButton,
   EmptyState,
   ErrorState,
   FilterBar,
@@ -220,7 +221,7 @@ export function SectorPage({
       </Panel>
 
       {/* Main Split Workspace */}
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(485px,1.05fr)_minmax(0,1.15fr)]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(460px,1.02fr)_minmax(0,1.15fr)]">
         {/* Left: 124 Industry Table */}
         <Panel>
           <PanelHeader
@@ -295,44 +296,44 @@ export function SectorPage({
             />
           ) : (
             <div className="overflow-x-auto max-h-[560px]">
-              <table className="w-full min-w-[460px] border-collapse text-[12px] tabular-nums">
-                <thead className="sticky top-0 z-10 border-b border-line bg-canvas text-[11px] font-semibold text-muted">
+              <table className="editorial-table min-w-[460px] [&_th]:px-1.5 [&_td]:px-1.5">
+                <thead className="sticky top-0 z-10">
                   <tr>
                     <th
                       onClick={() => clickSort('name')}
-                      className="cursor-pointer px-1.5 py-2 text-left hover:text-ink whitespace-nowrap"
+                      className="cursor-pointer text-left hover:text-ink"
                     >
                       行业{sortArrow('name')}
                     </th>
-                    <th className="px-1.5 py-2 text-left whitespace-nowrap">阶段</th>
+                    <th className="text-left">阶段</th>
                     <th
                       onClick={() => clickSort('changed')}
-                      className="cursor-pointer px-1.5 py-2 text-right hover:text-ink whitespace-nowrap"
+                      className="cursor-pointer text-right hover:text-ink"
                     >
                       切换日{sortArrow('changed')}
                     </th>
                     <th
                       onClick={() => clickSort('chg')}
-                      className="cursor-pointer px-1.5 py-2 text-right hover:text-ink whitespace-nowrap"
+                      className="cursor-pointer text-right hover:text-ink"
                     >
                       今日{sortArrow('chg')}
                     </th>
                     <th
                       onClick={() => clickSort('rs60')}
-                      className="cursor-pointer px-1.5 py-2 text-right hover:text-ink whitespace-nowrap"
+                      className="cursor-pointer text-right hover:text-ink"
                     >
                       RS60{sortArrow('rs60')}
                     </th>
                     <th
                       onClick={() => clickSort('slope_5w')}
-                      className="cursor-pointer px-1.5 py-2 text-right hover:text-ink whitespace-nowrap"
+                      className="cursor-pointer text-right hover:text-ink"
                     >
                       斜率{sortArrow('slope_5w')}
                     </th>
-                    <th className="px-1.5 py-2 text-right whitespace-nowrap">成分股</th>
+                    <th className="text-right">成分股</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-tdline">
+                <tbody>
                   {filteredSectors.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-10 text-center text-muted">
@@ -354,13 +355,13 @@ export function SectorPage({
                             setSelectedCode(s.code);
                             setRightMode('chart');
                           }}
-                          className={`cursor-pointer transition-colors ${
-                            active ? 'bg-panel2/80' : 'hover:bg-panel2/55'
+                          className={`cursor-pointer ${
+                            active ? 'bg-panel2/80' : ''
                           }`}
                         >
                           <td
-                            className={`px-1.5 py-2 font-semibold text-ink whitespace-nowrap ${
-                              active ? 'border-l-2 border-l-ink pl-2' : ''
+                            className={`font-semibold text-ink whitespace-nowrap border-l-2 ${
+                              active ? 'border-l-ink' : 'border-l-transparent'
                             }`}
                           >
                             {s.name}
@@ -411,7 +412,7 @@ export function SectorPage({
         </Panel>
 
         {/* Right: Sector K-Line & Constituents Panel */}
-        <Panel className="space-y-4 lg:sticky lg:top-[76px]">
+        <Panel className="space-y-4 xl:sticky xl:top-[76px] xl:max-h-[calc(100dvh-96px)] xl:overflow-y-auto">
           {sectorsQ.isLoading && !activeSector ? (
             <LoadingBlock variant="chart" label="正在绘制行业 K 线…" />
           ) : !activeSector ? (
@@ -539,28 +540,26 @@ export function SectorPage({
                                 {fmtNum(m.pivot, 2)}
                               </td>
                               <td className="text-right whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onOpenAI({ code: m.code, name: m.name });
-                                  }}
-                                  className="editorial-btn inline-flex items-center gap-1 border border-line px-2 py-0.5 text-[11.5px] font-medium text-metric hover:border-ink hover:text-ink"
-                                >
-                                  <BookOpen className="h-3 w-3" />
-                                  研判
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onOpenStock(m.code);
-                                  }}
-                                  className="editorial-btn ml-1 inline-flex items-center border border-line bg-transparent px-1.5 py-0.5 text-[11.5px] text-metric hover:border-ink hover:text-ink"
-                                  title="打开深度档案"
-                                >
-                                  <ArrowUpRight className="h-3 w-3" />
-                                </button>
+                                <span className="inline-flex items-center justify-end gap-1">
+                                  <AiActionButton
+                                    compact
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onOpenAI({ code: m.code, name: m.name });
+                                    }}
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onOpenStock(m.code);
+                                    }}
+                                    className="editorial-btn inline-flex h-6 items-center border border-line bg-transparent px-1.5 text-[11.5px] text-metric hover:border-ink hover:text-ink"
+                                    title="打开深度档案"
+                                  >
+                                    <ArrowUpRight className="h-3 w-3" />
+                                  </button>
+                                </span>
                               </td>
                             </tr>
                           ))

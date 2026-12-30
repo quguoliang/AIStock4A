@@ -1,12 +1,13 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>A股跟踪分析平台 · 移动版</title>
+<title>AIStock4A · 移动版</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='2' fill='%23161512'/%3E%3Cpath d='M6 22l6-7 5 4 9-11' fill='none' stroke='%23B42318' stroke-width='2.6' stroke-linecap='square'/%3E%3C/svg%3E" />
 <link rel="preload" href="/static/echarts.min.js" as="script" />
 <script src="/static/echarts.min.js"></script>
-<script src="/static/auth.js"></script>
+<script src="/static/auth.js?v=2"></script>
 <script>
   try {
     var __t = localStorage.getItem('astock_theme');
@@ -28,23 +29,8 @@
   })();
 </script>
 <style>
-:root{
-  --bg:#121210; --panel:#161613; --panel2:#1f1e19; --line:#25231e; --line-strong:#3d3930;
-  --text:#f3efe6; --metric:#d4cec0; --muted:#a8a090; --accent:#8ec2d8;
-  --action:#f3efe6; --action-text:#121210;
-  --up:#ef6c59; --up-bg:rgba(239,108,89,0.16);
-  --down:#4ab888; --down-bg:rgba(74,184,136,0.16);
-  --warn:#e6aa4c; --warn-bg:rgba(230,170,76,0.16);
-  --s1:#8ec2d8; --s2:#ef6c59; --s3:#e6aa4c; --s4:#4ab888;
-  --softblue:#8ec2d8; --tint:rgba(142,194,216,0.14);
-  --tdline:#1d1b17; --dashline:#25231e;
-  --topbar-glass:#121210; --shadow:none;
-  --float:0 20px 44px rgba(0,0,0,0.68), 0 4px 12px rgba(0,0,0,0.4);
-  --font-sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",sans-serif;
-  --font-display:"SF Pro Display",-apple-system,BlinkMacSystemFont,"Helvetica Neue","PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",sans-serif;
-  color-scheme:dark;
-}
-html[data-theme="light"]{
+html.theme-switching *,html.theme-switching *::before,html.theme-switching *::after{transition:none!important}
+:root,html[data-theme="light"]{
   --bg:#f6f3ec; --panel:#faf8f2; --panel2:#eeeae0; --line:#ddd7c9; --line-strong:#686154;
   --text:#161512; --metric:#2f2c26; --muted:#5d574c; --accent:#1d4e63;
   --action:#161512; --action-text:#faf8f2;
@@ -55,8 +41,24 @@ html[data-theme="light"]{
   --softblue:#1d4e63; --tint:rgba(29,78,99,0.08);
   --tdline:#e9e4d9; --dashline:#ddd7c9;
   --topbar-glass:#f6f3ec; --shadow:none;
-  --float:0 16px 36px rgba(22,21,18,0.14), 0 2px 6px rgba(22,21,18,0.06);
+  --float:0 18px 42px rgba(22,21,18,0.14), 0 2px 6px rgba(22,21,18,0.06);
+  --font-sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",sans-serif;
+  --font-display:"SF Pro Display",-apple-system,BlinkMacSystemFont,"Helvetica Neue","PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",sans-serif;
   color-scheme:light;
+}
+html[data-theme="dark"]{
+  --bg:#121210; --panel:#161613; --panel2:#1f1e19; --line:#25231e; --line-strong:#3d3930;
+  --text:#f3efe6; --metric:#d4cec0; --muted:#a8a090; --accent:#8ec2d8;
+  --action:#f3efe6; --action-text:#121210;
+  --up:#ef6c59; --up-bg:rgba(239,108,89,0.16);
+  --down:#4ab888; --down-bg:rgba(74,184,136,0.16);
+  --warn:#e6aa4c; --warn-bg:rgba(230,170,76,0.16);
+  --s1:#8ec2d8; --s2:#ef6c59; --s3:#e6aa4c; --s4:#4ab888;
+  --softblue:#8ec2d8; --tint:rgba(142,194,216,0.14);
+  --tdline:#1d1b17; --dashline:#25231e;
+  --topbar-glass:#121210; --shadow:none;
+  --float:0 24px 56px rgba(0,0,0,0.72), 0 4px 12px rgba(0,0,0,0.45);
+  color-scheme:dark;
 }
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:var(--bg);color:var(--text);
@@ -120,9 +122,9 @@ input:focus{border-color:var(--text)}
 .m-item-mid{display:flex;align-items:baseline;gap:10px;margin-top:6px;font-size:12px;flex-wrap:wrap}
 .m-item-mid .price{font-family:var(--font-display);font-size:15.5px;font-weight:700}
 .m-item-sub{display:flex;gap:12px;margin-top:6px;color:var(--muted);font-size:11px;flex-wrap:wrap}
-.tag{display:inline-block;font-size:10px;line-height:17px;padding:0 6px;border-radius:2px;border:1px solid var(--line);color:var(--muted)}
-.tag-buy{color:#fff;background:var(--up);border-color:var(--up)}
-.tag-sell{color:#fff;background:var(--down);border-color:var(--down)}
+.tag{display:inline-block;font-size:10.5px;line-height:17px;padding:0 6px;border-radius:2px;border:1px solid var(--line);color:var(--muted)}
+.tag-buy{color:var(--up);background:var(--up-bg);border-color:color-mix(in srgb,var(--up) 34%,transparent);font-weight:600}
+.tag-sell{color:var(--down);background:var(--down-bg);border-color:color-mix(in srgb,var(--down) 34%,transparent);font-weight:600}
 .tag-up{color:var(--up);border-color:var(--up)}
 .tag-down{color:var(--down);border-color:var(--down)}
 .tag-stage{color:var(--softblue);border-color:transparent;background:var(--tint);font-weight:600}
@@ -279,7 +281,7 @@ input:focus{border-color:var(--text)}
 </head>
 <body>
 <header class="m-top">
-  <div class="m-brand"><svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="2"/><path d="M7 23l9-15 10 16h-5l-5-8-4 7z"/><circle cx="25" cy="10" r="2.5"/></svg>A股跟踪</div>
+  <div class="m-brand"><svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="2"/><path d="M7 23l9-15 10 16h-5l-5-8-4 7z"/><circle cx="25" cy="10" r="2.5"/></svg>AIStock<span style="color:var(--up)">4A</span></div>
   <div class="m-search"><input id="mSearch" type="search" placeholder="搜代码 / 名称 / 板块" autocomplete="off" /></div>
   <button class="m-icon" id="mThemeBtn" title="切换主题" aria-label="切换主题"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z"/></svg></button>
 </header>
@@ -1261,15 +1263,16 @@ async function renderMore(){
     else if (k === 'news') openSimple('最新消息', '/api/news/index', 'news');
   });
 }
-function toggleTheme(){
-  const cur = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
-  document.documentElement.dataset.theme = cur;
-  try { localStorage.setItem('astock_theme', cur); } catch(e) {}
-  if (window.AStockAuth) AStockAuth.api('/api/ui/theme', 'POST', {theme:cur}).catch(()=>{});
-  toast('已切换为' + (cur === 'dark' ? '深色' : '浅色'));
-  if ($('#p-detail').classList.contains('active')) renderDetailBody();
-}
-$('#mThemeBtn').onclick = toggleTheme;
+window.AStockTheme.bind({
+  buttonId: 'mThemeBtn',
+  onToggle(next) {
+    toast('已切换为' + (next === 'dark' ? '深色' : '浅色'));
+    if ($('#p-detail').classList.contains('active')) renderDetailBody();
+  },
+  onSync() {
+    if ($('#p-detail').classList.contains('active')) renderDetailBody();
+  },
+});
 
 async function openSimple(title, path, kind){
   pushPage('p-members');

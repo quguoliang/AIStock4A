@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  BookOpen,
   Eye,
   EyeOff,
   Pencil,
@@ -12,6 +11,8 @@ import {
 import { apiFetch } from '../lib/api';
 import { dirClass, fmtLocale, fmtNum, fmtPct, fmtSigned } from '../lib/format';
 import {
+  AiActionButton,
+  ConfirmModal,
   EmptyState,
   ErrorState,
   FilterBar,
@@ -40,10 +41,10 @@ const STOP_RULE_NAME: Record<string, string> = {
   pivot: '关键破位',
 };
 
-const STOP_RULE_COLOR: Record<string, string> = {
-  cost: '#6f695d',
-  trail: '#1d4e63',
-  pivot: '#9a5b13',
+const STOP_RULE_TONE: Record<string, PriceLine['tone']> = {
+  cost: 'muted',
+  trail: 'accent',
+  pivot: 'warn',
 };
 
 function readPrivacy(): boolean {
@@ -87,6 +88,11 @@ export function HoldingsPage({
   // Add / Edit Holding Modal
   const [modalMode, setModalMode] = useState<'none' | 'add' | 'edit'>('none');
   const [editingRow, setEditingRow] = useState<HoldingRow | null>(null);
+  const [confirmState, setConfirmState] = useState<
+    | { kind: 'deleteHolding'; code: string; label: string }
+    | { kind: 'deleteNote'; code: string; id: string }
+    | null
+  >(null);
 
   useEffect(() => {
     if (initialCode) {
@@ -307,13 +313,13 @@ export function HoldingsPage({
   });
 
   const stopPriceLines = useMemo<PriceLine[]>(() => {
-    if (!activeHolding) return [];
+    if (!activeHolding || privacy) return [];
     const lines: PriceLine[] = [];
     if (activeHolding.cost) {
       lines.push({
         price: activeHolding.cost,
         label: `成本 ${activeHolding.cost.toFixed(2)}`,
-        color: '#ca8a04',
+        tone: 'warn',
         dashed: true,
       });
     }
@@ -331,21 +337,22 @@ export function HoldingsPage({
         lines.push({
           price: val,
           label: `${live ? '生效止损' : STOP_RULE_NAME[k]} ${val.toFixed(2)}`,
-          color: live ? '#b42318' : STOP_RULE_COLOR[k] || '#6f695d',
+          tone: live ? 'up' : STOP_RULE_TONE[k] || 'muted',
           dashed: !live,
         });
       });
     }
     return lines;
-  }, [activeHolding]);
+  }, [activeHolding, privacy]);
 
   const handleModalSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (privacy && modalMode === 'edit') return;
     const fd = new FormData(e.currentTarget);
     const code = String(fd.get('code') || editingRow?.code || '').trim();
     const costRaw = String(fd.get('cost') || '').trim();
     const qtyRaw = String(fd.get('quantity') || '').trim();
-    const group = privacy && modalMode === 'edit' ? editingRow?.group || '' : String(fd.get('group') || '').trim();
+    const group = String(fd.get('group') || '').trim();
     const note = String(fd.get('note') || '').trim();
     if (!code) return;
     saveHoldingMut.mutate({
@@ -373,6 +380,15 @@ export function HoldingsPage({
         className="border-t-2 border-b border-line"
         style={{ borderTopColor: 'var(--line-strong)' }}
       >
+        {pnlQ.isError && !privacy ? (
+          <div className="py-2">
+            <ErrorState
+              title="盈亏统计读取失败"
+              message={pnlQ.error instanceof Error ? pnlQ.error.message : '暂时无法获取账户盈亏'}
+              onRetry={() => void pnlQ.refetch()}
+            />
+          </div>
+        ) : (
         <MetricNumberGroup>
           <div className="grid grid-cols-1 divide-y sm:grid-cols-3 sm:divide-y-0 sm:divide-x divide-line">
             {[
@@ -466,6 +482,7 @@ export function HoldingsPage({
             ))}
           </div>
         </MetricNumberGroup>
+        )}
       </div>
 
       {/* Controls Bar */}
@@ -509,7 +526,7 @@ export function HoldingsPage({
 
       {/* VIEW 1: HOLDINGS LIST & DETAIL */}
       {view === 'list' && (
-        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(500px,1.08fr)_minmax(0,1.12fr)]">
+        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(460px,1.02fr)_minmax(0,1.15fr)]">
           <Panel>
             <FilterBar
               className="mb-3"
@@ -570,17 +587,23 @@ export function HoldingsPage({
                             <div className="text-[11px] text-muted">{displayCode(h.code)}</div>
                           </td>
                           <td className="text-right text-metric whitespace-nowrap">
-                            <div>{fmtNum(h.cost, 2)}</div>
+                            <div>{privacy ? '****' : fmtNum(h.cost, 2)}</div>
                             <div className="text-[11px] text-muted">
                               {privacy ? '***' : h.quantity ? `${h.quantity.toLocaleString()}股` : '—'}
                             </div>
                           </td>
                           <td className="text-right whitespace-nowrap">
-                            <div className={`font-semibold ${dirClass(h.chg)}`}>{fmtNum(h.price, 2)}</div>
-                            <div className={`text-[11px] font-medium ${dirClass(h.chg)}`}>{fmtPct(h.chg)}</div>
+                            <div className={`font-semibold ${privacy ? 'text-ink' : dirClass(h.chg)}`}>
+                              {privacy ? '****' : fmtNum(h.price, 2)}
+                            </div>
+                            <div className={`text-[11px] font-medium ${privacy ? 'text-muted' : dirClass(h.chg)}`}>
+                              {privacy ? '***' : fmtPct(h.chg)}
+                            </div>
                           </td>
                           <td className="text-right whitespace-nowrap">
-                            <div className={`font-bold ${dirClass(h.pnl)}`}>{fmtPct(h.pnl)}</div>
+                            <div className={`font-bold ${privacy ? 'text-ink' : dirClass(h.pnl)}`}>
+                              {privacy ? '****' : fmtPct(h.pnl)}
+                            </div>
                             <div className="mt-0.5 flex justify-end">
                               {h.stage ? (
                                 <StageBadge stage={h.stage} sub={h.sub} confirmed={h.sub_confirmed} />
@@ -593,23 +616,24 @@ export function HoldingsPage({
                                 <span
                                   className="font-semibold"
                                   style={{
-                                    color:
-                                      sd.status === 'exit'
+                                    color: privacy
+                                      ? 'var(--text)'
+                                      : sd.status === 'exit'
                                         ? 'var(--up)'
                                         : sd.status === 'warn'
                                           ? 'var(--warn)'
-                                          : 'var(--ink)',
+                                          : 'var(--text)',
                                   }}
                                 >
-                                  {fmtNum(sd.stop, 2)}
+                                  {privacy ? '****' : fmtNum(sd.stop, 2)}
                                 </span>
                                 <div className="text-[11px] text-muted">
                                   {STOP_RULE_NAME[sd.rule] || sd.rule}
-                                  {sd.distance_pct != null ? ` · ${sd.distance_pct.toFixed(1)}%` : ''}
+                                  {!privacy && sd.distance_pct != null ? ` · ${sd.distance_pct.toFixed(1)}%` : ''}
                                 </div>
                               </div>
                             ) : (
-                              <span className="text-muted">{fmtNum(h.stop, 2)}</span>
+                              <span className="text-muted">{privacy ? '****' : fmtNum(h.stop, 2)}</span>
                             )}
                           </td>
                           <td className="text-right whitespace-nowrap">
@@ -631,9 +655,11 @@ export function HoldingsPage({
                                 title="清仓删除"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  if (window.confirm(`确认将「${displayName(h)}」清仓并结转已实现盈亏？`)) {
-                                    deleteHoldingMut.mutate(h.code);
-                                  }
+                                  setConfirmState({
+                                    kind: 'deleteHolding',
+                                    code: h.code,
+                                    label: displayName(h),
+                                  });
                                 }}
                                 className="editorial-btn inline-grid h-6 w-6 place-items-center text-muted hover:bg-up/10 hover:text-up"
                               >
@@ -651,7 +677,7 @@ export function HoldingsPage({
           </Panel>
 
           {/* Right Detail Panel */}
-          <div className="space-y-5 lg:sticky lg:top-[76px]">
+          <div className="space-y-5 xl:sticky xl:top-[76px] xl:max-h-[calc(100dvh-96px)] xl:overflow-y-auto">
             <Panel className="space-y-4">
               {holdingsQ.isLoading && !activeHolding ? (
                 <LoadingBlock variant="chart" label="正在绘制持仓 K 线与动态止损…" />
@@ -659,7 +685,7 @@ export function HoldingsPage({
                 <EmptyState ambient title="请选择一只持仓" description="点击左侧持仓查看 K 线（含动态止损四线）与持仓理由时间轴。" />
               ) : (
                 <>
-                  <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-tdline pb-3">
                     <div>
                       <div className="flex items-center gap-2">
                         <h2 className="font-display text-[20px] font-bold text-ink">
@@ -699,14 +725,9 @@ export function HoldingsPage({
                       </MetricNumberGroup>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
+                      <AiActionButton
                         onClick={() => onOpenAI({ code: activeHolding.code, name: displayName(activeHolding) })}
-                        className="editorial-btn inline-flex h-8 items-center gap-1 border border-line bg-transparent px-2.5 text-[12px] font-semibold text-ink hover:border-ink"
-                      >
-                        <BookOpen className="h-3.5 w-3.5 text-up" />
-                        AI 研判
-                      </button>
+                      />
                       <button
                         type="button"
                         onClick={() => onOpenRisk(activeHolding.code)}
@@ -766,8 +787,14 @@ export function HoldingsPage({
 
                 {notesQ.isLoading ? (
                   <LoadingBlock compact label="正在加载持仓理由…" />
+                ) : notesQ.isError ? (
+                  <ErrorState
+                    title="持仓理由读取失败"
+                    message={notesQ.error instanceof Error ? notesQ.error.message : '请求异常'}
+                    onRetry={() => void notesQ.refetch()}
+                  />
                 ) : (notesQ.data || []).length === 0 ? (
-                  <p className="text-[12px] text-muted">暂无持仓理由记录</p>
+                  <EmptyState title="暂无持仓理由记录" description="在上方记录建仓逻辑或复盘要点。" />
                 ) : (
                   <div className="divide-y divide-tdline border-t border-tdline">
                     {(notesQ.data || []).map((n) => (
@@ -825,9 +852,11 @@ export function HoldingsPage({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  if (window.confirm('确认删除这条持仓理由记录？')) {
-                                    delNoteMut.mutate({ code: activeHolding.code, id: n.id });
-                                  }
+                                  setConfirmState({
+                                    kind: 'deleteNote',
+                                    code: activeHolding.code,
+                                    id: n.id,
+                                  });
                                 }}
                                 className="text-muted hover:text-up"
                                 title="删除"
@@ -992,13 +1021,13 @@ export function HoldingsPage({
                         </td>
                         <td className="text-right text-muted whitespace-nowrap">{r.date || '—'}</td>
                         <td className="text-right text-metric whitespace-nowrap">
-                          {fmtNum(r.cost, 2)} → {fmtNum(sellPx, 2)}
+                          {privacy ? '**** → ****' : `${fmtNum(r.cost, 2)} → ${fmtNum(sellPx, 2)}`}
                         </td>
                         <td className="text-right text-muted whitespace-nowrap">
                           {privacy ? '***' : fmtLocale(r.quantity, 0)}
                         </td>
-                        <td className={`text-right font-semibold whitespace-nowrap ${dirClass(rPnl)}`}>
-                          {privacy ? '****' : fmtSigned(rPnl)} 元 ({fmtPct(rPct)})
+                        <td className={`text-right font-semibold whitespace-nowrap ${privacy ? 'text-ink' : dirClass(rPnl)}`}>
+                          {privacy ? '**** 元 (****)' : `${fmtSigned(rPnl)} 元 (${fmtPct(rPct)})`}
                         </td>
                         <td className="text-metric">
                           {editRealizedKey === r.key && r.key ? (
@@ -1064,70 +1093,115 @@ export function HoldingsPage({
         title={modalMode === 'edit' && editingRow ? `编辑持仓 · ${displayName(editingRow)}` : '加入持仓'}
         maxWidthClass="max-w-[440px]"
       >
-        <form onSubmit={handleModalSubmit} className="space-y-3.5">
-          {modalMode === 'add' && (
-            <label className="block text-[12.5px] text-metric">
-              股票代码（如 300750 或 sz300750）
-              <input
-                name="code"
-                required
-                placeholder="6 位代码"
-                className="editorial-input mt-1 w-full"
-              />
-            </label>
-          )}
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block text-[12.5px] text-metric">
-              成本价（元）
-              <input
-                name="cost"
-                type="number"
-                min="0"
-                step="0.001"
-                defaultValue={editingRow?.cost ?? ''}
-                className="editorial-input mt-1 w-full"
-              />
-            </label>
-            <label className="block text-[12.5px] text-metric">
-              持股数量（股）
-              <input
-                name="quantity"
-                type="number"
-                min="0"
-                step="100"
-                defaultValue={editingRow?.quantity ?? ''}
-                className="editorial-input mt-1 w-full"
-              />
-            </label>
+        {privacy && modalMode === 'edit' ? (
+          <div className="space-y-4">
+            <div className="editorial-notice editorial-notice-warn text-[12.5px]">
+              隐私遮罩已开启，为避免暴露成本、股数与分组，当前禁止编辑持仓。请先关闭隐私遮罩后再修改。
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setModalMode('none')}
+                className="editorial-btn h-9 border border-line px-4 text-[13px] text-metric hover:border-ink hover:text-ink"
+              >
+                关闭
+              </button>
+            </div>
           </div>
-          <label className="block text-[12.5px] text-metric">
-            分组（可选）
-            <input
-              name="group"
-              defaultValue={editingRow?.group ? displayGroup(editingRow.group) : ''}
-              disabled={privacy}
-              placeholder="如 主线龙头 / 埋伏"
-              className="editorial-input mt-1 w-full disabled:opacity-60"
-            />
-          </label>
-          <label className="block text-[12.5px] text-metric">
-            备注（可选）
-            <textarea
-              name="note"
-              rows={2}
-              defaultValue={editingRow?.note ?? ''}
-              className="mt-1 w-full rounded-[2px] border border-line bg-canvas p-2.5 text-[13px] text-ink outline-none focus:border-ink"
-            />
-          </label>
-          <button
-            type="submit"
-            disabled={saveHoldingMut.isPending}
-            className="editorial-btn h-9 w-full bg-action text-[13px] font-semibold text-action-ink disabled:opacity-50"
-          >
-            {saveHoldingMut.isPending ? '保存中…' : '保存持仓'}
-          </button>
-        </form>
+        ) : (
+          <form onSubmit={handleModalSubmit} className="space-y-3.5">
+            {modalMode === 'add' && (
+              <label className="block text-[12.5px] text-metric">
+                股票代码（如 300750 或 sz300750）
+                <input
+                  name="code"
+                  required
+                  placeholder="6 位代码"
+                  className="editorial-input mt-1 w-full"
+                />
+              </label>
+            )}
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block text-[12.5px] text-metric">
+                成本价（元）
+                <input
+                  name="cost"
+                  type="number"
+                  min="0"
+                  step="0.001"
+                  defaultValue={editingRow?.cost ?? ''}
+                  className="editorial-input mt-1 w-full"
+                />
+              </label>
+              <label className="block text-[12.5px] text-metric">
+                持股数量（股）
+                <input
+                  name="quantity"
+                  type="number"
+                  min="0"
+                  step="100"
+                  defaultValue={editingRow?.quantity ?? ''}
+                  className="editorial-input mt-1 w-full"
+                />
+              </label>
+            </div>
+            <label className="block text-[12.5px] text-metric">
+              分组（可选）
+              <input
+                name="group"
+                defaultValue={editingRow?.group || ''}
+                placeholder="如 主线龙头 / 埋伏"
+                className="editorial-input mt-1 w-full"
+              />
+            </label>
+            <label className="block text-[12.5px] text-metric">
+              备注（可选）
+              <textarea
+                name="note"
+                rows={2}
+                defaultValue={editingRow?.note ?? ''}
+                className="mt-1 w-full rounded-[2px] border border-line bg-canvas p-2.5 text-[13px] text-ink outline-none focus:border-ink"
+              />
+            </label>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setModalMode('none')}
+                className="editorial-btn h-9 border border-line px-4 text-[13px] text-metric hover:border-ink hover:text-ink"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                disabled={saveHoldingMut.isPending}
+                className="editorial-btn h-9 bg-action px-4 text-[13px] font-semibold text-action-ink disabled:opacity-50"
+              >
+                {saveHoldingMut.isPending ? '保存中…' : '保存持仓'}
+              </button>
+            </div>
+          </form>
+        )}
       </ModalShell>
+
+      <ConfirmModal
+        open={Boolean(confirmState)}
+        title={confirmState?.kind === 'deleteHolding' ? '确认清仓' : '删除持仓理由'}
+        message={
+          confirmState?.kind === 'deleteHolding'
+            ? `确认将「${confirmState.label}」清仓并结转已实现盈亏？`
+            : '确认删除这条持仓理由记录？'
+        }
+        confirmLabel={confirmState?.kind === 'deleteHolding' ? '确认清仓' : '删除'}
+        pending={deleteHoldingMut.isPending || delNoteMut.isPending}
+        onCancel={() => setConfirmState(null)}
+        onConfirm={() => {
+          if (!confirmState) return;
+          const target = confirmState;
+          setConfirmState(null);
+          if (target.kind === 'deleteHolding') deleteHoldingMut.mutate(target.code);
+          else delNoteMut.mutate({ code: target.code, id: target.id });
+        }}
+      />
     </div>
   );
 }

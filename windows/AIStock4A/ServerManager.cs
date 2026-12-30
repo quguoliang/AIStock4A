@@ -1010,7 +1010,8 @@ internal sealed class ServerManager : IDisposable
                     var data = doc.RootElement.TryGetProperty("data", out var d) ? d : doc.RootElement;
                     var price = GetDouble(data, "price");
                     var chg = GetDouble(data, "chg");
-                    if (price.HasValue && chg.HasValue)
+                    var isToday = data.TryGetProperty("is_today", out var tdEl) && tdEl.ValueKind == JsonValueKind.True;
+                    if (price.HasValue && chg.HasValue && isToday)
                     {
                         LiveQuote = new LiveIndexQuote(
                             "sh000001",
@@ -1046,13 +1047,16 @@ internal sealed class ServerManager : IDisposable
                 var chg = GetDouble(idx, "chg");
                 if (price.HasValue && chg.HasValue)
                 {
+                    var isLive = idx.TryGetProperty("is_live", out var liveEl) && liveEl.ValueKind == JsonValueKind.True;
+                    var qTime = GetString(idx, "quote_time");
+                    var fallbackDate = GetString(data, "date") ?? string.Empty;
                     LiveQuote = new LiveIndexQuote(
                         "sh000001",
                         GetString(idx, "name") ?? "上证指数",
                         price.Value,
                         chg.Value,
-                        GetString(data, "date") ?? string.Empty,
-                        false);
+                        (isLive && !string.IsNullOrWhiteSpace(qTime)) ? qTime! : fallbackDate,
+                        isLive);
                     EmitStateChange();
                 }
                 break;

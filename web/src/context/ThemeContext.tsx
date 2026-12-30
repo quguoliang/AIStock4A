@@ -28,6 +28,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     if (root.dataset.theme !== mode) {
       root.classList.add('theme-switching');
       root.dataset.theme = mode;
+      void root.offsetHeight;
       window.requestAnimationFrame(() => root.classList.remove('theme-switching'));
     }
     try {

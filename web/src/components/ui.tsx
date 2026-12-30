@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { X } from 'lucide-react';
+import { BookOpen, X } from 'lucide-react';
 import { stageNum } from '../lib/format';
 import { HexagonBackground } from './animate-ui/HexagonBackground';
 import { ShuffleText } from './reactbits/Shuffle';
@@ -151,27 +151,27 @@ export function KpiRibbon({
 
   return (
     <MetricNumberGroup>
-      <div
-        className={`grid ${cols} divide-y sm:divide-y-0 sm:divide-x divide-line border-y border-line ${className}`}
-      >
-        {items.map((it, idx) => (
-          <div
-            key={idx}
-            className={`py-2.5 ${idx === 0 ? 'sm:pr-4' : idx === items.length - 1 ? 'sm:pl-4' : 'sm:px-4'}`}
-          >
-            <div className="text-[11.5px] font-medium text-muted">{it.label}</div>
-            <div className={`mt-1 font-display text-[20px] font-bold leading-tight tabular-nums ${toneClass(it.tone)}`}>
-              {it.numeric ? (
-                <MetricNumber {...it.numeric} />
-              ) : typeof it.value === 'number' && Number.isFinite(it.value) ? (
-                <MetricNumber value={it.value} mode="int" digits={0} />
-              ) : (
-                it.value
-              )}
+      <div className={`overflow-hidden border-y border-line ${className}`}>
+        <div className={`grid ${cols} -ml-px -mt-px`}>
+          {items.map((it, idx) => (
+            <div
+              key={idx}
+              className="border-l border-t border-line px-3 py-2.5 sm:px-4"
+            >
+              <div className="text-[11.5px] font-medium text-muted">{it.label}</div>
+              <div className={`mt-1 font-display text-[20px] font-bold leading-tight tabular-nums ${toneClass(it.tone)}`}>
+                {it.numeric ? (
+                  <MetricNumber {...it.numeric} />
+                ) : typeof it.value === 'number' && Number.isFinite(it.value) ? (
+                  <MetricNumber value={it.value} mode="int" digits={0} />
+                ) : (
+                  it.value
+                )}
+              </div>
+              {it.hint && <div className="mt-1 text-[11.5px] text-muted">{it.hint}</div>}
             </div>
-            {it.hint && <div className="mt-1 text-[11.5px] text-muted">{it.hint}</div>}
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
     </MetricNumberGroup>
   );
@@ -296,6 +296,91 @@ export function ModalShell({
         )}
       </div>
     </div>
+  );
+}
+
+export function ConfirmModal({
+  open,
+  title,
+  message,
+  confirmLabel = '确认',
+  cancelLabel = '取消',
+  tone = 'danger',
+  pending = false,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  title: string;
+  message: ReactNode;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  tone?: 'danger' | 'primary';
+  pending?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <ModalShell
+      open={open}
+      onClose={onCancel}
+      title={title}
+      maxWidthClass="max-w-[420px]"
+      footer={
+        <>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={onCancel}
+            className="editorial-btn h-8 border border-line bg-transparent px-3.5 text-[12.5px] font-medium text-metric hover:border-ink hover:text-ink disabled:opacity-50"
+          >
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={onConfirm}
+            className={`editorial-btn h-8 px-3.5 text-[12.5px] font-semibold disabled:opacity-50 ${
+              tone === 'danger'
+                ? 'border border-up bg-up text-action-ink hover:opacity-90'
+                : 'bg-action text-action-ink hover:opacity-90'
+            }`}
+          >
+            {confirmLabel}
+          </button>
+        </>
+      }
+    >
+      <p className="text-[13px] leading-relaxed text-metric">{message}</p>
+    </ModalShell>
+  );
+}
+
+export function AiActionButton({
+  onClick,
+  label = 'AI 研判',
+  compact = false,
+  className = '',
+  title,
+}: {
+  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  label?: string;
+  compact?: boolean;
+  className?: string;
+  title?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title || '打开 AI 投研归因与多轮追问'}
+      className={`editorial-btn inline-flex items-center border border-line bg-panel2/70 font-semibold text-ink hover:border-ink hover:bg-panel2 whitespace-nowrap ${
+        compact ? 'h-6 gap-1 px-2 text-[11.5px]' : 'h-8 gap-1.5 px-2.5 text-[12px]'
+      } ${className}`}
+    >
+      <BookOpen className={compact ? 'h-3 w-3 text-up' : 'h-3.5 w-3.5 text-up'} strokeWidth={1.8} />
+      <span>{label}</span>
+    </button>
   );
 }
 
@@ -692,26 +777,28 @@ export function LoadingBlock({
     return (
       <div role="status" aria-live="polite" className={`py-3 ${className}`}>
         <StatusStrip label={label} />
-        <div className="grid grid-cols-1 divide-y border-y border-line sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-4 xl:divide-x divide-line">
-          {[0, 1, 2, 3].map((k) => (
-            <div key={k} className="space-y-3.5 px-4 py-4">
-              <div className="flex items-center justify-between gap-2">
-                <span className="skel h-4 w-20" />
-                <span className="skel h-3.5 w-12" />
-              </div>
-              <div className="flex items-end justify-between gap-3">
-                <div className="space-y-2">
-                  <span className="skel block h-7 w-24" />
-                  <span className="skel block h-4 w-14" />
+        <div className="overflow-hidden border-y border-line">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 -ml-px -mt-px">
+            {[0, 1, 2, 3].map((k) => (
+              <div key={k} className="space-y-3.5 border-l border-t border-line px-4 py-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="skel h-4 w-20" />
+                  <span className="skel h-3.5 w-12" />
                 </div>
-                <span className="skel h-10 w-24" />
+                <div className="flex items-end justify-between gap-3">
+                  <div className="space-y-2">
+                    <span className="skel block h-7 w-24" />
+                    <span className="skel block h-4 w-14" />
+                  </div>
+                  <span className="skel h-10 w-24" />
+                </div>
+                <div className="grid grid-cols-2 gap-2 border-t border-tdline pt-2.5">
+                  <span className="skel h-2.5 w-full" />
+                  <span className="skel h-2.5 w-full" />
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-2 border-t border-tdline pt-2.5">
-                <span className="skel h-2.5 w-full" />
-                <span className="skel h-2.5 w-full" />
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       </div>
     );

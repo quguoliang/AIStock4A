@@ -203,11 +203,15 @@ export function RiskReviewPage({
             onChange={(e) => setSelectedDay(e.target.value)}
             className="editorial-select font-medium"
           >
-            {days.map((d) => (
-              <option key={d} value={d}>
-                {d === 'preview' ? `${report?.day || ''} · 预览` : d}
-              </option>
-            ))}
+            {days.length === 0 ? (
+              <option value="">暂无日期</option>
+            ) : (
+              days.map((d) => (
+                <option key={d} value={d}>
+                  {d === 'preview' ? `${report?.day || ''} · 预览` : d}
+                </option>
+              ))
+            )}
           </select>
           <button
             type="button"
@@ -239,9 +243,26 @@ export function RiskReviewPage({
             }}
           />
         </Panel>
-      ) : manifestQ.isLoading || reportQ.isLoading || !report ? (
+      ) : manifestQ.isLoading || (Boolean(activeDay) && (reportQ.isLoading || !report)) ? (
         <Panel>
           <LoadingBlock variant="split" label="正在加载个股风险评测报告…" />
+        </Panel>
+      ) : !activeDay || !report ? (
+        <Panel>
+          <EmptyState
+            ambient
+            title="暂无个股风险评测报告"
+            description="盘后风险评测任务尚未生成历史快照，可稍后刷新或在调度任务页触发生成。"
+            action={
+              <button
+                type="button"
+                onClick={() => void manifestQ.refetch()}
+                className="editorial-btn h-8 border border-line bg-transparent px-3 text-[12px] font-medium text-metric hover:border-ink hover:text-ink"
+              >
+                重新检查
+              </button>
+            }
+          />
         </Panel>
       ) : (
         <>
@@ -541,14 +562,22 @@ export function RiskReviewPage({
                         <MetricNumberGroup>
                           <div className="divide-y divide-tdline border-t border-tdline">
                             {activeRow.categories.map((g) => (
-                              <details key={g.label} className="py-3 text-[13px]">
-                                <summary className="grid cursor-pointer list-none grid-cols-[minmax(84px,136px)_1fr_58px_72px] items-center gap-3">
-                                  <b className="font-semibold text-ink">{g.label}</b>
+                              <details key={g.label} className="group py-3 text-[13px]">
+                                <summary className="grid cursor-pointer list-none grid-cols-[minmax(84px,136px)_1fr_58px_72px] items-center gap-3 [&::-webkit-details-marker]:hidden">
+                                  <b className="inline-flex items-center gap-1 font-semibold text-ink">
+                                    <span
+                                      aria-hidden="true"
+                                      className="inline-block text-[10px] text-muted transition-transform group-open:rotate-90"
+                                    >
+                                      ▸
+                                    </span>
+                                    <span>{g.label}</span>
+                                  </b>
                                   <div className="flex h-1.5 gap-1">
                                     {[0, 5, 10, 15].map((th) => {
                                       const bg =
                                         g.score === null
-                                          ? 'repeating-linear-gradient(120deg, var(--track) 0 3px, var(--panel) 3px 5px)'
+                                          ? 'repeating-linear-gradient(120deg, var(--line-strong) 0 3px, transparent 3px 6px)'
                                           : g.score > th
                                             ? g.score === 20
                                               ? 'var(--up)'

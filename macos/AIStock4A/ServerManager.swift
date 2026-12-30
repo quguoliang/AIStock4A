@@ -978,7 +978,7 @@ final class ServerManager {
         }
         let trading = isCurrentlyTradingHours()
         let active = trading || isPopoverVisible
-        let quoteInterval: TimeInterval = active ? 20 : (liveQuote == nil ? 60 : 1800)
+        let quoteInterval: TimeInterval = active ? 20 : (liveQuote == nil ? 60 : (isTradingDay != false ? 300 : 1800))
         if (prefs.showIndexInMenuBar || isPopoverVisible) && now.timeIntervalSince(lastQuotePollAt) >= quoteInterval {
             lastQuotePollAt = now
             fetchIndexQuote(tryLive: trading)
@@ -1109,14 +1109,15 @@ final class ServerManager {
             fetchJSON(path: "/api/live/sh000001", timeout: 4.0) { [weak self] obj in
                 if let data = obj?["data"] as? [String: Any],
                    let price = Self.toDouble(data["price"]),
-                   let chg = Self.toDouble(data["chg"]) {
+                   let chg = Self.toDouble(data["chg"]),
+                   ((data["is_today"] as? Bool) ?? false) {
                     let quote = LiveQuote(
                         code: "sh000001",
                         name: (data["name"] as? String) ?? "上证指数",
                         price: price,
                         chg: chg,
                         time: (data["time"] as? String) ?? "",
-                        isLive: (data["is_today"] as? Bool) ?? true
+                        isLive: true
                     )
                     DispatchQueue.main.async {
                         guard let self = self else { return }
@@ -1135,21 +1136,23 @@ final class ServerManager {
     }
 
     private func fetchSnapshotIndexQuote() {
-        fetchJSON(path: "/api/market", timeout: 3.0) { [weak self] obj in
+        fetchJSON(path: "/api/market", timeout: 3.5) { [weak self] obj in
             guard let data = obj?["data"] as? [String: Any],
                   let indices = data["indices"] as? [[String: Any]] else { return }
             let sse = indices.first(where: { ($0["code"] as? String) == "sh000001" }) ?? indices.first
             guard let row = sse,
                   let price = Self.toDouble(row["price"]),
                   let chg = Self.toDouble(row["chg"]) else { return }
+            let isLive = (row["is_live"] as? Bool) ?? false
+            let qTime = (row["quote_time"] as? String) ?? ""
             let gen = (data["date"] as? String) ?? ""
             let quote = LiveQuote(
                 code: (row["code"] as? String) ?? "sh000001",
                 name: (row["name"] as? String) ?? "上证指数",
                 price: price,
                 chg: chg,
-                time: gen,
-                isLive: false
+                time: (isLive && !qTime.isEmpty) ? qTime : gen,
+                isLive: isLive
             )
             DispatchQueue.main.async {
                 guard let self = self else { return }

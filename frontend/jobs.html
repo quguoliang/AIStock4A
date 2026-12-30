@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>调度任务管理 · 股票跟踪分析平台</title>
-<script src="/static/auth.js"></script>
+<title>调度任务 · AIStock4A</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='2' fill='%23161512'/%3E%3Cpath d='M6 22l6-7 5 4 9-11' fill='none' stroke='%23B42318' stroke-width='2.6' stroke-linecap='square'/%3E%3C/svg%3E">
+<script src="/static/auth.js?v=2"></script>
 <script>
   // 首屏先用本地缓存上色（与 index.html 共用 astock_theme 键），随后用服务端配置校准。
   try {
@@ -12,7 +13,7 @@
     if (__t === 'light' || __t === 'dark') document.documentElement.dataset.theme = __t;
   } catch (e) {}
 </script>
-<link rel="stylesheet" href="/static/workspace.css?v=4">
+<link rel="stylesheet" href="/static/workspace.css?v=5">
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:13.5px/1.55 var(--font-sans)}
@@ -48,7 +49,7 @@ label b{color:var(--text);font-weight:550}
 input,select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:2px;padding:8px 10px;font-size:13px;font-family:inherit;outline:none}
 input:focus,select:focus{border-color:var(--text)}
 input.mono,select.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
-table{width:100%;border-collapse:collapse;font-size:12.5px;table-layout:fixed}
+table{width:100%;border-collapse:collapse;font-size:12.5px;min-width:760px}
 th{text-align:left;color:var(--muted);background:var(--bg);font-weight:600;padding:8px 8px;border-bottom:1px solid var(--line);white-space:nowrap;font-size:11.5px}
 td{padding:9px 8px;border-bottom:1px solid var(--tdline);vertical-align:middle;min-width:0}
 tr:last-child td{border-bottom:none}
@@ -57,7 +58,7 @@ td.nm{font-weight:600;color:var(--text)}
 td.nm small{display:block;font-weight:400;color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 td.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--metric);font-size:11.5px}
 td.mut{color:var(--muted)}
-td.ops{white-space:nowrap;text-align:right}
+td.ops{white-space:nowrap;text-align:right;width:1%}
 td.ops button{margin-left:5px}
 .tag{display:inline-block;font-size:11px;padding:2px 7px;border-radius:2px;white-space:nowrap;background:var(--down-bg);color:var(--down);border:1px solid color-mix(in srgb,var(--down) 28%,transparent);font-weight:600}
 .tag.off{background:var(--panel2);color:var(--muted);border-color:var(--line)}
@@ -106,10 +107,12 @@ footer{margin-top:18px;color:var(--muted);font-size:11.5px;line-height:1.7;borde
   <span class="badge"><i class="dot" id="schedDot"></i><span id="schedText">检查中…</span></span>
   <span class="badge">实例 <span id="inst">—</span></span>
   <span class="grow"></span>
+  <button type="button" class="theme-btn" id="themeToggleBtn" title="切换深浅纸色" aria-label="切换深浅纸色"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11Z"/></svg></button>
   <button type="button" onclick="loadAll()">刷新</button>
-  <a href="/static/config.html"><button>密钥配置</button></a>
-  <a href="/static/ops.html"><button>运行监控</button></a>
-  <a href="/"><button>返回主界面</button></a>
+  <a class="nav-btn" href="/static/config.html">系统设置</a>
+  <a class="nav-btn" href="/static/autotrade.html">自动交易</a>
+  <a class="nav-btn" href="/static/ops.html">运行监控</a>
+  <a class="nav-btn" href="/">返回主界面</a>
 </header>
 
 <div id="alert"></div>
@@ -137,7 +140,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11.5px;line-height:1.7;borde
       <div><label>任务 ID <b>id</b></label><input id="f_id" class="mono" placeholder="my_custom_job"></div>
       <div><label>处理器 <b>job_type</b></label><select id="f_job_type" class="mono"></select></div>
       <div><label>cron 表达式 <b>分 时 日 月 周</b></label><input id="f_cron" class="mono" placeholder="0 9 * * 1-5"></div>
-      <div><label>状态 <b>enabled</b></label><select id="f_enabled" class="mono"><option value="1">启用</option><option value="0">停用</option></select></div>
+      <div><label>状态 <b>enabled</b></label><select id="f_enabled"><option value="1">启用</option><option value="0">停用</option></select></div>
       <div style="grid-column:1/-1"><label>参数 <b>params</b>（JSON 对象，留空为 {}）</label><input id="f_params" class="mono" placeholder='{"cad":"daily"}'></div>
       <div style="grid-column:1/-1"><label>备注 <b>note</b></label><input id="f_note" placeholder="给这个任务写个说明"></div>
     </div>
@@ -199,20 +202,8 @@ const API_BASE = (() => {
   return '';
 })();
 const apiSuffix = () => API_BASE ? ('?api=' + encodeURIComponent(API_BASE)) : '';
-document.querySelectorAll('header a').forEach(a => { a.href += apiSuffix(); });
-
-// 主题跟随主界面：首屏已按缓存上色，这里再用服务端配置校准（老后端无此接口则沿用缓存）。
-(async () => {
-  try {
-    const r = await fetch(API_BASE + '/api/ui/theme', {cache: 'no-store'});
-    const j = await r.json();
-    const t = j && j.data && j.data.theme;
-    if (t === 'light' || t === 'dark') {
-      document.documentElement.dataset.theme = t;
-      try { localStorage.setItem('astock_theme', t); } catch (_) {}
-    }
-  } catch (_) {}
-})();
+document.querySelectorAll('header a[href^="/static/"]').forEach(a => { a.href += apiSuffix(); });
+window.AStockTheme.bind({ buttonId: 'themeToggleBtn', apiBase: API_BASE });
 
 const FIXED_LABEL = {
   eod_close: ['盘后 EOD', '快照 → 指标 → 评分 → 全景 → 解读'],

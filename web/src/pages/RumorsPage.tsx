@@ -38,7 +38,7 @@ function RumorCard({ item, unverified }: { item: RumorItem; unverified: boolean 
   const meta = [item.source, item.time].filter(Boolean).join(' · ');
 
   return (
-    <article className="border-b border-tdline py-4 first:pt-1 last:border-b-0">
+    <article className="border-b border-tdline py-4">
       <div className="flex flex-wrap items-center gap-2">
         {extUrl ? (
           <a
@@ -369,10 +369,12 @@ export function RumorsPage() {
                         </h4>
                         <span className="text-[11.5px] text-muted">{arr.length} 条</span>
                       </div>
-                      <div className="grid grid-cols-1 gap-x-6 lg:grid-cols-2">
-                        {arr.map((it, i) => (
-                          <RumorCard key={`${catKey}-${i}`} item={it} unverified />
-                        ))}
+                      <div className="overflow-hidden">
+                        <div className="grid grid-cols-1 gap-x-6 lg:grid-cols-2 -mb-px">
+                          {arr.map((it, i) => (
+                            <RumorCard key={`${catKey}-${i}`} item={it} unverified />
+                          ))}
+                        </div>
                       </div>
                     </div>
                   );

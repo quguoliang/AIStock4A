@@ -343,9 +343,35 @@ async function mountKlineChart(initialProps, { onApiFetch, initialStorage } = {}
     },
     echart: {
       EChart: function EChart(p) { return makeElement('EChart', p); },
+      getBroadsheetChartPalette: (theme) => {
+        const isDark = theme === 'dark';
+        return {
+          isDark,
+          bg: isDark ? '#121210' : '#f6f3ec',
+          panel: isDark ? '#161613' : '#faf8f2',
+          line: isDark ? '#25231e' : '#ddd7c9',
+          lineStrong: isDark ? '#3d3930' : '#686154',
+          tdline: isDark ? '#1d1b17' : '#e9e4d9',
+          split: isDark ? 'rgba(243,239,230,0.07)' : '#e9e4d9',
+          text: isDark ? '#f3efe6' : '#161512',
+          metric: isDark ? '#d4cec0' : '#2f2c26',
+          muted: isDark ? '#a8a090' : '#5d574c',
+          accent: isDark ? '#8ec2d8' : '#1d4e63',
+          up: isDark ? '#ef6c59' : '#b42318',
+          down: isDark ? '#4ab888' : '#126b48',
+          warn: isDark ? '#e6aa4c' : '#9a5b13',
+          seriesColors: isDark ? ['#8ec2d8', '#ef6c59', '#e6aa4c', '#4ab888'] : ['#1d4e63', '#b42318', '#9a5b13', '#126b48'],
+          maColors: isDark ? ['#e6aa4c', '#8ec2d8', '#b692d4', '#a8a090'] : ['#9a5b13', '#1d4e63', '#6b468c', '#5d574c'],
+          bookColors: {},
+          tooltip: {},
+        };
+      },
     },
     ui: {
       ChartSkeleton: function ChartSkeleton(p) { return makeElement('ChartSkeleton', p); },
+      CandlestickPulse: function CandlestickPulse(p) { return makeElement('CandlestickPulse', p); },
+      EmptyState: function EmptyState(p) { return makeElement('EmptyState', p); },
+      ErrorState: function ErrorState(p) { return makeElement('ErrorState', p); },
     },
   };
 

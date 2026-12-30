@@ -355,33 +355,6 @@ html[data-theme="dark"] {
   }
 }
 
-/* Safe transitional fallback for unmigrated M2/M3 page tables & controls */
-main table thead {
-  background-color: var(--bg);
-  border-bottom: 1px solid var(--line);
-}
-main table thead th {
-  border-radius: 0;
-  font-weight: 600;
-}
-main .desk-card button,
-main .desk-card input,
-main .desk-card select,
-main .desk-card textarea,
-main > div > div > button,
-main > div > div > select,
-main > div > div > input,
-main > div > div > div > button,
-main > div > div > div > select,
-main > div > div > div > input {
-  border-radius: 2px;
-}
-main .desk-card .rounded-xl,
-main .desk-card .rounded-2xl,
-main .desk-card .rounded-lg {
-  border-radius: 2px;
-}
-
 /* Global top dual-beam progress hairline (compositor-only 60fps) */
 @keyframes topbar-beam-primary {
   0% {
