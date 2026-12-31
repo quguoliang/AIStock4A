@@ -1283,6 +1283,12 @@ def _resolve_name(code: str) -> str | None:
     return None
 
 
+_CHART_REBUILD_COOLDOWN_LOCK = threading.Lock()
+_CHART_REBUILD_COOLDOWN: dict[tuple[str, str], tuple[str, float]] = {}
+_CHART_REBUILD_COOLDOWN_SEC = 300.0
+_CHART_REBUILD_FAIL_COOLDOWN_SEC = 60.0
+
+
 def _chart_data(code: str, refresh: bool = False, fq: str = "qfq") -> dict | None:
     """读图表缓存；缓存落后于最新交易日或缺失时现场重算"""
     try:
@@ -1290,27 +1296,54 @@ def _chart_data(code: str, refresh: bool = False, fq: str = "qfq") -> dict | Non
     except ValueError:
         return None
     fq = fq if fq in ("qfq", "bfq", "hfq") else "qfq"
+    expected = integrity.expected_day()
+    ckey = (str(code).lower(), fq)
     p = _chart_cache_path(code, fq)
+    cached: dict | None = None
     if os.path.exists(p) and not refresh:
         try:
             with open(p, encoding="utf-8") as f:
                 d = json.load(f)
         except Exception:
             d = None
-        if d:
-            market_date = (_load("market.json") or {}).get("date")
-            fresh = d.get("dates") and (market_date or "") <= d["dates"][-1] <= integrity.expected_day()
-            if fresh:
-                if (d.get("fq", fq) != fq or
-                        (fq != "bfq" and not str(code).lower().startswith("pt")
-                         and fq_break_date(d.get("dates"), d.get("bars"), code=code))):
-                    d = None
-                else:
-                    d.setdefault("fq", fq)
+        if d and d.get("dates"):
+            invalid_fq = (
+                d.get("fq", fq) != fq
+                or (fq != "bfq" and not str(code).lower().startswith("pt")
+                    and fq_break_date(d.get("dates"), d.get("bars"), code=code))
+            )
+            if not invalid_fq:
+                d.setdefault("fq", fq)
+                last_date = d["dates"][-1]
+                if last_date == expected:
+                    with _CHART_REBUILD_COOLDOWN_LOCK:
+                        _CHART_REBUILD_COOLDOWN.pop(ckey, None)
                     if not str(code).lower().startswith("pt"):
                         _ensure_turnover(code, d, fq)
                     return d
-    return _build_chart(code, fq=fq)
+                if last_date < expected:
+                    cached = d
+                    with _CHART_REBUILD_COOLDOWN_LOCK:
+                        cd = _CHART_REBUILD_COOLDOWN.get(ckey)
+                    if cd and cd[0] == expected and _time.monotonic() < cd[1]:
+                        if not str(code).lower().startswith("pt"):
+                            _ensure_turnover(code, d, fq)
+                        return d
+    rebuilt = _build_chart(code, fq=fq)
+    now_mono = _time.monotonic()
+    if rebuilt:
+        rebuilt_last = (rebuilt.get("dates") or [""])[-1]
+        with _CHART_REBUILD_COOLDOWN_LOCK:
+            if rebuilt_last == expected:
+                _CHART_REBUILD_COOLDOWN.pop(ckey, None)
+            else:
+                _CHART_REBUILD_COOLDOWN[ckey] = (expected, now_mono + _CHART_REBUILD_COOLDOWN_SEC)
+        return rebuilt
+    if cached is not None:
+        with _CHART_REBUILD_COOLDOWN_LOCK:
+            _CHART_REBUILD_COOLDOWN[ckey] = (expected, now_mono + _CHART_REBUILD_FAIL_COOLDOWN_SEC)
+        return cached
+    return None
 
 
 def _holding_row(item: dict, track_idx: dict | None = None) -> dict:
@@ -1353,20 +1386,21 @@ def _holding_row(item: dict, track_idx: dict | None = None) -> dict:
 
 
 _LIVE_QUOTE_LOCK = threading.Lock()
-_LIVE_QUOTE_CACHE: dict[str, tuple[float, dict]] = {}
+_LIVE_QUOTE_CACHE: dict[str, tuple[float, dict, str, bool]] = {}
 _LIVE_QUOTE_FAIL_UNTIL = 0.0
+_LIVE_QUOTE_STALE_RETRY_SEC = 10.0
 _CN_TZ = timezone(timedelta(hours=8))
 
 
-def _live_quote_ttl() -> float:
-    now_cn = datetime.now(_CN_TZ)
-    mins = now_cn.hour * 60 + now_cn.minute
-    if now_cn.weekday() < 5 and (9 * 60 + 15) <= mins <= (15 * 60 + 15):
+def _live_quote_ttl(now_cn: datetime | None = None) -> float:
+    n = _cn_now(now_cn)
+    mins = n.hour * 60 + n.minute
+    if n.weekday() < 5 and (9 * 60 + 15) <= mins <= (15 * 60 + 15):
         return 10.0
     return 180.0
 
 
-def _fetch_live_quotes(codes: list[str]) -> dict[str, dict]:
+def _fetch_live_quotes(codes: list[str], *, now: datetime | None = None) -> dict[str, dict]:
     """批量拉取腾讯实时快照（带短 TTL 缓存与失败退避，同花顺兜底）；失败静默降级。"""
     global _LIVE_QUOTE_FAIL_UNTIL
     if (os.environ.get("ASTOCK_LIVE_OVERLAY") or "1").strip().lower() in ("0", "false", "no", "off"):
@@ -1374,42 +1408,60 @@ def _fetch_live_quotes(codes: list[str]) -> dict[str, dict]:
     syms = list(dict.fromkeys(str(c).lower() for c in codes if c))
     if not syms:
         return {}
-    now = _time.monotonic()
-    ttl = _live_quote_ttl()
+    from scheduler.calendar import session_state
+    now_cn = _cn_now(now)
+    session = session_state(now_cn)
+    now_mono = _time.monotonic()
+    ttl = _live_quote_ttl(now_cn)
     result: dict[str, dict] = {}
     missing: list[str] = []
     with _LIVE_QUOTE_LOCK:
         for s in syms:
             entry = _LIVE_QUOTE_CACHE.get(s)
-            if entry and (now - entry[0]) < ttl:
-                result[s] = entry[1]
-            else:
-                missing.append(s)
-        if not missing or now < _LIVE_QUOTE_FAIL_UNTIL:
+            if entry and now_mono < entry[0] and entry[2] == session:
+                if not entry[3] or _is_session_quote_usable(entry[1], now_cn, session):
+                    result[s] = entry[1]
+                    continue
+            missing.append(s)
+        if not missing or now_mono < _LIVE_QUOTE_FAIL_UNTIL:
             return result
         fetched: dict[str, dict] = {}
         try:
             from datasource.tencent import TencentSource
-            fetched = TencentSource().snapshots(missing) or {}
+            raw_tx = TencentSource().snapshots(missing) or {}
+            for k, v in raw_tx.items():
+                if isinstance(v, dict):
+                    kl = str(k).lower()
+                    fetched[kl] = dict(v, source="tencent") if not v.get("source") else v
         except Exception as e:
             print(f"[live-overlay] 腾讯实时快照失败：{type(e).__name__}: {e}")
-        still_missing = [s for s in missing if not (fetched.get(s) and fetched[s].get("price")) and not s.startswith("pt")]
+        still_missing = [
+            s for s in missing
+            if not _is_session_quote_usable(fetched.get(s), now_cn, session) and not s.startswith("pt")
+        ]
         if still_missing:
             try:
                 from datasource import hithink
                 if hithink.available():
                     fb = hithink.snapshots(still_missing) or {}
                     for k, v in fb.items():
-                        if v and v.get("price"):
-                            fetched[k] = v
+                        if not (isinstance(v, dict) and integrity.positive(v.get("price"))):
+                            continue
+                        kl = str(k).lower()
+                        cand = dict(v, source="hithink") if not v.get("source") else v
+                        if _is_session_quote_usable(cand, now_cn, session) or _quote_is_newer(cand, fetched.get(kl)):
+                            fetched[kl] = cand
             except Exception:
                 pass
         stamp = _time.monotonic()
         if fetched:
             for k, v in fetched.items():
-                if isinstance(v, dict) and v.get("price"):
-                    _LIVE_QUOTE_CACHE[k.lower()] = (stamp, v)
-                    result[k.lower()] = v
+                if isinstance(v, dict) and integrity.positive(v.get("price")):
+                    kl = k.lower()
+                    usable = _is_session_quote_usable(v, now_cn, session)
+                    expire_at = stamp + (ttl if usable else min(ttl, _LIVE_QUOTE_STALE_RETRY_SEC))
+                    _LIVE_QUOTE_CACHE[kl] = (expire_at, v, session, usable)
+                    result[kl] = v
         else:
             _LIVE_QUOTE_FAIL_UNTIL = stamp + 10.0
     return result
@@ -1489,9 +1541,10 @@ def _overlay_chart_live_bar(code: str, d: dict, *, fq: str = "qfq",
     if not _can_overlay_chart_live(now_cn, session=session):
         return base
     today = now_cn.date().isoformat()
+    prev_day = _prev_trade_day_iso(now_cn)
     dates = d.get("dates") or []
     bars = d.get("bars") or []
-    if not dates or len(dates) != len(bars) or dates[-1] >= today:
+    if not dates or len(dates) != len(bars) or dates[-1] != prev_day:
         return base
     try:
         quotes = _fetch_live_quotes([code]) or {}
@@ -1626,6 +1679,37 @@ def _select_session_live_quote(
     return None
 
 
+def _is_session_quote_usable(q: dict | None, now_cn: datetime, session: str) -> bool:
+    if not isinstance(q, dict) or not integrity.positive(q.get("price")):
+        return False
+    if session in ("盘中", "午休", "盘后"):
+        return _select_session_live_quote(q, now_cn, session=session) is not None
+    return True
+
+
+def _quote_recency_key(q: dict | None) -> tuple[str, str]:
+    if not isinstance(q, dict):
+        return ("", "")
+    qdate = str(q.get("quote_date") or "")[:10]
+    raw_qt = q.get("quote_time")
+    if isinstance(raw_qt, str) and len(raw_qt) == 14 and raw_qt.isdigit():
+        return (qdate or f"{raw_qt[:4]}-{raw_qt[4:6]}-{raw_qt[6:8]}", raw_qt)
+    ts = q.get("timestamp")
+    if ts is not None:
+        try:
+            dt = datetime.fromtimestamp(float(ts) / 1000.0, _CN_TZ)
+            return (qdate or dt.date().isoformat(), dt.strftime("%Y%m%d%H%M%S"))
+        except (TypeError, ValueError, OSError, OverflowError):
+            pass
+    return (qdate, "")
+
+
+def _quote_is_newer(cand: dict, cur: dict | None) -> bool:
+    if not isinstance(cur, dict) or not integrity.positive(cur.get("price")):
+        return True
+    return _quote_recency_key(cand) > _quote_recency_key(cur)
+
+
 def _prev_trade_day_iso(now_cn: datetime) -> str:
     try:
         from scheduler.calendar import prev_trading_day
@@ -1707,10 +1791,16 @@ def _overlay_market_live_indices(data: dict, *, now: datetime | None = None) -> 
                 except (TypeError, ValueError):
                     pass
         r["price"] = price
-        if prev_close is not None:
+        if snap_date != today:
             r["prev_close"] = prev_close
-        if chg is not None:
             r["chg"] = chg
+        else:
+            if prev_close is not None:
+                r["prev_close"] = prev_close
+            elif integrity.positive(r.get("prev_close")) and chg is None:
+                chg = round((price_raw / float(r["prev_close"]) - 1.0) * 100.0, 2)
+            if chg is not None:
+                r["chg"] = chg
         r["is_live"] = True
         r["quote_date"] = today
         r["quote_time"] = tick.strftime("%H:%M")
@@ -2232,27 +2322,34 @@ def live_bar(code: str, response: Response):
         response.headers["Cache-Control"] = "no-store"
     from datasource.tencent import TencentSource
     from scheduler.calendar import session_state
+    now_cn = _cn_now()
+    session = session_state(now_cn)
     sym = code.lower()
     q = None
     last_err = None
     try:
-        q = TencentSource().snapshots([sym]).get(sym)
+        raw_q = TencentSource().snapshots([sym]).get(sym)
+        if isinstance(raw_q, dict):
+            q = dict(raw_q, source="tencent") if not raw_q.get("source") else raw_q
     except Exception as e:
         last_err = e
-    if not q or not q.get("price"):
+    if not _is_session_quote_usable(q, now_cn, session) and not sym.startswith("pt"):
         try:
             from datasource import hithink
-            if hithink.available() and not sym.startswith("pt"):
-                q = hithink.snapshots([sym]).get(sym)
-                if q and not q.get("name"):
-                    q["name"] = _name_of(sym) or sym
+            if hithink.available():
+                fb_q = hithink.snapshots([sym]).get(sym)
+                if isinstance(fb_q, dict) and integrity.positive(fb_q.get("price")):
+                    fb_q = dict(fb_q, source="hithink") if not fb_q.get("source") else fb_q
+                    if _is_session_quote_usable(fb_q, now_cn, session) or _quote_is_newer(fb_q, q):
+                        q = fb_q
+                        if not q.get("name"):
+                            q["name"] = _name_of(sym) or sym
         except Exception as e2:
             last_err = last_err or e2
     if not q or not q.get("price"):
         if last_err is not None:
             raise HTTPException(status_code=502, detail=f"实时行情取数失败：{last_err}")
         raise HTTPException(status_code=404, detail="该代码暂无实时行情")
-    now_cn = _cn_now()
     today = now_cn.date().isoformat()
     raw_qt = str(q.get("quote_time") or "")
     if len(raw_qt) >= 12 and raw_qt[:12].isdigit():

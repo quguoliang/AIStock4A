@@ -53,7 +53,12 @@ RULE_NAMES = {"cost": "成本底线", "trail": "滚动止盈", "pivot": "关键�
 KEEP_DAYS = 30
 RETRY_BACKOFF_SEC = 300.0
 HYDRATE_RETRY_COOLDOWN_SEC = 900.0
+MIN_QUOTE_COVERAGE = 0.8
 _STAR_PREFIXES = ("sh688", "sh689")
+
+
+def _is_coverage_sufficient(quoted: int, total: int, min_ratio: float = MIN_QUOTE_COVERAGE) -> bool:
+    return total <= 0 or (quoted > 0 and (quoted / total) >= min_ratio)
 
 
 def _vol_to_lots(code: str, vol: float, *, price: float = 0.0,
@@ -1583,10 +1588,12 @@ def scan_once(*, push: bool = True, force_session: bool = False,
 
     all_codes = list(dict.fromkeys(list(hold_map.keys()) + list(watch_map.keys())))
     if not all_codes and not want_market:
+        early_err = market_note if (is_open and market_note.startswith("大盘基准")) else ""
         return {"ok": True, "phase": phase, "phase_label": phase_label,
                 "scanned": 0, "new_count": 0, "pushed": False, "delivered_count": 0,
                 "market_pool_count": 0, "market_quoted_count": 0, "market_note": market_note,
-                "error": "", "regime": regime, "candidates": []}
+                "coverage_ok": not bool(early_err), "error": early_err,
+                "regime": regime, "candidates": []}
 
     quotes, sources = _fetch_quotes(all_codes) if all_codes else ({}, [])
     if is_open:
@@ -1813,10 +1820,10 @@ def scan_once(*, push: bool = True, force_session: bool = False,
             q = m_quotes.get(c)
             if not q or not q.get("price"):
                 continue
-            market_quoted_count += 1
             qdate = q.get("quote_date")
             if is_open and qdate != today:
                 continue
+            market_quoted_count += 1
             npv = _f(w.get("next_pivot"))
             vm_raw = _f(w.get("vol_ma50"))
             if not npv or npv <= 0 or not vm_raw or vm_raw <= 0:
@@ -1972,13 +1979,30 @@ def scan_once(*, push: bool = True, force_session: bool = False,
         else:
             push_reason = "未配置任何 Webhook 通道"
 
+    personal_quoted_count = sum(
+        1 for c in all_codes
+        if (quotes.get(c) or {}).get("price")
+        and (not is_open or (quotes.get(c) or {}).get("quote_date") == today)
+    )
+    personal_ok = _is_coverage_sufficient(personal_quoted_count, len(all_codes))
+    market_ok = (not want_market) or (
+        market_pool_count > 0 and _is_coverage_sufficient(market_quoted_count, market_pool_count)
+    )
+    coverage_ok = personal_ok and market_ok
+
     error = ""
     if conflicts:
         error = f"{len(conflicts)} 只股票双源报价冲突，暂停本轮对应信号，下一轮复核"
-    elif all_codes and len(quotes) == 0:
+    elif all_codes and personal_quoted_count == 0:
         error = "无有效实时行情（缺失、过期或时间戳异常）"
+    elif all_codes and not personal_ok:
+        pct = personal_quoted_count * 100.0 / len(all_codes)
+        error = f"持仓/自选实时行情覆盖不足（{personal_quoted_count}/{len(all_codes)}，{pct:.0f}%），数据不足无法判断"
     elif want_market and market_quoted_count == 0:
         error = market_note or "雷达池为空或无有效时间戳，暂停本轮判断"
+    elif want_market and not market_ok:
+        pct = market_quoted_count * 100.0 / market_pool_count
+        error = f"全市场实时行情覆盖不足（{market_quoted_count}/{market_pool_count}，{pct:.0f}%），数据不足无法判断"
     elif is_open and market_note.startswith("大盘基准"):
         error = market_note
     elif push and new_events and delivered_map and delivered_ok_count == 0:
@@ -1993,9 +2017,10 @@ def scan_once(*, push: bool = True, force_session: bool = False,
         "vol_scale": round(scale, 2),
         "holdings_count": len(hold_map),
         "watchlist_count": len(watch_map),
-        "quoted_count": len(quotes),
+        "quoted_count": personal_quoted_count,
         "market_pool_count": market_pool_count,
         "market_quoted_count": market_quoted_count,
+        "coverage_ok": coverage_ok,
         "market_note": market_note,
         "regime": regime,
         "sources": sources,

@@ -461,6 +461,89 @@ class ChartLiveOverlayTests(unittest.TestCase):
         self.assertIsNone(data["ma250"][-1])
         self.assertIsNotNone(data["pivot_line"][-1])
 
+    def test_stale_chart_cache_rebuilds_even_when_market_snapshot_also_lags_or_is_missing(self):
+        stale_day = "2026-12-25"
+        stale_payload = _make_chart_payload(last_date=stale_day)
+        fresh_payload = _make_chart_payload(last_date=PREV_DAY)
+        self._write_chart_cache(stale_payload)
+        (self.snap_dir / "market.json").write_text(
+            json.dumps({"date": stale_day, "generated_at": f"{stale_day} 16:00:00", "coverage": {}}),
+            encoding="utf-8",
+        )
+        if hasattr(main, "_CHART_REBUILD_COOLDOWN"):
+            main._CHART_REBUILD_COOLDOWN.clear()
+
+        with patch.object(main, "DATA_DIR", str(self.data_dir)), \
+             patch.object(main, "SNAP", str(self.snap_dir)), \
+             patch.object(main, "CHARTS", str(self.charts_dir)), \
+             patch.object(integrity, "expected_day", return_value=PREV_DAY), \
+             patch.object(main, "_build_chart", return_value=fresh_payload) as build_mock:
+            got = main._chart_data(CODE, refresh=False, fq="qfq")
+
+        build_mock.assert_called_once_with(CODE, fq="qfq")
+        self.assertEqual(got["dates"][-1], PREV_DAY)
+
+        (self.snap_dir / "market.json").unlink()
+        if hasattr(main, "_CHART_REBUILD_COOLDOWN"):
+            main._CHART_REBUILD_COOLDOWN.clear()
+        with patch.object(main, "DATA_DIR", str(self.data_dir)), \
+             patch.object(main, "SNAP", str(self.snap_dir)), \
+             patch.object(main, "CHARTS", str(self.charts_dir)), \
+             patch.object(integrity, "expected_day", return_value=PREV_DAY), \
+             patch.object(main, "_build_chart", return_value=fresh_payload) as build_missing_mock:
+            got2 = main._chart_data(CODE, refresh=False, fq="qfq")
+
+        build_missing_mock.assert_called_once_with(CODE, fq="qfq")
+        self.assertEqual(got2["dates"][-1], PREV_DAY)
+
+    def test_suspended_stock_rebuild_respects_cooldown_and_refresh_bypasses_it(self):
+        stale_day = "2026-12-25"
+        stale_payload = _make_chart_payload(last_date=stale_day)
+        self._write_chart_cache(stale_payload)
+        if hasattr(main, "_CHART_REBUILD_COOLDOWN"):
+            main._CHART_REBUILD_COOLDOWN.clear()
+
+        with patch.object(main, "DATA_DIR", str(self.data_dir)), \
+             patch.object(main, "SNAP", str(self.snap_dir)), \
+             patch.object(main, "CHARTS", str(self.charts_dir)), \
+             patch.object(integrity, "expected_day", return_value=PREV_DAY), \
+             patch.object(main, "_ensure_turnover"), \
+             patch.object(main, "_build_chart", return_value=stale_payload) as build_mock:
+            got1 = main._chart_data(CODE, refresh=False, fq="qfq")
+            got2 = main._chart_data(CODE, refresh=False, fq="qfq")
+            got3 = main._chart_data(CODE, refresh=True, fq="qfq")
+
+        self.assertEqual(got1["dates"][-1], stale_day)
+        self.assertEqual(got2["dates"][-1], stale_day)
+        self.assertEqual(got3["dates"][-1], stale_day)
+        self.assertEqual(build_mock.call_count, 2)
+
+    def test_live_bar_overlay_refuses_to_append_onto_gapped_history(self):
+        stale_day = "2026-12-25"
+        stale_payload = _make_chart_payload(last_date=stale_day)
+        now_cn = datetime(2026, 12, 29, 10, 30, 0, tzinfo=CN_TZ)
+        quote = {
+            CODE: {
+                "open": 118.0,
+                "price": 120.5,
+                "low": 117.2,
+                "high": 121.0,
+                "prev": 117.5,
+                "volume": 35000,
+                "turnover": 2.35,
+                "quote_date": TODAY,
+                "quote_time": "20261229102945",
+            }
+        }
+        with patch.dict(os.environ, {"ASTOCK_CALENDAR": str(self.cal_path)}), \
+             patch.object(main, "_fetch_live_quotes", return_value=quote) as fetch_mock:
+            overlaid = main._overlay_chart_live_bar(CODE, stale_payload, fq="qfq", live=True, now=now_cn)
+
+        fetch_mock.assert_not_called()
+        self.assertFalse(overlaid["is_live"])
+        self.assertIsNone(overlaid["live_bar"])
+        self.assertEqual(overlaid["dates"], stale_payload["dates"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -376,11 +376,181 @@ class MarketLiveOverlayTests(unittest.TestCase):
         }
         with patch.object(main, "datetime", fixed_dt), \
              patch.dict(os.environ, {"ASTOCK_CALENDAR": str(self.cal_path)}), \
-             patch.object(TencentSource, "snapshots", return_value=snap_prev):
+             patch.object(TencentSource, "snapshots", return_value=snap_prev), \
+             patch("datasource.hithink.available", return_value=False):
             res_prev = main.live_bar("sh000001", Response())
         self.assertFalse(res_prev["data"]["is_today"])
         self.assertEqual(res_prev["data"]["date"], PREV_DAY)
         self.assertEqual(res_prev["data"]["time"], "15:00")
+
+    def test_stale_snapshot_index_overlay_clears_old_chg_and_prev_close_when_quote_lacks_them(self):
+        now_cn = datetime(2026, 12, 30, 10, 30, 0, tzinfo=CN_TZ)
+        data = {
+            "date": "2026-12-26",
+            "indices": [
+                {
+                    "code": "sh000001",
+                    "name": "上证指数",
+                    "price": 3300.0,
+                    "prev_close": 3250.0,
+                    "chg": 1.54,
+                    "stage": 2,
+                },
+                {
+                    "code": "sz399001",
+                    "name": "深证成指",
+                    "price": 10300.0,
+                    "prev_close": 10200.0,
+                    "chg": 0.98,
+                    "stage": 2,
+                },
+            ],
+        }
+        raw_quotes = {
+            "sh000001": {
+                "price": 3180.0,
+                "prev": None,
+                "chg": None,
+                "quote_date": TODAY,
+                "quote_time": "20261230102955",
+            },
+            "sz399001": {
+                "price": 10150.0,
+                "prev": None,
+                "chg": -1.46,
+                "quote_date": TODAY,
+                "quote_time": "20261230102955",
+            },
+        }
+        with patch.dict(os.environ, {"ASTOCK_CALENDAR": str(self.cal_path)}), \
+             patch.object(main, "_fetch_live_quotes", return_value=raw_quotes):
+            main._overlay_market_live_indices(data, now=now_cn)
+
+        by_code = {i["code"]: i for i in data["indices"]}
+        self.assertEqual(by_code["sh000001"]["price"], 3180.0)
+        self.assertIsNone(by_code["sh000001"]["chg"])
+        self.assertIsNone(by_code["sh000001"]["prev_close"])
+        self.assertTrue(by_code["sh000001"]["is_live"])
+        self.assertEqual(by_code["sz399001"]["price"], 10150.0)
+        self.assertEqual(by_code["sz399001"]["chg"], -1.46)
+        self.assertIsNone(by_code["sz399001"]["prev_close"])
+
+    def test_fetch_live_quotes_falls_back_to_hithink_when_tencent_is_stale_and_preserves_valid_session_quotes(self):
+        from datasource.tencent import TencentSource
+
+        stale_tx = {
+            "sh000001": {
+                "name": "上证指数",
+                "price": 3300.0,
+                "prev": 3290.0,
+                "quote_date": PREV_DAY,
+                "quote_time": "20261229150003",
+            }
+        }
+        fresh_ht = {
+            "sh000001": {
+                "name": "上证指数",
+                "price": 3350.0,
+                "prev": 3300.0,
+                "quote_date": TODAY,
+                "quote_time": "20261230102955",
+                "source": "hithink",
+            }
+        }
+        trading_now = datetime(2026, 12, 30, 10, 30, 0, tzinfo=CN_TZ)
+        main._LIVE_QUOTE_CACHE.clear()
+        main._LIVE_QUOTE_FAIL_UNTIL = 0.0
+        with patch.object(main, "datetime", _fake_datetime_cls(trading_now)), \
+             patch.dict(os.environ, {"ASTOCK_CALENDAR": str(self.cal_path)}), \
+             patch.object(TencentSource, "snapshots", return_value=stale_tx), \
+             patch("datasource.hithink.available", return_value=True), \
+             patch("datasource.hithink.snapshots", return_value=fresh_ht) as ht_mock:
+            res = main._fetch_live_quotes(["sh000001"])
+
+        ht_mock.assert_called_once_with(["sh000001"])
+        self.assertEqual(res["sh000001"]["quote_date"], TODAY)
+        self.assertEqual(res["sh000001"]["price"], 3350.0)
+        self.assertEqual(res["sh000001"]["source"], "hithink")
+
+        lunch_now = datetime(2026, 12, 30, 11, 46, 0, tzinfo=CN_TZ)
+        valid_lunch_tx = {
+            "sh000001": {
+                "name": "上证指数",
+                "price": 3340.0,
+                "prev": 3300.0,
+                "quote_date": TODAY,
+                "quote_time": "20261230113004",
+            }
+        }
+        main._LIVE_QUOTE_CACHE.clear()
+        main._LIVE_QUOTE_FAIL_UNTIL = 0.0
+        with patch.object(main, "datetime", _fake_datetime_cls(lunch_now)), \
+             patch.dict(os.environ, {"ASTOCK_CALENDAR": str(self.cal_path)}), \
+             patch.object(TencentSource, "snapshots", return_value=valid_lunch_tx), \
+             patch("datasource.hithink.available", return_value=True), \
+             patch("datasource.hithink.snapshots") as ht_lunch_mock:
+            res_lunch = main._fetch_live_quotes(["sh000001"])
+
+        ht_lunch_mock.assert_not_called()
+        self.assertEqual(res_lunch["sh000001"]["price"], 3340.0)
+
+        post_now = datetime(2026, 12, 30, 15, 10, 0, tzinfo=CN_TZ)
+        valid_post_tx = {
+            "sh000001": {
+                "name": "上证指数",
+                "price": 3360.0,
+                "prev": 3300.0,
+                "quote_date": TODAY,
+                "quote_time": "20261230150003",
+            }
+        }
+        main._LIVE_QUOTE_CACHE.clear()
+        main._LIVE_QUOTE_FAIL_UNTIL = 0.0
+        with patch.object(main, "datetime", _fake_datetime_cls(post_now)), \
+             patch.dict(os.environ, {"ASTOCK_CALENDAR": str(self.cal_path)}), \
+             patch.object(TencentSource, "snapshots", return_value=valid_post_tx), \
+             patch("datasource.hithink.available", return_value=True), \
+             patch("datasource.hithink.snapshots") as ht_post_mock:
+            res_post = main._fetch_live_quotes(["sh000001"])
+
+        ht_post_mock.assert_not_called()
+        self.assertEqual(res_post["sh000001"]["price"], 3360.0)
+
+    def test_live_bar_endpoint_falls_back_to_hithink_when_tencent_quote_is_stale(self):
+        from datasource.tencent import TencentSource
+
+        trading_now = datetime(2026, 12, 30, 10, 30, 0, tzinfo=CN_TZ)
+        stale_tx = {
+            "sh000001": {
+                "name": "上证指数",
+                "price": 3300.0,
+                "chg": 0.25,
+                "quote_date": PREV_DAY,
+                "quote_time": "20261229150003",
+            }
+        }
+        fresh_ht = {
+            "sh000001": {
+                "name": "上证指数",
+                "price": 3350.0,
+                "chg": 1.52,
+                "quote_date": TODAY,
+                "quote_time": "20261230102955",
+                "source": "hithink",
+            }
+        }
+        with patch.object(main, "datetime", _fake_datetime_cls(trading_now)), \
+             patch.dict(os.environ, {"ASTOCK_CALENDAR": str(self.cal_path)}), \
+             patch.object(TencentSource, "snapshots", return_value=stale_tx), \
+             patch("datasource.hithink.available", return_value=True), \
+             patch("datasource.hithink.snapshots", return_value=fresh_ht) as ht_mock:
+            res = main.live_bar("sh000001", Response())
+
+        ht_mock.assert_called_once_with(["sh000001"])
+        self.assertTrue(res["data"]["is_today"])
+        self.assertEqual(res["data"]["date"], TODAY)
+        self.assertEqual(res["data"]["price"], 3350.0)
+        self.assertEqual(res["data"]["time"], "10:29")
 
 
 if __name__ == "__main__":
